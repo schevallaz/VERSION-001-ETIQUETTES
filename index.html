@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>Gestion dépôt STLS</title>
-<meta name="app-version" content="2026.0128">
+<meta name="app-version" content="2026.0129">
 <script>
 // Diagnostic de démarrage : placé AVANT le code de l'application pour fonctionner même si celui-ci ne s'exécute pas.
 // Il affiche la version réellement chargée et la cause (erreur de script, SDK Firebase bloqué, démarrage qui n'aboutit pas).
@@ -1022,6 +1022,7 @@
     <div class="card" id="cmCorbeilleCard" style="display:none;">
       <h2>🗑 Corbeille des fiches contremarque (<span id="cnt-cm-corbeille">0</span>)</h2>
       <p class="hint" style="margin:0 0 10px;">Une fiche mise à la corbeille n'apparaît plus dans les listes ni dans les choix de contremarque. Restaure-la ici si besoin : elle retrouve son identifiant, donc ses commandes se rattachent à nouveau.</p>
+      <div class="btn-row admin-only-vider" style="margin:0 0 10px;"><button class="btn danger" id="btnViderCorbeilleFiches" style="width:100%;">🗑 Vider la corbeille des fiches</button></div>
       <div id="listCmCorbeille"></div>
     </div>
     <div class="card">
@@ -1131,6 +1132,7 @@
     <div class="card">
       <h2>🗑️ Corbeille (<span id="cnt-trash">0</span>)</h2>
       <p class="hint" style="margin:0 0 12px;">Commandes supprimées depuis "CDE en attente" ou "CDE en stock" — récupérables ici tant qu'elles ne sont pas effacées définitivement.</p>
+      <div class="btn-row admin-only-vider" style="margin:0 0 12px;"><button class="btn danger" id="btnViderCorbeille" style="width:100%;">🗑 Vider la corbeille (tout supprimer définitivement)</button></div>
       <div id="trashList"></div>
     </div>
     </div>
@@ -3034,12 +3036,23 @@ async function supprimerCommandeAdmin(id){
   var rep = await demanderSuppressionAdmin({ titre:'Supprimer la commande', libelle:(d.labelNumber||id), lignes:lignes,
     bloque: a.bloquants.length ? '<strong>Suppression impossible</strong> : cette commande est encore dans '+a.bloquants.join(' et dans ')+'.<br>Annule ce bon (ou retire-en la commande) avant de la supprimer.' : '' });
   if(!rep) return false;
-  a = await analyserSuppressionCommande(id);   // revérifié au dernier moment : le dossier a pu évoluer pendant la saisie
-  if(!a){ banner('Commande introuvable'); return false; }
-  if(a.bloquants.length){ banner('⚠ Suppression annulée : la commande vient d\'être affectée à un bon de livraison en cours'); return false; }
+  var r = await executerSuppressionCommande(id, rep.motif, !!rep.premiereUtilisation, false);
+  if(r==='introuvable') banner('Commande introuvable');
+  else if(r==='bloquee') banner('⚠ Suppression annulée : la commande vient d\'être affectée à un bon de livraison en cours');
+  else if(r==='journal') banner('⚠ Suppression annulée : le journal des suppressions est inaccessible (rien n\'a été supprimé)');
+  else if(r==='ok') banner('Commande '+(d.labelNumber||'')+' supprimée — motif enregistré au journal');
+  return r==='ok';
+}
+// suppression effective d'une commande (après le motif et le code) : 'ok' | 'introuvable' | 'bloquee' | 'journal'
+// enLot : pour vider la corbeille, l'index et les listes ne sont enregistrés et redessinés qu'une fois à la fin
+async function executerSuppressionCommande(id, motif, premiereUtilisation, enLot){
+  var a = await analyserSuppressionCommande(id);   // revérifié au dernier moment : le dossier a pu évoluer pendant la saisie
+  if(!a) return 'introuvable';
+  if(a.bloquants.length) return 'bloquee';
+  var d = a.rec.data, h = state.historyIndex.find(function(x){ return x.id===id; }) || {}, st = h.labelNumber ? statutCommande(h) : null, rep = { motif:motif, premiereUtilisation:premiereUtilisation };
   var ok = await journaliserSuppression({ type:'commande', objetId:id, libelle:(d.labelNumber||id)+' — '+[d.client, d.contremarque].filter(Boolean).join(' · '), motif:rep.motif,
     details:{ statut: st ? 'ST '+('0'+st.code).slice(-2)+' '+st.libelle : '', retireDesBP:a.cascade, piecesSupprimees:a.nbPieces, premiereUtilisationDuCode:!!rep.premiereUtilisation }, snapshot:copieSansLourd(a.rec) });
-  if(!ok){ banner('⚠ Suppression annulée : le journal des suppressions est inaccessible (rien n\'a été supprimé)'); return false; }
+  if(!ok) return 'journal';
   for(var i = 0; i < a.cascade.length; i++){
     var num = a.cascade[i];
     await db.runTransaction(async function(tx){
@@ -3052,10 +3065,54 @@ async function supprimerCommandeAdmin(id){
   var pc = piecesCol(id); if(pc){ try{ var sp = await pc.get(); for(var k = 0; k < sp.docs.length; k++) await sp.docs[k].ref.delete(); }catch(e){ console.error('suppression des pièces', e); } }
   await deleteReceptionRecord(id);
   state.historyIndex = state.historyIndex.filter(function(x){ return x.id !== id; });
+  if(!enLot){ await saveHistoryIndex(); renderPendingList(); renderToRangeList(); renderHistory(); renderArchiveList(); renderTrashList(); renderPlanningList(); }
+  return 'ok';
+}
+// ---------- vider les corbeilles (commandes et fiches contremarque) : un seul motif et un seul code pour tout ----------
+async function viderCorbeilleCommandes(){
+  if(!state.isAdmin){ banner('Réservé aux administrateurs'); return; }
+  var items = state.historyIndex.filter(function(h){ return !!h.deletedAt; });
+  if(!items.length){ banner('La corbeille des commandes est déjà vide'); return; }
+  var rep = await demanderSuppressionAdmin({ titre:'Vider la corbeille des commandes', libelle:items.length+' commande'+(items.length > 1 ? 's' : ''),
+    lignes:[escapeHtml(items.slice(0, 12).map(function(h){ return h.labelNumber || h.id; }).join(', ')+(items.length > 12 ? '… (+'+(items.length-12)+')' : '')),
+      'Toutes seront effacées définitivement, avec leurs pièces jointes, et retirées des bons de préparation en cours. Une commande encore dans un bon de livraison en cours est laissée dans la corbeille.'] });
+  if(!rep) return;
+  var bilan = { ok:0, bloquee:[], erreur:[] };
+  banner('Vidage de la corbeille en cours… ne ferme pas la page');
+  for(var i = 0; i < items.length; i++){
+    var r; try{ r = await executerSuppressionCommande(items[i].id, rep.motif, !!rep.premiereUtilisation, true); }catch(e){ console.error('vidage corbeille', items[i].id, e); r = 'erreur'; }
+    if(r==='ok' || r==='introuvable') bilan.ok += (r==='ok' ? 1 : 0);
+    else if(r==='bloquee') bilan.bloquee.push(items[i].labelNumber || items[i].id);
+    else if(r==='journal'){ bilan.erreur.push(items[i].labelNumber || items[i].id); break; }   // journal inaccessible : on s'arrête, rien n'est effacé sans archive
+    else bilan.erreur.push(items[i].labelNumber || items[i].id);
+  }
+  // une commande déjà effacée ailleurs (introuvable) sort aussi de l'index
+  state.historyIndex = state.historyIndex.filter(function(h){ return !h.deletedAt || bilan.bloquee.indexOf(h.labelNumber || h.id) >= 0 || bilan.erreur.indexOf(h.labelNumber || h.id) >= 0; });
   await saveHistoryIndex();
   renderPendingList(); renderToRangeList(); renderHistory(); renderArchiveList(); renderTrashList(); renderPlanningList();
-  banner('Commande '+(d.labelNumber||'')+' supprimée — motif enregistré au journal');
-  return true;
+  var msg = bilan.ok+' commande(s) supprimée(s) définitivement — motif enregistré au journal';
+  if(bilan.bloquee.length) msg += ' · laissées dans un BL en cours : '+bilan.bloquee.join(', ');
+  if(bilan.erreur.length) msg += ' · ⚠ non traitées : '+bilan.erreur.join(', ')+' (réessaie)';
+  banner(msg);
+}
+async function viderCorbeilleFiches(){
+  if(!state.isAdmin){ banner('Réservé aux administrateurs'); return; }
+  var arr = state.base.contremarquesCorbeille || [];
+  if(!arr.length){ banner('La corbeille des fiches est déjà vide'); return; }
+  var rep = await demanderSuppressionAdmin({ titre:'Vider la corbeille des fiches contremarque', libelle:arr.length+' fiche'+(arr.length > 1 ? 's' : ''),
+    lignes:[escapeHtml(arr.slice(0, 12).map(function(e){ return ((e.nom||'')+' '+(e.prenom||'')).trim() || e.id; }).join(', ')+(arr.length > 12 ? '… (+'+(arr.length-12)+')' : '')), 'Elles ne pourront plus être restaurées.'] });
+  if(!rep) return;
+  var faites = [];
+  for(var i = 0; i < arr.length; i++){
+    var e = arr[i];
+    var okJ = await journaliserSuppression({ type:'fiche_contremarque_definitive', objetId:e.id||'', libelle:'Fiche '+(e.nom||'')+' '+(e.prenom||'')+' (définitif, vidage de la corbeille)', motif:rep.motif, details:{ premiereUtilisationDuCode:!!rep.premiereUtilisation, vidageCorbeille:true }, snapshot:copieSansLourd(e) });
+    if(!okJ) break;
+    faites.push(e);
+  }
+  state.base.contremarquesCorbeille = arr.filter(function(e){ return faites.indexOf(e) < 0; });
+  if(faites.length) await saveBase();
+  renderCmCorbeille();
+  banner(faites.length===arr.length ? faites.length+' fiche(s) supprimée(s) définitivement — motif enregistré au journal' : '⚠ Journal des suppressions inaccessible : '+faites.length+' fiche(s) sur '+arr.length+' supprimée(s), les autres restent dans la corbeille');
 }
 document.addEventListener('click', function(ev){
   var b = ev.target.closest ? ev.target.closest('[data-act="supprAdmin"]') : null; if(!b) return;
@@ -4096,6 +4153,7 @@ function renderTrashList(){
   var items = state.historyIndex.filter(function(h){ return !!h.deletedAt; });
   items = items.slice().sort(function(a,b){ return (b.deletedAt||'').localeCompare(a.deletedAt||''); });
   document.getElementById('cnt-trash').textContent = items.length;
+  var bv = document.getElementById('btnViderCorbeille'); if(bv) bv.parentNode.style.display = (state.isAdmin && items.length) ? '' : 'none';
   if(!items.length){
     el.innerHTML = '<div class="empty">La corbeille est vide</div>';
     return;
@@ -5857,6 +5915,7 @@ function renderCmCorbeille(){
   var carte = document.getElementById('cmCorbeilleCard'); if(!carte) return;
   var arr = state.base.contremarquesCorbeille || [];
   document.getElementById('cnt-cm-corbeille').textContent = arr.length;
+  var bvf = document.getElementById('btnViderCorbeilleFiches'); if(bvf) bvf.parentNode.style.display = (state.isAdmin && arr.length) ? '' : 'none';
   carte.style.display = arr.length ? 'block' : 'none';
   var l = arr.map(function(cm, i){ return { cm:cm, i:i }; }).sort(function(a, b){ return String(b.cm.deletedAt||'').localeCompare(String(a.cm.deletedAt||'')); });
   document.getElementById('listCmCorbeille').innerHTML = l.map(function(x){
@@ -5890,6 +5949,8 @@ async function purgerContremarque(i){
   if(!okJ){ banner('⚠ Suppression annulée : le journal des suppressions est inaccessible (rien n\'a été supprimé)'); return; }
   arr.splice(i, 1); await saveBase(); renderCmCorbeille(); banner('Fiche supprimée définitivement — motif enregistré au journal');
 }
+document.getElementById('btnViderCorbeille').addEventListener('click', viderCorbeilleCommandes);
+document.getElementById('btnViderCorbeilleFiches').addEventListener('click', viderCorbeilleFiches);
 document.getElementById('listCmCorbeille').addEventListener('click', function(ev){
   var item = ev.target.closest('.hist-item'); if(!item) return; var i = parseInt(item.getAttribute('data-i'), 10);
   if(ev.target.closest('.cmc-restaurer')) restaurerContremarque(i);
@@ -12559,7 +12620,7 @@ document.getElementById('btnSaveEmailTemplates').addEventListener('click', async
   banner('Modèles d\'e-mail enregistrés');
 });
 
-var APP_VERSION = '2026.0128';
+var APP_VERSION = '2026.0129';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
