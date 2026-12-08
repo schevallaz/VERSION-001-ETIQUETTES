@@ -219,7 +219,28 @@
     <div class="card" id="tourPlannedCard">
       <h2>🗓️ Tournées planifiées <span id="tourPlannedCount" style="font-weight:400;color:var(--ink-soft);"></span></h2>
       <p class="hint" style="margin:0 0 12px;">Tournées réellement planifiées (tournée type + date) avec leurs BL. Un BL peut être retiré tant que la tournée n'est pas validée : il redevient disponible.</p>
-      <div class="field"><label for="planScope">Afficher</label><select id="planScope" style="width:100%;padding:10px 11px;border:1px solid var(--line-strong);border-radius:9px;font-size:15px;background:#fff;"><option value="avenir">À venir (aujourd'hui et après)</option><option value="toutes">Toutes</option></select></div>
+      <div class="field"><label>Afficher</label>
+        <div id="planScopeChips" style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="tour-chip" data-scope="encours">En cours et à venir</button>
+          <button class="tour-chip" data-scope="jour">Aujourd'hui</button>
+          <button class="tour-chip" data-scope="semaine">Cette semaine</button>
+          <button class="tour-chip" data-scope="semaine2">Semaine prochaine</button>
+          <button class="tour-chip" data-scope="mois">Ce mois-ci</button>
+          <button class="tour-chip" data-scope="periode">Choisir les dates</button>
+          <button class="tour-chip" data-scope="toutes">Toutes</button>
+        </div>
+        <div id="planPeriode" style="display:none;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;font-size:14px;">
+          Du <input type="date" id="planDu" style="padding:8px;border:1px solid var(--line-strong);border-radius:9px;"> au <input type="date" id="planAu" style="padding:8px;border:1px solid var(--line-strong);border-radius:9px;">
+        </div>
+        <div id="planScopeInfo" class="hint" style="margin:6px 0 0;"></div>
+        <label style="display:flex;align-items:center;gap:6px;font-weight:400;margin:6px 0 0;font-size:13.5px;"><input type="checkbox" id="planAnnulees" style="width:17px;height:17px;"> Afficher aussi les tournées annulées</label>
+      </div>
+      <div id="planAdminBar" style="display:none;border:1px solid #f0c9c3;background:#fdf6f4;border-radius:10px;padding:10px;margin-bottom:12px;">
+        <div style="font-weight:700;margin-bottom:4px;">🗑 Suppression de tournées (administrateur)</div>
+        <div class="hint" style="margin:0 0 8px;">Pour effacer les tournées de test. Coche les tournées à supprimer : leurs BL non livrés sont retirés et redeviennent disponibles, le lien livreur est coupé, une copie est gardée au journal des suppressions. Définitif.</div>
+        <div class="btn-row" style="margin:0;"><button class="btn ghost" id="planSelTout" style="width:auto;">Cocher les tournées affichées</button><button class="btn ghost" id="planSelRien" style="width:auto;">Décocher</button></div>
+        <div class="btn-row" style="margin-top:8px;"><button class="btn ghost" id="planSupprSel" style="width:100%;color:#c0392b;border-color:#c0392b;" disabled>🗑 Supprimer les tournées cochées (0)</button></div>
+      </div>
       <div id="tourPlannedList"></div>
     </div>
   </section>
@@ -406,7 +427,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0033';
+var APP_VERSION = '2026.0034';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1897,7 +1918,7 @@ function renderTourneesDispo(){
 
   var tabBtn = document.querySelector('.tab-btn[data-tab="tournees"]');
   if(tabBtn) tabBtn.textContent = 'Tournées'+(nElig ? ' ('+nElig+')' : '');
-  Array.prototype.forEach.call(document.querySelectorAll('.tour-chip'), function(ch){
+  Array.prototype.forEach.call(document.querySelectorAll('#tourFilters .tour-chip'), function(ch){
     var f = ch.getAttribute('data-filter');
     ch.classList.toggle('active', f===tourFilter);
     ch.textContent = (f==='eligibles' ? 'BL éligibles ('+nElig+')' : (f==='a_traiter' ? 'BL à traiter ('+nTraiter+')' : 'Tous les BL ('+rows.length+')'));
@@ -1967,7 +1988,7 @@ function renderTourneesDispo(){
   });
   updateTourSelBar();
 }
-Array.prototype.forEach.call(document.querySelectorAll('.tour-chip'), function(ch){
+Array.prototype.forEach.call(document.querySelectorAll('#tourFilters .tour-chip'), function(ch){
   ch.addEventListener('click', function(){ tourFilter = ch.getAttribute('data-filter'); renderTourneesDispo(); });
 });
 document.getElementById('tourSearch').addEventListener('input', renderTourneesDispo);
@@ -2289,13 +2310,53 @@ async function transitionInstance(inst, statut, extra, action, motif){
 }
 
 // ---------- vue « Tournées planifiées » ----------
+// ---------- période affichée ----------
+var planScope = (function(){ try{ return JSON.parse(localStorage.getItem('stls-livr-planscope')||'null') || { mode:'encours', du:'', au:'' }; }catch(e){ return { mode:'encours', du:'', au:'' }; } })();
+var planSupprSel = {};
+function isoDe(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function planBornes(){   // [du, au] inclus ('' = sans borne) selon le mode choisi
+  var t = new Date(); t.setHours(12,0,0,0);
+  var lundi = new Date(t); lundi.setDate(t.getDate() - ((t.getDay()+6)%7));
+  var dim = new Date(lundi); dim.setDate(lundi.getDate()+6);
+  switch(planScope.mode){
+    case 'jour': return [isoDe(t), isoDe(t)];
+    case 'semaine': return [isoDe(lundi), isoDe(dim)];
+    case 'semaine2': var l2 = new Date(lundi); l2.setDate(lundi.getDate()+7); var d2 = new Date(l2); d2.setDate(l2.getDate()+6); return [isoDe(l2), isoDe(d2)];
+    case 'mois': return [isoDe(new Date(t.getFullYear(), t.getMonth(), 1)), isoDe(new Date(t.getFullYear(), t.getMonth()+1, 0))];
+    case 'periode': return [planScope.du||'', planScope.au||''];
+    default: return ['', ''];
+  }
+}
+function planDansPeriode(i){
+  if(i.statut==='annulee' && !document.getElementById('planAnnulees').checked) return false;
+  if(planScope.mode==='toutes') return true;
+  if(planScope.mode==='encours') return i.statut==='en_cours' || !i.date || i.date >= todayIso();
+  var b = planBornes();
+  return !!i.date && (!b[0] || i.date >= b[0]) && (!b[1] || i.date <= b[1]);
+}
+function planMajScopeUi(){
+  Array.prototype.forEach.call(document.querySelectorAll('#planScopeChips .tour-chip'), function(c){ c.classList.toggle('active', c.getAttribute('data-scope')===planScope.mode); });
+  document.getElementById('planPeriode').style.display = planScope.mode==='periode' ? 'flex' : 'none';
+  if(planScope.mode==='periode'){ document.getElementById('planDu').value = planScope.du||''; document.getElementById('planAu').value = planScope.au||''; }
+  var b = planBornes(), info = '';
+  if(planScope.mode==='encours') info = 'Tournées en cours (quelle que soit leur date) et tournées d\'aujourd\'hui et après.';
+  else if(planScope.mode==='toutes') info = 'Toutes les tournées, passées comprises.';
+  else if(b[0] || b[1]) info = 'Du '+(b[0] ? fmtDate(b[0]) : '…')+' au '+(b[1] ? fmtDate(b[1]) : '…')+'.';
+  else info = 'Choisis une date de début et/ou de fin.';
+  document.getElementById('planScopeInfo').textContent = info;
+  try{ localStorage.setItem('stls-livr-planscope', JSON.stringify(planScope)); }catch(e){}
+}
 function renderTourneesPlanifiees(){
-  var scope = document.getElementById('planScope').value;
-  var today = todayIso();
+  planMajScopeUi();
+  var admin = isAdminUser();
   var all = state.instances.slice();
-  var list = all.filter(function(i){ return scope==='toutes' || !i.date || i.date >= today; })
+  var list = all.filter(planDansPeriode)
     .sort(function(a,b){ return (a.date||'').localeCompare(b.date||'') || a.id.localeCompare(b.id); });
-  document.getElementById('tourPlannedCount').textContent = all.length ? '('+list.length+')' : '';
+  Object.keys(planSupprSel).forEach(function(id){ if(!list.some(function(i){ return i.id===id; })) delete planSupprSel[id]; });
+  document.getElementById('planAdminBar').style.display = (admin && list.length) ? '' : 'none';
+  var nSel = Object.keys(planSupprSel).length, bs = document.getElementById('planSupprSel');
+  bs.textContent = '🗑 Supprimer les tournées cochées ('+nSel+')'; bs.disabled = !nSel;
+  document.getElementById('tourPlannedCount').textContent = all.length ? '('+list.length+(list.length!==all.length ? ' sur '+all.length : '')+')' : '';
   var el = document.getElementById('tourPlannedList');
 
   var orphelins = state.bons.filter(function(b){ return b.statut==='affecte_tournee' && !b.affectation; });
@@ -2303,7 +2364,7 @@ function renderTourneesPlanifiees(){
     orphelins.map(function(b){ return '<a href="#" class="plan-orph" data-numero="'+escapeHtml(b.numero)+'" style="color:var(--accent);font-weight:600;">BL '+escapeHtml(b.numero)+'</a>'; }).join(', ')+'</div>' : '';
 
   if(!list.length){
-    el.innerHTML = '<div class="empty">'+(all.length ? 'Aucune tournée à venir' : 'Aucune tournée planifiée pour le moment')+'</div>'+orphHtml;
+    el.innerHTML = '<div class="empty">'+(all.length ? 'Aucune tournée sur cette période' : 'Aucune tournée planifiée pour le moment')+'</div>'+orphHtml;
   } else {
     el.innerHTML = list.map(function(inst){
       var bons = bonsDeInstance(inst), ref = inst.referentiel || {};
@@ -2314,7 +2375,7 @@ function renderTourneesPlanifiees(){
       var imp = bons.filter(function(b){ return b.estImperative; });
       var idA = escapeHtml(inst.id);
       var h = '<div class="hist-item">'+
-        '<div class="hd"><span class="nom" style="color:var(--accent);font-weight:700;">🚛 '+escapeHtml(inst.tourneeId)+' — '+escapeHtml(fmtDateLong(inst.date))+'</span>'+
+        '<div class="hd"><span class="nom" style="color:var(--accent);font-weight:700;">'+(admin ? '<input type="checkbox" class="pl-suppr-sel" data-id="'+idA+'"'+(planSupprSel[inst.id] ? ' checked' : '')+' title="Cocher pour supprimer" style="width:18px;height:18px;margin-right:8px;vertical-align:middle;">' : '')+'🚛 '+escapeHtml(inst.tourneeId)+' — '+escapeHtml(fmtDateLong(inst.date))+'</span>'+
         '<span style="color:'+st.color+';font-weight:700;font-size:12.5px;">'+st.icon+' '+st.label+'</span></div>'+
         '<div class="sub">'+escapeHtml((TOURNEE_TYPE_LABELS[ref.type]||ref.type||'')+' '+(ref.heureDebut||'')+'–'+(ref.heureFin||''))+' · <strong>'+bons.length+' BL · '+kg.toFixed(1)+' kg · '+colis+' colis</strong>'+(enCours || inst.statut==='terminee' ? ' · '+nLivres+'/'+bons.length+' livré'+(nLivres>1?'s':'') : '')+'</div>';
       if(inst.validePar && ['validee','en_cours','terminee'].indexOf(inst.statut) >= 0) h += '<div class="sub" style="color:var(--ink-soft);">✅ Validée par '+escapeHtml(inst.validePar)+' le '+escapeHtml(fmtDate((inst.valideLe||'').slice(0,10)))+'</div>';
@@ -2367,6 +2428,7 @@ function renderTourneesPlanifiees(){
       if(bons.length) act += '<div class="btn-row"><button class="btn primary plan-fiche" data-id="'+idA+'" style="width:100%;">📋 Fiche de sortie (chargement)</button></div>';
       if(['brouillon','preparation','validee'].indexOf(inst.statut) >= 0) act += '<div class="btn-row"><button class="btn ghost pl-annuler" data-id="'+idA+'" style="width:100%;color:#c0392b;">⛔ Annuler la tournée</button></div>';
       if(!bons.length && modif) act += '<div class="btn-row"><button class="btn ghost plan-delete" data-id="'+idA+'" style="width:100%;">🗑 Supprimer cette tournée vide</button></div>';
+      else if(admin) act += '<div class="btn-row"><button class="btn ghost pl-suppr-une" data-id="'+idA+'" style="width:100%;color:#c0392b;">🗑 Supprimer définitivement (administrateur)</button></div>';
       return h + act + '</div>';
     }).join('')+orphHtml;
   }
@@ -2394,6 +2456,8 @@ function renderTourneesPlanifiees(){
     var numero = btn.getAttribute('data-numero'), instanceId = btn.getAttribute('data-instance');
     ouvrirPreuves(numero, instanceId, document.getElementById('preuves-'+numero));
   });
+  Array.prototype.forEach.call(el.querySelectorAll('.pl-suppr-sel'), function(c){ c.addEventListener('change', function(){ var id = c.getAttribute('data-id'); if(c.checked) planSupprSel[id] = true; else delete planSupprSel[id]; var n = Object.keys(planSupprSel).length, b2 = document.getElementById('planSupprSel'); b2.textContent = '🗑 Supprimer les tournées cochées ('+n+')'; b2.disabled = !n; }); });
+  on('.pl-suppr-une', function(btn){ supprimerTournees([btn.getAttribute('data-id')]); });
   on('.pl-ctl', function(btn){ var id = btn.getAttribute('data-id'); planCtlOpen[id] = !planCtlOpen[id]; renderTourneesPlanifiees(); });
   on('.pl-prep', async function(btn){
     var inst = byId(btn.getAttribute('data-id'));
@@ -2743,7 +2807,52 @@ async function majOuverturesLivreur(){
 }
 
 
-document.getElementById('planScope').addEventListener('change', renderTourneesPlanifiees);
+Array.prototype.forEach.call(document.querySelectorAll('#planScopeChips .tour-chip'), function(c){ c.addEventListener('click', function(){
+  planScope.mode = c.getAttribute('data-scope');
+  if(planScope.mode==='periode' && !planScope.du && !planScope.au){ planScope.du = todayIso(); var f = new Date(); f.setDate(f.getDate()+14); planScope.au = isoDe(f); }
+  renderTourneesPlanifiees();
+}); });
+['planDu','planAu'].forEach(function(id){ document.getElementById(id).addEventListener('change', function(){ planScope.du = document.getElementById('planDu').value; planScope.au = document.getElementById('planAu').value; renderTourneesPlanifiees(); }); });
+document.getElementById('planAnnulees').addEventListener('change', renderTourneesPlanifiees);
+document.getElementById('planSelTout').addEventListener('click', function(){ state.instances.filter(planDansPeriode).forEach(function(i){ planSupprSel[i.id] = true; }); renderTourneesPlanifiees(); });
+document.getElementById('planSelRien').addEventListener('click', function(){ planSupprSel = {}; renderTourneesPlanifiees(); });
+document.getElementById('planSupprSel').addEventListener('click', function(){ supprimerTournees(Object.keys(planSupprSel)); });
+// ---------- suppression définitive de tournées planifiées (administrateur ; pour les tournées de test) ----------
+async function supprimerTournees(ids){
+  if(!isAdminUser()){ banner('Réservé aux administrateurs'); return; }
+  var insts = ids.map(function(id){ return state.instances.find(function(i){ return i.id===id; }); }).filter(Boolean);
+  if(!insts.length) return;
+  var nbBL = 0, nbLivres = 0;
+  insts.forEach(function(i){ bonsDeInstance(i).forEach(function(b){ nbBL++; if(b.statut==='livre' || b.statut==='retourne') nbLivres++; }); });
+  var liste = insts.map(function(i){ return i.tourneeId+' du '+fmtDate(i.date)+' ('+((INSTANCE_STATUTS[i.statut]||{}).label||i.statut)+')'; });
+  var motif = prompt('SUPPRESSION DÉFINITIVE de '+insts.length+' tournée(s) :\n- '+liste.slice(0, 15).join('\n- ')+(liste.length > 15 ? '\n… (+'+(liste.length-15)+')' : '')+
+    '\n\n'+nbBL+' BL concerné(s) : '+(nbBL-nbLivres)+' redeviendront disponibles'+(nbLivres ? ', '+nbLivres+' déjà livré(s)/retourné(s) restent tels quels' : '')+'.\n\nMotif (obligatoire, ex. « tournée de test ») :', 'Tournée de test');
+  if(motif===null) return;
+  motif = motif.trim();
+  if(motif.length < 3){ banner('Un motif est obligatoire (3 caractères minimum)'); return; }
+  var conf = prompt('Pour confirmer, tape SUPPRIMER');
+  if(conf===null || conf.trim().toUpperCase()!=='SUPPRIMER'){ banner('Suppression annulée'); return; }
+  var faites = 0, echecs = [];
+  for(var k = 0; k < insts.length; k++){
+    var inst = insts[k], bons = bonsDeInstance(inst);
+    try{
+      if(fsReady() && configDocRef){   // copie au journal des suppressions d'abord : rien n'est effacé sans archive
+        await configDocRef.collection('suppressions').add(JSON.parse(JSON.stringify({ le:new Date().toISOString(), par:currentIdentity(), parUid:currentUid(), agence:state.currentAgencyCode||'',
+          type:'tournee_planifiee', objetId:inst.id, libelle:'Tournée '+inst.tourneeId+' du '+fmtDate(inst.date)+' ('+bons.length+' BL)', motif:motif, details:{ bls:bons.map(function(b){ return b.numero; }) }, snapshot:inst })));
+      }
+      for(var j = 0; j < bons.length; j++){
+        if(bons[j].statut==='livre' || bons[j].statut==='retourne') continue;
+        await retirerBLDeTournee(bons[j].numero, 'Tournée supprimée : '+motif, { force:true });
+      }
+      if(inst.lienActif){ try{ await desactiverLien(inst, 'Tournée supprimée'); }catch(e){ console.warn('lien livreur', e); } }
+      if(fsReady() && instancesColRef) await instancesColRef.doc(inst.id).delete();
+      state.instances = state.instances.filter(function(i){ return i.id!==inst.id; });
+      delete planSupprSel[inst.id]; faites++;
+    }catch(e){ console.error('suppression tournée', inst.id, e); echecs.push(inst.tourneeId+' '+fmtDate(inst.date)+' ('+((e && e.code)||'erreur')+')'); }
+  }
+  refreshAllBonLists(); renderTourneesPlanifiees();
+  banner(faites+' tournée(s) supprimée(s)'+(echecs.length ? ' · ⚠ non supprimées : '+echecs.join(', ') : ''));
+}
 
 // ================= POD — preuve de livraison PDF =================
 // récupère une preuve (photo/signature) depuis Storage et la convertit pour l'intégrer au PDF
