@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>Gestion dépôt STLS</title>
-<meta name="app-version" content="2026.0130">
+<meta name="app-version" content="2026.0131">
 <script>
 // Diagnostic de démarrage : placé AVANT le code de l'application pour fonctionner même si celui-ci ne s'exécute pas.
 // Il affiche la version réellement chargée et la cause (erreur de script, SDK Firebase bloqué, démarrage qui n'aboutit pas).
@@ -691,9 +691,11 @@
       <p class="hint" style="margin:0 0 12px;">Marchandise préparée, en attente de tournée ou en tournée (BL de livraison).</p>
       <div id="planCarteBloc-alivrer" style="margin-bottom:14px;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-          <strong>🗺️ Commandes prêtes à partir (ST 25) <span id="planCarteNb" style="font-weight:400;color:var(--ink-soft);"></span></strong>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <select id="planCarteCouleur" style="padding:6px 8px;border:1px solid var(--line-strong);border-radius:8px;background:#fff;font-size:13px;"><option value="tournee">Couleur : tournée</option><option value="date">Couleur : date de livraison</option></select>
+          <strong>🗺️ Commandes à préparer, en préparation et prêtes <span id="planCarteNb" style="font-weight:400;color:var(--ink-soft);"></span></strong>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:13px;">
+            <label style="display:flex;align-items:center;gap:5px;font-weight:400;margin:0;"><input type="checkbox" class="plan-carte-st" value="15" checked style="width:16px;height:16px;"><span style="width:12px;height:12px;border-radius:50%;background:#e03131;"></span>ST 15</label>
+            <label style="display:flex;align-items:center;gap:5px;font-weight:400;margin:0;"><input type="checkbox" class="plan-carte-st" value="20" checked style="width:16px;height:16px;"><span style="width:12px;height:12px;border-radius:50%;background:#f08c00;"></span>ST 20</label>
+            <label style="display:flex;align-items:center;gap:5px;font-weight:400;margin:0;"><input type="checkbox" class="plan-carte-st" value="25" checked style="width:16px;height:16px;"><span style="width:12px;height:12px;border-radius:50%;background:#1c7ed6;"></span>ST 25</label>
             <button class="btn ghost" id="planCarteMasquer" style="width:auto;padding:5px 12px;font-size:13px;">Masquer</button>
           </div>
         </div>
@@ -10959,7 +10961,7 @@ function renderPlanning(){
       if(ram.length) htmlK += '<div class="hint" style="font-weight:700;margin:14px 0 6px;">Enlèvements à ramasser ('+ram.length+') — en attente de retour au dépôt</div>'+ram.map(function(x){ return planLigneSuivi(x, 'ramasser'); }).join('');
     }
     document.getElementById('planList-'+k).innerHTML = htmlK || '<div class="empty">'+(nbTotal ? 'Aucun résultat' : 'Aucune commande')+'</div>';
-    if(k==='alivrer') planCarteMaj(liste.filter(function(x){ return x.st.code===25; }));
+    if(k==='alivrer') planCarteMaj(g.apreparer.concat(g.enprep, g.alivrer, g.souffrance).filter(function(x){ return (x.st.code===15 || x.st.code===20 || x.st.code===25) && planFiltre(x, qk); }));
     Array.prototype.forEach.call(document.querySelectorAll('#planList-'+k+' .plan-vers-ranger'), function(b){ b.addEventListener('click', function(){ switchTab('ranger'); }); });
     Array.prototype.forEach.call(document.querySelectorAll('#planList-'+k+' .plan-vers-attente'), function(b){ b.addEventListener('click', function(){ switchTab('attente'); }); });
     Array.prototype.forEach.call(document.querySelectorAll('#planList-'+k+' .plan-quai'), function(b){ b.addEventListener('click', async function(){
@@ -11001,7 +11003,7 @@ document.getElementById('planningAvenir').addEventListener('change', renderPlann
 // Les adresses sont géolocalisées par l'API de géocodage de la Géoplateforme (IGN), avec un cache dans le navigateur.
 var planCarte = { map:null, couche:null, geo:null, file:[], enCours:{}, actifs:0, signature:'', liste:[], masquee:false };
 try{ planCarte.masquee = localStorage.getItem('stls_plancarte_masquee')==='1'; }catch(e){}
-var PLAN_COULEURS_DATE = [['urgent','#e8590c','Aujourd\'hui ou demain'],['semaine','#f59f00','Dans les 7 jours'],['plustard','#2f9e44','Plus tard'],['afixer','#868e96','Date à fixer']];
+var PLAN_COULEURS_ST = { 15:['#e03131','ST 15 — à préparer'], 20:['#f08c00','ST 20 — en préparation'], 25:['#1c7ed6','ST 25 — prête à partir'] };
 function planGeoCache(){
   if(!planCarte.geo){ try{ planCarte.geo = JSON.parse(localStorage.getItem('stls_geocache')||'{}') || {}; }catch(e){ planCarte.geo = {}; } }
   return planCarte.geo;
@@ -11020,11 +11022,6 @@ function planTourneeDe(cp, ville, dateIso){
   if(!c.length) c = actives.filter(function(t){ return tourneeZones(t).some(function(z){ return String(z.cp)===cp; }); });   // nom de ville saisi autrement : même code postal
   if(dateIso && c.length > 1){ var j = planJourDe(dateIso), c2 = c.filter(function(t){ return t[j]; }); if(c2.length) c = c2; }
   return c.sort(function(a, b){ return a.id.localeCompare(b.id); })[0] || null;
-}
-function planEcheance(dateIso){
-  if(!dateIso) return 'afixer';
-  var j = joursEntreDates(todayISO(), dateIso);
-  return j <= 1 ? 'urgent' : (j <= 7 ? 'semaine' : 'plustard');
 }
 // géolocalisation en file (3 à la fois) ; échec de l'adresse exacte → centre de la commune, marqué « approximatif »
 function planGeocoder(a){
@@ -11067,55 +11064,89 @@ function planCarteMaj(liste){
     planCarteDessiner();
   }).catch(function(){ document.getElementById('planCarteLegende').innerHTML = '<span style="color:var(--danger);font-weight:600;">⚠ La carte n\'a pas pu être chargée (connexion internet ?).</span>'; });
 }
+function planCarteStatutsCoches(){ var r = {}; Array.prototype.forEach.call(document.querySelectorAll('.plan-carte-st'), function(c){ if(c.checked) r[c.value] = true; }); return r; }
+// fiche du client, dans la bulle du point : coordonnées, contraintes, toutes ses commandes ST 15 / 20 / 25, accès à la fiche
+function planFicheClientHtml(cm, a, pos){
+  var nom = ((cm.nom||'')+' '+(cm.prenom||'')).trim() || '—', contraintes = formatContremarqueConstraints(Object.assign({}, cm, { adresse1:'' }));   // l'adresse est déjà affichée au-dessus
+  var cdes = planCarte.liste.filter(function(x){ var f = planFicheDe(x.h); return f && f.id===cm.id; }).sort(function(x, y){ return x.st.code - y.st.code || String(x.h.labelNumber||'').localeCompare(String(y.h.labelNumber||'')); });
+  var dd = cdes.map(function(x){ return x.date || x.h.deliveryDate || ''; }).filter(Boolean).sort()[0] || '';
+  var t = planTourneeDe(a.cp, a.ville, dd);
+  var tel = [cm.tel, cm.tel2, cm.portable].filter(Boolean);
+  return '<div style="min-width:240px;max-width:300px;font-size:13px;line-height:1.35;">'+
+    '<div style="font-size:15px;font-weight:700;margin-bottom:2px;">👤 '+escapeHtml(nom)+'</div>'+
+    '<div>'+escapeHtml(a.texte)+'</div>'+
+    (pos.approx ? '<div style="color:#9a6700;">Position approximative (centre de la commune)</div>' : '')+
+    (tel.length ? '<div>📞 '+tel.map(function(n){ return '<a href="tel:'+escapeHtml(String(n).replace(/\s/g, ''))+'">'+escapeHtml(n)+'</a>'; }).join(' · ')+'</div>' : '')+
+    (cm.email ? '<div>✉️ '+escapeHtml(cm.email)+'</div>' : '')+
+    (contraintes ? '<div style="color:var(--accent);margin-top:3px;">'+escapeHtml(contraintes)+'</div>' : '')+
+    '<div style="margin-top:3px;">🚛 '+(t ? 'Tournée <strong>'+escapeHtml(t.id)+'</strong> '+escapeHtml((TOURNEE_TYPES[t.type]||{}).label||'') : '<span style="color:#868e96;">Hors tournée</span>')+'</div>'+
+    '<div style="margin-top:6px;border-top:1px solid #ddd;padding-top:4px;font-weight:700;">Commandes ('+cdes.length+')</div>'+
+    cdes.map(function(x){
+      var c = PLAN_COULEURS_ST[x.st.code] || ['#868e96',''], d = x.date || x.h.deliveryDate || '';
+      return '<div style="margin:4px 0;"><span style="display:inline-block;background:'+c[0]+';color:#fff;border-radius:6px;padding:0 6px;font-size:11.5px;font-weight:700;margin-right:4px;">ST '+x.st.code+'</span><strong>'+escapeHtml(x.h.labelNumber||'')+'</strong> · '+escapeHtml(x.h.fournisseur||'—')+
+        '<br><span style="color:#555;">'+(x.num ? planLienBL(x.num) : (x.h.bonPreparationId && x.h.bonPreparationId!=='partiel' ? 'BP '+escapeHtml(x.h.bonPreparationId) : (x.st.code===25 ? 'BL à créer' : (x.st.code===15 ? 'à mettre en préparation' : ''))))+(d ? ' · livraison '+fmtDate(d) : ' · <span style="color:#9a6700;">date à fixer</span>')+'</span></div>';
+    }).join('')+
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">'+
+      '<button class="btn primary plan-carte-fiche" data-cm="'+escapeHtml(cm.id)+'" style="width:auto;padding:5px 10px;font-size:12.5px;">📋 Ouvrir la fiche</button>'+
+      '<button class="btn ghost plan-carte-pdf" data-cm="'+escapeHtml(cm.id)+'" style="width:auto;padding:5px 10px;font-size:12.5px;">📄 Fiche de livraison</button>'+
+    '</div></div>';
+}
+function planOuvrirFicheClient(cmId){
+  var idx = (state.base.contremarques||[]).findIndex(function(c){ return c.id===cmId; });
+  if(idx < 0){ banner('Fiche introuvable'); return; }
+  if(planCarte.map) planCarte.map.closePopup();
+  switchTab('contremarques'); startEditContremarque(idx);
+}
 function planCarteDessiner(){
   if(!planCarte.map || planCarte.masquee) return;
-  var L = window.L, cache = planGeoCache(), mode = document.getElementById('planCarteCouleur').value, groupes = {}, sansAdresse = [], enAttente = 0, introuvables = [];
+  var L = window.L, cache = planGeoCache(), coches = planCarteStatutsCoches(), adresses = {}, sansAdresse = [], enAttente = 0, introuvables = [], nbPoints = 0;
   planCarte.liste.forEach(function(x){
+    if(!coches[x.st.code]) return;
     var a = planAdresseDe(x.h);
     if(!a){ sansAdresse.push(x); return; }
     var pos = cache[a.cle];
     if(!pos || (pos.lat==null && !pos.echec)){ enAttente++; return; }
     if(pos.lat==null){ introuvables.push(x); return; }
-    if(!groupes[a.cle]) groupes[a.cle] = { a:a, pos:pos, items:[] };
-    groupes[a.cle].items.push(x);
+    var ad = adresses[a.cle] = adresses[a.cle] || { a:a, pos:pos, parSt:{} };
+    (ad.parSt[x.st.code] = ad.parSt[x.st.code] || []).push(x);
   });
   planCarte.couche.clearLayers();
-  var vus = {}, points = [];
-  Object.keys(groupes).forEach(function(k){
-    var g = groupes[k], dates = g.items.map(function(x){ return x.date || x.h.deliveryDate || ''; }).filter(Boolean).sort(), d1 = dates[0] || '';
-    var t = planTourneeDe(g.a.cp, g.a.ville, d1), coul, libelle;
-    if(mode==='date'){ var e = planEcheance(d1), def = PLAN_COULEURS_DATE.find(function(c){ return c[0]===e; }); coul = def[1]; libelle = def[2]; vus[e] = def; }
-    else { coul = t ? carteCouleur(t.id) : '#868e96'; libelle = t ? 'Tournée '+t.id : 'Hors tournée'; vus[t ? t.id : '~'] = [t ? t.id : '~', coul, t ? t.id+' '+((TOURNEE_TYPES[t.type]||{}).label||'') : 'Hors tournée']; }
-    var n = g.items.length, cm = g.a.cm;
-    var m = L.circleMarker([g.pos.lat, g.pos.lon], { radius:Math.min(7+2*(n-1), 15), color:g.pos.approx ? '#555' : '#fff', weight:2, dashArray:g.pos.approx ? '3 2' : null, fillColor:coul, fillOpacity:0.95 });
-    m.bindTooltip(escapeHtml(((cm.nom||'')+' '+(cm.prenom||'')).trim())+' · '+n+' cde'+(n > 1 ? 's' : ''), { direction:'top' });
-    m.bindPopup('<div style="min-width:220px;font-size:13px;"><strong>👤 '+escapeHtml(((cm.nom||'')+' '+(cm.prenom||'')).trim())+'</strong><br>'+escapeHtml(g.a.texte)+
-      (g.pos.approx ? '<br><span style="color:#9a6700;">Position approximative (centre de la commune)</span>' : '')+
-      '<br><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:'+coul+';margin-right:4px;"></span>'+escapeHtml(libelle)+(mode==='date' && t ? ' · tournée '+escapeHtml(t.id) : '')+
-      '<div style="margin-top:6px;border-top:1px solid #ddd;padding-top:4px;">'+g.items.map(function(x){
-        var dd = x.date || x.h.deliveryDate || '';
-        return '<div style="margin:3px 0;"><strong>'+escapeHtml(x.h.labelNumber||'')+'</strong> · '+escapeHtml(x.h.fournisseur||'—')+'<br>'+(x.num ? planLienBL(x.num) : 'BL à créer')+' · '+(dd ? 'livraison '+fmtDate(dd) : '<span style="color:#9a6700;">date à fixer</span>')+'</div>';
-      }).join('')+'</div></div>');
-    m.addTo(planCarte.couche); points.push([g.pos.lat, g.pos.lon]);
+  var points = [];
+  Object.keys(adresses).forEach(function(k){
+    var ad = adresses[k], sts = Object.keys(ad.parSt).sort(), cm = ad.a.cm;
+    sts.forEach(function(st, i){
+      // plusieurs statuts à la même adresse : les points sont écartés en petit cercle pour rester tous visibles
+      var dl = sts.length > 1 ? 0.0009*Math.cos(2*Math.PI*i/sts.length) : 0, dg = sts.length > 1 ? 0.0012*Math.sin(2*Math.PI*i/sts.length) : 0;
+      var n = ad.parSt[st].length, c = PLAN_COULEURS_ST[st];
+      var m = L.circleMarker([ad.pos.lat+dl, ad.pos.lon+dg], { radius:Math.min(7+2*(n-1), 15), color:ad.pos.approx ? '#555' : '#fff', weight:2, dashArray:ad.pos.approx ? '3 2' : null, fillColor:c[0], fillOpacity:0.95 });
+      m.bindTooltip(escapeHtml(((cm.nom||'')+' '+(cm.prenom||'')).trim())+' · '+n+' cde'+(n > 1 ? 's' : '')+' ST '+st, { direction:'top' });
+      m.bindPopup(function(){ return planFicheClientHtml(cm, ad.a, ad.pos); }, { maxWidth:320 });
+      m.addTo(planCarte.couche); nbPoints++;
+    });
+    points.push([ad.pos.lat, ad.pos.lon]);
   });
-  // cadrage : seulement quand l'ensemble des points change, pour ne pas perdre le zoom de l'utilisateur
-  var sig = Object.keys(groupes).sort().join('|');
+  var sig = Object.keys(adresses).sort().join('|');
   if(sig!==planCarte.signature){
     planCarte.signature = sig;
     if(points.length===1) planCarte.map.setView(points[0], 12); else if(points.length) planCarte.map.fitBounds(L.latLngBounds(points), { padding:[25, 25], maxZoom:13 });
   }
   setTimeout(function(){ if(planCarte.map) planCarte.map.invalidateSize(); }, 50);
-  // légende et avertissements
-  var ordre = mode==='date' ? PLAN_COULEURS_DATE.filter(function(c){ return vus[c[0]]; }) : Object.keys(vus).sort(function(a, b){ return (a==='~') - (b==='~') || a.localeCompare(b); }).map(function(k){ return vus[k]; });
-  var h = ordre.map(function(c){ return '<span style="display:inline-flex;align-items:center;gap:5px;margin:2px 12px 2px 0;"><span style="width:12px;height:12px;border-radius:50%;background:'+c[1]+';border:2px solid #fff;box-shadow:0 0 0 1px #bbb;"></span>'+escapeHtml(c[2])+'</span>'; }).join('');
-  if(!planCarte.liste.length) h = 'Aucune commande en statut 25 à livrer.';
+  var cpt = { 15:0, 20:0, 25:0 }; planCarte.liste.forEach(function(x){ cpt[x.st.code] = (cpt[x.st.code]||0)+1; });
+  var h = [15, 20, 25].map(function(st){ var c = PLAN_COULEURS_ST[st]; return '<span style="display:inline-flex;align-items:center;gap:5px;margin:2px 12px 2px 0;'+(coches[st] ? '' : 'opacity:.45;')+'"><span style="width:12px;height:12px;border-radius:50%;background:'+c[0]+';border:2px solid #fff;box-shadow:0 0 0 1px #bbb;"></span>'+escapeHtml(c[1])+' ('+cpt[st]+')</span>'; }).join('');
   var notes = [];
   if(enAttente) notes.push('⏳ '+enAttente+' adresse(s) en cours de localisation…');
   if(sansAdresse.length) notes.push('⚠ Sans adresse sur la fiche : '+sansAdresse.map(function(x){ return escapeHtml(x.h.labelNumber||''); }).join(', '));
   if(introuvables.length) notes.push('⚠ Adresse introuvable : '+introuvables.map(function(x){ return escapeHtml(x.h.labelNumber||''); }).join(', ')+' (vérifie la fiche contremarque)');
-  document.getElementById('planCarteLegende').innerHTML = '<div style="margin-top:6px;">'+h+'</div>'+notes.map(function(n){ return '<div style="margin-top:3px;color:#9a6700;">'+n+'</div>'; }).join('');
+  document.getElementById('planCarteLegende').innerHTML = '<div style="margin-top:6px;">'+h+'</div>'+(planCarte.liste.length ? '' : '<div>Aucune commande en statut 15, 20 ou 25.</div>')+notes.map(function(n){ return '<div style="margin-top:3px;color:#9a6700;">'+n+'</div>'; }).join('')+
+    '<div style="margin-top:3px;">Clique sur un point pour voir la fiche du client.</div>';
 }
-document.getElementById('planCarteCouleur').addEventListener('change', planCarteDessiner);
+Array.prototype.forEach.call(document.querySelectorAll('.plan-carte-st'), function(c){ c.addEventListener('change', planCarteDessiner); });
+document.getElementById('planCarte-alivrer').addEventListener('click', function(ev){
+  var b = ev.target.closest('.plan-carte-fiche, .plan-carte-pdf'); if(!b) return;
+  var cmId = b.getAttribute('data-cm');
+  if(b.classList.contains('plan-carte-fiche')) planOuvrirFicheClient(cmId);
+  else { var cm = (state.base.contremarques||[]).find(function(c){ return c.id===cmId; }); if(cm) genererFicheLivraisonPdf(cm, cm.nom); }
+});
 document.getElementById('planCarteMasquer').addEventListener('click', function(){
   planCarte.masquee = !planCarte.masquee; try{ localStorage.setItem('stls_plancarte_masquee', planCarte.masquee ? '1' : '0'); }catch(e){}
   planCarteMaj(planCarte.liste);
@@ -12760,7 +12791,7 @@ document.getElementById('btnSaveEmailTemplates').addEventListener('click', async
   banner('Modèles d\'e-mail enregistrés');
 });
 
-var APP_VERSION = '2026.0130';
+var APP_VERSION = '2026.0131';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
