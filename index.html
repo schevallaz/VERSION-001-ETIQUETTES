@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>Gestion dépôt STLS</title>
-<meta name="app-version" content="2026.0125">
+<meta name="app-version" content="2026.0126">
 <script>
 // Diagnostic de démarrage : placé AVANT le code de l'application pour fonctionner même si celui-ci ne s'exécute pas.
 // Il affiche la version réellement chargée et la cause (erreur de script, SDK Firebase bloqué, démarrage qui n'aboutit pas).
@@ -167,6 +167,7 @@
     .label{width:320px;height:480px;}
   }
   .st-badge{ display:inline-block; margin-left:8px; padding:1px 8px; border-radius:999px; font-size:11.5px; font-weight:700; letter-spacing:.3px; color:#fff; vertical-align:middle; white-space:nowrap; cursor:help; }
+.plan-bp-actions .btn{width:auto !important;}
 </style>
 </head>
 <body>
@@ -636,21 +637,30 @@
     <div class="card" id="planningTileGrid">
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
         <button type="button" class="submodule-tile" data-prefix="planning" data-key="apreparer" id="planTile-apreparer" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🧰</div><div style="font-weight:700;color:var(--ink);">Commande à préparer</div><div id="planCount-apreparer" style="font-size:26px;font-weight:800;margin-top:4px;color:var(--accent);">0</div><div id="planSub-apreparer" style="font-size:12px;color:var(--ink-soft);min-height:15px;"></div></button>
+        <button type="button" class="submodule-tile" data-prefix="planning" data-key="enprep" id="planTile-enprep" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">📋</div><div style="font-weight:700;color:var(--ink);">Commande en préparation</div><div id="planCount-enprep" style="font-size:26px;font-weight:800;margin-top:4px;color:var(--accent);">0</div><div id="planSub-enprep" style="font-size:12px;color:var(--ink-soft);min-height:15px;"></div></button>
         <button type="button" class="submodule-tile" data-prefix="planning" data-key="alivrer" id="planTile-alivrer" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🚚</div><div style="font-weight:700;color:var(--ink);">Commande à livrer</div><div id="planCount-alivrer" style="font-size:26px;font-weight:800;margin-top:4px;color:var(--accent);">0</div><div id="planSub-alivrer" style="font-size:12px;color:var(--ink-soft);min-height:15px;"></div></button>
         <button type="button" class="submodule-tile" data-prefix="planning" data-key="emporte" id="planTile-emporte" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🛍️</div><div style="font-weight:700;color:var(--ink);">Commande en emporté</div><div id="planCount-emporte" style="font-size:26px;font-weight:800;margin-top:4px;color:var(--accent);">0</div><div id="planSub-emporte" style="font-size:12px;color:var(--ink-soft);min-height:15px;"></div></button>
         <button type="button" class="submodule-tile" data-prefix="planning" data-key="souffrance" id="planTile-souffrance" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">⚠️</div><div style="font-weight:700;color:var(--ink);">Commande en souffrance</div><div id="planCount-souffrance" style="font-size:26px;font-weight:800;margin-top:4px;color:var(--accent);">0</div><div id="planSub-souffrance" style="font-size:12px;color:var(--ink-soft);min-height:15px;"></div></button>
-        <button type="button" class="submodule-tile" data-prefix="planning" data-key="retour" id="planTile-retour" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;grid-column:span 2;"><div style="font-size:28px;margin-bottom:6px;">↩️</div><div style="font-weight:700;color:var(--ink);">Commande en retour de tournée</div><div id="planCount-retour" style="font-size:26px;font-weight:800;margin-top:4px;color:var(--accent);">0</div><div id="planSub-retour" style="font-size:12px;color:var(--ink-soft);min-height:15px;"></div></button>
+        <button type="button" class="submodule-tile" data-prefix="planning" data-key="retour" id="planTile-retour" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">↩️</div><div style="font-weight:700;color:var(--ink);">Commande en retour de tournée</div><div id="planCount-retour" style="font-size:26px;font-weight:800;margin-top:4px;color:var(--accent);">0</div><div id="planSub-retour" style="font-size:12px;color:var(--ink-soft);min-height:15px;"></div></button>
       </div>
     </div>
     <div class="btn-row submodule-back-row" data-prefix="planning" style="display:none;"><button class="btn ghost submodule-back" data-prefix="planning" style="width:100%;">← Retour au Planning</button></div>
     <div class="submodule-content" id="sub-planning-apreparer" style="display:none;">
     <div class="card">
       <h2>🧰 Commande à préparer <span class="plan-nb" id="planNb-apreparer" style="font-weight:400;color:var(--ink-soft);"></span></h2>
-      <p class="hint" style="margin:0 0 12px;">Commandes en stock, avec fiche contremarque, pas encore prises par une préparation. Trie par date de livraison prévue : assigne ou modifie la date ici.</p>
+      <p class="hint" style="margin:0 0 12px;">Commandes en stock, avec fiche contremarque, pas encore prises par une préparation, <strong>regroupées par fiche client</strong> : « Préparer ensemble » crée un seul bon de préparation pour toutes les commandes en stock de la fiche. Trie par date de livraison prévue : assigne ou modifie la date ici.</p>
       <div class="field" style="margin-bottom:12px;"><input type="text" id="planningSearch" placeholder="Rechercher : n° étiquette, client, contremarque, fournisseur, BL…"></div>
       <div class="field" style="display:flex;align-items:center;gap:9px;flex-direction:row;margin-bottom:8px;"><input type="checkbox" id="planningHideUnplanned" style="width:18px;height:18px;flex-shrink:0;"><label for="planningHideUnplanned" style="margin:0;">Masquer les commandes sans date de livraison assignée</label></div>
       <div class="field" style="display:flex;align-items:center;gap:9px;flex-direction:row;margin-bottom:12px;"><input type="checkbox" id="planningAvenir" style="width:18px;height:18px;flex-shrink:0;"><label for="planningAvenir" style="margin:0;">Afficher aussi les commandes pas encore en stock (en attente de réception, à ranger)</label></div>
       <div id="planningList"></div>
+    </div>
+    </div>
+    <div class="submodule-content" id="sub-planning-enprep" style="display:none;">
+    <div class="card">
+      <h2>📋 Commande en préparation <span class="plan-nb" id="planNb-enprep" style="font-weight:400;color:var(--ink-soft);"></span></h2>
+      <p class="hint" style="margin:0 0 12px;">Commandes prises par un bon de préparation, pas encore prêtes à partir. Regroupées par bon : prépare sur smartphone, imprime le bon ou valide la fin de préparation ici.</p>
+      <div class="field" style="margin-bottom:12px;"><input type="text" id="planSearch-enprep" placeholder="Rechercher : n° étiquette, client, contremarque, fournisseur, BP…"></div>
+      <div id="planList-enprep"></div>
     </div>
     </div>
     <div class="submodule-content" id="sub-planning-alivrer" style="display:none;">
@@ -2603,7 +2613,7 @@ function creerOuvrir(){
   creerEtat = { etape:'fiche', cm:null, panier:[], bp:null };
   var ov = document.getElementById('creerOverlay'); ov.style.display = 'block'; ov.scrollTop = 0; creerEtapeFiche();
 }
-function creerFermer(){ document.getElementById('creerOverlay').style.display = 'none'; creerEtat = null; renderHistory(); renderDecisionsPreparation(); }
+function creerFermer(){ document.getElementById('creerOverlay').style.display = 'none'; creerEtat = null; renderHistory(); renderDecisionsPreparation(); renderPlanningList(); }
 // ----- étape 1 : la fiche -----
 function creerEtapeFiche(texte){
   creerEtat.etape = 'fiche'; creerEtat.cm = null; creerEtat.panier = [];
@@ -10155,7 +10165,7 @@ function formatContremarqueConstraints(cm){
 
 
 
-// ================= Planning : cinq tuiles (calculées à partir du statut ST, jamais stockées) =================
+// ================= Planning : six tuiles (calculées à partir du statut ST, jamais stockées) =================
 function planDateBL(bl){ return bl ? ((bl.rdv && bl.rdv.date) || bl.dateLivraisonPrevue || '') : ''; }
 function planFicheDe(h){
   var fiches = state.base.contremarques || [];
@@ -10164,7 +10174,7 @@ function planFicheDe(h){
   return n ? (fiches.find(function(c){ return String(c.nom||'').trim().toLowerCase()===n; }) || null) : null;
 }
 function planClasser(){
-  var g = { apreparer:[], sansfiche:[], avenir:[], ramasser:[], alivrer:[], emporte:[], souffrance:[], retour:[] }, today = todayISO();
+  var g = { apreparer:[], sansfiche:[], avenir:[], ramasser:[], enprep:[], alivrer:[], emporte:[], souffrance:[], retour:[] }, today = todayISO();
   (state.historyIndex||[]).forEach(function(h){
     if(h.deletedAt) return;
     var st = statutCommande(h), c = st.code, num = (h.bonLivraisonId && h.bonLivraisonId!=='partiel') ? h.bonLivraisonId : '', b = num ? (blDetails[num] || null) : null;
@@ -10173,6 +10183,7 @@ function planClasser(){
     else if(c===8) g.ramasser.push(x);
     else if(c===5 || c===10) g.avenir.push(x);
     else if(c===35) g.retour.push(x);
+    else if(c===20) g.enprep.push(x);   // prise par un bon de préparation, pas encore prête à partir
     else if(c===25 || c===30){
       var enRetard = !!(x.date && x.date < today);
       if(c===25 && (st.anomalie || enRetard)){ x.retard = enRetard ? joursEntreDates(x.date, today) : 0; g.souffrance.push(x); }   // prête à sortir, ni chargée ni emportée
@@ -10188,10 +10199,11 @@ function planEnTete(x){
   var h = x.h, numBadge = h.labelNumber ? '<span style="color:var(--accent);font-weight:700;margin-right:6px;">'+escapeHtml(h.labelNumber)+'</span>' : '';
   return '<div class="hd" style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;"><span class="nom">'+numBadge+escapeHtml(h.client||'—')+(h.contremarque ? ' - '+escapeHtml(h.contremarque) : '')+badgeStatut(h)+'</span></div>';
 }
-function planLigneStock(x){
+function planLigneStock(x, dansGroupe){
   var h = x.h, cm = planFicheDe(h);
   var statut = isPendingEntry(h) ? (h.origineCollecte ? 'Enlèvement à ramasser — en attente de retour au dépôt' : 'En attente de réception') : (isFullyRanged(h) ? 'En stock — '+(h.emplacement||'—') : 'À ranger');
   var cmLine = cm ? '<div class="sub" style="color:var(--accent);">'+escapeHtml(formatContremarqueConstraints(cm))+'</div>' : (h.contremarque ? '<div class="sub" style="color:#9a6700;font-weight:600;">⚠ Aucune fiche contremarque pour « '+escapeHtml(h.contremarque)+' » : à associer avant toute préparation (➕ Créer › Mettre en préparation)</div>' : '<div class="sub" style="color:#9a6700;font-weight:600;">⚠ Sans fiche contremarque : à associer avant toute préparation (➕ Créer › Mettre en préparation)</div>');
+  if(dansGroupe===true && cm) cmLine = '';   // la fiche est déjà affichée en tête du groupe
   return '<div class="hist-item" data-id="'+h.id+'">'+planEnTete(x)+'<div class="sub">'+escapeHtml(statut)+'</div>'+cmLine+
     '<div class="field" style="margin-top:8px;margin-bottom:0;"><label>Date de livraison prévue</label><input type="date" data-id="'+h.id+'" class="planning-date-input" value="'+(h.deliveryDate||'')+'"></div></div>';
 }
@@ -10226,6 +10238,64 @@ function planLigneSuivi(x, genre){
   else if(genre==='souffrance' && x.num) action = '<div class="btn-row" style="margin:6px 0 0;"><a class="btn ghost" href="livraisons.html?bl='+encodeURIComponent(x.num)+'" style="width:100%;text-align:center;text-decoration:none;">↩️ Remettre en stock (Retour au dépôt dans Livraisons)</a></div>';
   return '<div class="hist-item" data-id="'+h.id+'">'+planEnTete(x)+l.map(function(t){ return '<div class="sub">'+t+'</div>'; }).join('')+action+'</div>';
 }
+// tuile 1 : regroupement par fiche client (fiche contremarque), dans l'ordre des dates de livraison
+function planGroupesParFiche(liste){
+  var groupes = {}, ordre = [];
+  liste.forEach(function(x){ var f = planFicheDe(x.h), k = f ? f.id : '~'; if(!groupes[k]){ groupes[k] = { cm:f, items:[] }; ordre.push(k); } groupes[k].items.push(x); });
+  return ordre.map(function(k){ return groupes[k]; });
+}
+function planGroupeFicheHtml(gr){
+  if(!gr.cm) return gr.items.map(function(x){ return planLigneStock(x); }).join('');
+  var cm = gr.cm, dispo = creerCommandesFiche(cm).filter(creerEntierementDisponible).length, pasEnStock = gr.items.filter(function(x){ return x.st.code!==15; }).length;
+  var bouton = dispo ? '<button class="btn primary plan-prep-fiche" data-cm="'+escapeHtml(cm.id)+'" style="width:auto;padding:6px 12px;font-size:13px;">📋 '+(dispo>1 ? 'Préparer les '+dispo+' commandes ensemble' : 'Mettre en préparation')+'</button>' : '';
+  var contraintes = formatContremarqueConstraints(cm);
+  return '<div class="plan-fiche" style="border:1px solid var(--line-strong);border-radius:12px;padding:10px;margin-bottom:12px;background:#fafcfb;">'+
+    '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;"><strong style="font-size:15px;">👤 '+escapeHtml(creerLibelleFiche(cm))+' <span style="font-weight:400;color:var(--ink-soft);">('+gr.items.length+' commande'+(gr.items.length>1 ? 's' : '')+')</span></strong>'+bouton+'</div>'+
+    (contraintes ? '<div class="sub" style="color:var(--accent);margin-bottom:6px;">'+escapeHtml(contraintes)+'</div>' : '')+
+    (pasEnStock ? '<div class="sub" style="color:#9a6700;margin-bottom:6px;">'+pasEnStock+' commande(s) pas encore en stock : elles pourront être ajoutées à une préparation une fois rangées.</div>' : '')+
+    gr.items.map(function(x){ return planLigneStock(x, true); }).join('')+'</div>';
+}
+// ouvre « Mettre en préparation » sur la fiche, avec toutes ses commandes en stock déjà dans le panier : un seul bon pour toutes
+function planPreparerFiche(cmId){
+  var cm = (state.base.contremarques||[]).find(function(c){ return c.id===cmId; }); if(!cm){ banner('Fiche introuvable'); return; }
+  var ids = creerCommandesFiche(cm).filter(creerEntierementDisponible).map(function(h){ return h.id; });
+  if(!ids.length){ banner('Aucune commande disponible en stock pour cette fiche'); return; }
+  creerEtat = { etape:'fiche', cm:null, panier:[], bp:null, preselection:ids };
+  var ov = document.getElementById('creerOverlay'); ov.style.display = 'block'; ov.scrollTop = 0;
+  creerEtapeConstituer(cm);
+}
+// tuile « en préparation » : regroupement par bon de préparation
+function planBlocsPreparation(liste){
+  var blocs = {}, ordre = [];
+  liste.forEach(function(x){
+    var h = x.h, num = (h.bonPreparationId && h.bonPreparationId!=='partiel') ? h.bonPreparationId : (h.bonPreparationId==='partiel' ? '~partiel' : '~autre');
+    if(!blocs[num]){ blocs[num] = { num:num, bp:(num.charAt(0)!=='~' ? (bpDetails[num] || null) : null), items:[] }; ordre.push(num); }
+    blocs[num].items.push(x);
+  });
+  return ordre.map(function(k){ return blocs[k]; }).sort(function(a, b){
+    return (a.num.charAt(0)==='~') - (b.num.charAt(0)==='~') || String((a.bp||{}).createdAt||'').localeCompare(String((b.bp||{}).createdAt||'')) || a.num.localeCompare(b.num);
+  });
+}
+function planBlocPreparationHtml(b){
+  var bp = b.bp, tete, actions = '';
+  if(b.num==='~partiel') tete = '<strong>Partiellement en préparation</strong> <span style="font-weight:400;color:var(--ink-soft);">— une partie des articles est sur un bon, le reste en stock : à traiter depuis la fiche contremarque</span>';
+  else if(b.num==='~autre') tete = '<strong>Affectées à un BL sans sortie validée</strong>';
+  else {
+    var cm = b.items.length ? planFicheDe(b.items[0].h) : null;
+    tete = '<strong style="font-size:15px;">📋 '+(/^BP/i.test(b.num) ? '' : 'BP ')+escapeHtml(b.num)+'</strong>'+(bp || cm ? ' — '+escapeHtml(cm ? creerLibelleFiche(cm) : (bp.contremarque||'')) : '')+
+      (bp ? ' · '+escapeHtml(bp.destinationLibelle||libelleDestination(bp.destination))+' · '+escapeHtml(BP_STATUT_LABEL[bp.statut]||bp.statut||'')+(bp.createdAt ? ' · créé le '+fmtDate(String(bp.createdAt).slice(0,10)) : '') : '');
+    if(bp) actions = '<span class="plan-bp-actions" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;width:100%;"><button class="btn ghost plan-bp-pdf" data-num="'+escapeHtml(b.num)+'" style="width:auto;padding:4px 10px;font-size:12px;">🖨️ PDF</button>'+boutonSmartphoneHtml(bp)+boutonPreparationHtml(bp)+'</span>'+blocPreparationHtml(bp);
+  }
+  return '<div class="plan-bp" style="border:1px solid var(--line-strong);border-radius:12px;padding:10px;margin-bottom:12px;background:#f5f8ff;">'+
+    '<div class="sub" style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-bottom:6px;"><div style="width:100%;">'+tete+' <span style="font-weight:400;color:var(--ink-soft);">('+b.items.length+' commande'+(b.items.length>1 ? 's' : '')+')</span></div>'+actions+'</div>'+
+    b.items.map(function(x){
+      var h = x.h, info = [];
+      if(x.st.motif) info.push('<span style="color:'+(x.st.anomalie ? 'var(--danger)' : '#9a6700')+';font-weight:600;">'+escapeHtml(x.st.motif)+'</span>');
+      info.push(escapeHtml(h.fournisseur||'—')+' · '+escapeHtml(h.emplacement||'sans emplacement')+' · '+(h.itemsTotal||1)+' article(s)');
+      info.push(h.deliveryDate ? 'Livraison prévue le '+fmtDate(h.deliveryDate) : '<span style="color:#9a6700;font-weight:600;">⚠ Date de livraison à fixer</span>');
+      return '<div class="hist-item" data-id="'+h.id+'">'+planEnTete(x)+info.map(function(t){ return '<div class="sub">'+t+'</div>'; }).join('')+'</div>';
+    }).join('')+'</div>';
+}
 function planDateTri(x){ var af = x.bl && x.bl.affectation; return (x.st.code===30 && af && af.date) || x.date || ''; }
 function renderPlanning(){
   var g = planClasser(), q1 = (document.getElementById('planningSearch').value||'').trim().toLowerCase(), masquer = document.getElementById('planningHideUnplanned').checked, avenir = document.getElementById('planningAvenir').checked;
@@ -10233,9 +10303,18 @@ function renderPlanning(){
   var tri1 = function(a, b){ return (a.h.deliveryDate||'9999-99-99').localeCompare(b.h.deliveryDate||'9999-99-99') || String(a.h.labelNumber||'').localeCompare(String(b.h.labelNumber||'')); };
   var f1 = function(x){ return planFiltre(x, q1) && (!masquer || !!x.h.deliveryDate); };
   var princ = g.apreparer.concat(avenir ? g.avenir.concat(g.ramasser) : []).filter(f1).sort(tri1), sans = g.sansfiche.filter(f1).sort(tri1);
-  var el1 = document.getElementById('planningList'), html1 = princ.length ? princ.map(planLigneStock).join('') : '<div class="empty">'+((g.apreparer.length || g.sansfiche.length) ? 'Aucun résultat' : 'Aucune commande à préparer')+'</div>';
-  if(sans.length) html1 += '<div class="hint" style="font-weight:700;margin:14px 0 6px;color:#9a6700;">Sans fiche contremarque ('+sans.length+') — ne peuvent pas être préparées</div>'+sans.map(planLigneStock).join('');
+  var el1 = document.getElementById('planningList'), html1 = princ.length ? planGroupesParFiche(princ).map(planGroupeFicheHtml).join('') : '<div class="empty">'+((g.apreparer.length || g.sansfiche.length) ? 'Aucun résultat' : 'Aucune commande à préparer')+'</div>';
+  if(sans.length) html1 += '<div class="hint" style="font-weight:700;margin:14px 0 6px;color:#9a6700;">Sans fiche contremarque ('+sans.length+') — ne peuvent pas être préparées</div>'+sans.map(function(x){ return planLigneStock(x); }).join('');
   el1.innerHTML = html1;
+  Array.prototype.forEach.call(el1.querySelectorAll('.plan-prep-fiche'), function(b){ b.addEventListener('click', function(){ planPreparerFiche(b.getAttribute('data-cm')); }); });
+  // tuile « en préparation » : un bloc par bon de préparation
+  var qp = (document.getElementById('planSearch-enprep').value||'').trim().toLowerCase(), elP = document.getElementById('planList-enprep');
+  if(!(elP.contains(document.activeElement) && document.activeElement.tagName==='TEXTAREA')){
+    var blocs = planBlocsPreparation(g.enprep).filter(function(b){ return !qp || b.num.toLowerCase().indexOf(qp) >= 0 || b.items.some(function(x){ return planFiltre(x, qp); }); });
+    elP.innerHTML = blocs.length ? blocs.map(planBlocPreparationHtml).join('') : '<div class="empty">'+(g.enprep.length ? 'Aucun résultat' : 'Aucune commande en préparation')+'</div>';
+    lierPreparationBP(elP, renderPlanning);
+    Array.prototype.forEach.call(elP.querySelectorAll('.plan-bp-pdf'), function(b){ b.addEventListener('click', function(){ genererBonPreparationPdf(b.getAttribute('data-num')); }); });
+  }
   Array.prototype.forEach.call(el1.querySelectorAll('.planning-date-input'), function(input){
     input.addEventListener('change', async function(){
       var id = input.getAttribute('data-id'), rec = await getReceptionRecord(id);
@@ -10283,9 +10362,10 @@ function renderPlanning(){
     });
   });
   // compteurs
-  var n = { apreparer:g.apreparer.length, alivrer:g.alivrer.length, emporte:g.emporte.length, souffrance:g.souffrance.length, retour:g.retour.length + g.ramasser.length };
+  var n = { apreparer:g.apreparer.length, enprep:g.enprep.length, alivrer:g.alivrer.length, emporte:g.emporte.length, souffrance:g.souffrance.length, retour:g.retour.length + g.ramasser.length };
   Object.keys(n).forEach(function(k){ document.getElementById('planCount-'+k).textContent = n[k]; var nb = document.getElementById('planNb-'+k); if(nb) nb.textContent = '('+n[k]+')'; });
   document.getElementById('planSub-apreparer').textContent = g.sansfiche.length ? '+ '+g.sansfiche.length+' sans fiche' : '';
+  var nbBP = planBlocsPreparation(g.enprep).length; document.getElementById('planSub-enprep').textContent = nbBP ? nbBP+' bon'+(nbBP>1 ? 's' : '')+' de préparation' : '';
   document.getElementById('planSub-retour').textContent = g.ramasser.length ? 'dont '+g.ramasser.length+' enlèvement'+(g.ramasser.length>1 ? 's' : '')+' à ramasser' : '';
   var t4 = document.getElementById('planTile-souffrance'); t4.style.borderColor = n.souffrance ? 'var(--danger)' : 'var(--line-strong)'; document.getElementById('planCount-souffrance').style.color = n.souffrance ? 'var(--danger)' : 'var(--accent)';
 }
@@ -10298,7 +10378,7 @@ function renderPlanningList(ev){
 document.getElementById('planningSearch').addEventListener('input', renderPlanningList);
 document.getElementById('planningHideUnplanned').addEventListener('change', renderPlanningList);
 document.getElementById('planningAvenir').addEventListener('change', renderPlanningList);
-['alivrer','emporte','souffrance','retour'].forEach(function(k){ document.getElementById('planSearch-'+k).addEventListener('input', renderPlanningList); });
+['enprep','alivrer','emporte','souffrance','retour'].forEach(function(k){ document.getElementById('planSearch-'+k).addEventListener('input', renderPlanningList); });
 
 // liste déroulante « Destination » de l'écran CDE sortie (suit la configuration, garde le choix en cours)
 function majFiltreDestinations(){
@@ -11937,7 +12017,7 @@ document.getElementById('btnSaveEmailTemplates').addEventListener('click', async
   banner('Modèles d\'e-mail enregistrés');
 });
 
-var APP_VERSION = '2026.0125';
+var APP_VERSION = '2026.0126';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
