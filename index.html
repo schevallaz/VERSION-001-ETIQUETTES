@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>Gestion dépôt STLS</title>
-<meta name="app-version" content="2026.0126">
+<meta name="app-version" content="2026.0127">
 <script>
 // Diagnostic de démarrage : placé AVANT le code de l'application pour fonctionner même si celui-ci ne s'exécute pas.
 // Il affiche la version réellement chargée et la cause (erreur de script, SDK Firebase bloqué, démarrage qui n'aboutit pas).
@@ -1496,6 +1496,16 @@
         </select></div>
       </div>
       <div class="btn-row"><button class="btn accent" id="btnCreateTournee" style="width:100%;">+ Créer une tournée</button></div>
+      <div style="margin-top:12px;padding:10px;border:1px solid var(--line-strong);border-radius:12px;background:#fafcfb;">
+        <div style="font-weight:700;margin-bottom:6px;">📥 Export Excel</div>
+        <div class="hint" style="margin:0 0 8px;">Une tournée seule : bouton « Excel » de la tournée. Plusieurs : coche-les puis « Exporter la sélection », ou exporte toutes celles affichées (filtres et recherche appliqués). Le fichier contient un onglet « Tournées » (une ligne par tournée) et un onglet « Zones » (une ligne par commune desservie).</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn primary" id="btnTourneesExportSel" style="flex:2;min-width:180px;" disabled>Exporter la sélection (0)</button>
+          <button class="btn ghost" id="btnTourneesExportTout" style="flex:2;min-width:180px;">Exporter les tournées affichées</button>
+          <button class="btn ghost" id="btnTourneesSelTout" style="flex:1;min-width:110px;">Tout cocher</button>
+          <button class="btn ghost" id="btnTourneesSelVider" style="flex:1;min-width:90px;">Vider</button>
+        </div>
+      </div>
       <div id="tourneesTable" style="margin-top:12px;"></div>
     </div>
 
@@ -8563,6 +8573,7 @@ var JOURS_SEMAINE = [['lundi','Lundi','Lun'],['mardi','Mardi','Mar'],['mercredi'
 var tourneeEditId = null; // code de la tournée en cours de modification ; null = création
 var tourneeFormZones = []; // zones en cours de constitution : [{cp, commune}]
 var tourneeZoneCp = '';    // code postal dont on affiche les communes (étape 3 du formulaire)
+var tourneesSelection = {}, tourneesAffichees = [];   // export Excel : tournées cochées, tournées affichées après filtres
 
 // ---- zones par commune (base CP/communes existante, aucune nouvelle base) ----
 var DEPT_LABELS = { '04':'ALPES-DE-HAUTE-PROVENCE','05':'HAUTES-ALPES','06':'ALPES-MARITIMES','13':'BOUCHES-DU-RHÔNE','26':'DRÔME','34':'HÉRAULT','83':'VAR','84':'VAUCLUSE','98':'MONACO','CO':'CORSE' };
@@ -8904,18 +8915,21 @@ function renderTourneesTable(){
   if(fJour) items = items.filter(function(t){ return t[fJour]; });
   if(fStatut) items = items.filter(function(t){ return t.statut===fStatut; });
   items.sort(function(a,b){ return a.id.localeCompare(b.id); });
+  tourneesAffichees = items.map(function(t){ return t.id; });
+  tourneesMajExport();
   if(!items.length){ el.innerHTML = '<div class="empty">Aucune tournée</div>'; return; }
   el.innerHTML = items.map(function(t){
     var joursActifs = JOURS_SEMAINE.filter(function(j){ return t[j[0]]; }).map(function(j){ return j[2]; }).join('-');
     var statutBadge = t.statut==='active' ? '<span style="color:#1e8e3e;font-weight:700;">🟢 Active</span>' : '<span style="color:#c0392b;font-weight:700;">🔴 Inactive</span>';
     return '<div class="hist-item" data-code="'+t.id+'">'+
-      '<div class="hd"><span class="nom" style="color:var(--accent);font-weight:700;">'+t.id+'</span>'+statutBadge+'</div>'+
+      '<div class="hd"><span class="nom" style="color:var(--accent);font-weight:700;"><input type="checkbox" class="tournee-sel" data-code="'+escapeHtml(t.id)+'"'+(tourneesSelection[t.id] ? ' checked' : '')+' title="Sélectionner pour un export Excel groupé" style="width:20px;height:20px;margin-right:8px;vertical-align:middle;">'+t.id+'</span>'+statutBadge+'</div>'+
       '<div class="sub">Dépt '+t.departement+' · N°'+t.numero+' · '+TOURNEE_TYPES[t.type].label+' · '+t.heureDebut+'-'+t.heureFin+'</div>'+
       '<div class="sub">Jours : '+(joursActifs||'—')+' · '+escapeHtml(tourneeZoneSummary(t))+'</div>'+
       '<div class="sub" style="color:var(--ink-soft);">Zone : '+escapeHtml((function(s){ return s.length>190 ? s.slice(0,190)+'…' : s; })(tourneeZoneText(t)))+'</div>'+
       '<div class="actions">'+
         '<button class="btn ghost" data-act="edit">Modifier</button>'+
         '<button class="btn ghost" data-act="duplicate">Dupliquer</button>'+
+        '<button class="btn ghost" data-act="excel">📥 Excel</button>'+
         '<button class="btn ghost" data-act="toggle">'+(t.statut==='active'?'Désactiver':'Activer')+'</button>'+
         '<button class="btn danger" data-act="delete">Supprimer</button>'+
       '</div></div>';
@@ -8929,6 +8943,8 @@ function renderTourneesTable(){
       fillTourneeForm(t);
       showTourneeForm('Modifier la tournée '+code);
     });
+    item.querySelector('[data-act="excel"]').addEventListener('click', function(){ exporterTourneesExcel([t], 'Tournee_'+code); });
+    item.querySelector('.tournee-sel').addEventListener('change', function(ev){ if(ev.target.checked) tourneesSelection[code] = true; else delete tourneesSelection[code]; tourneesMajExport(); });
     item.querySelector('[data-act="duplicate"]').addEventListener('click', function(){
       tourneeEditId = null;
       fillTourneeForm(t);
@@ -8963,6 +8979,44 @@ function renderTourneesTable(){
   });
 }
 document.getElementById('tourneeSearch').addEventListener('input', renderTourneesTable);
+// ---------- export Excel des tournées (une seule ou plusieurs) ----------
+function tourneesMajExport(){
+  Object.keys(tourneesSelection).forEach(function(c){ if(!(state.tournees||[]).some(function(t){ return t.id===c; })) delete tourneesSelection[c]; });
+  var n = Object.keys(tourneesSelection).length, b = document.getElementById('btnTourneesExportSel'), bt = document.getElementById('btnTourneesExportTout');
+  if(b){ b.textContent = 'Exporter la sélection ('+n+')'; b.disabled = !n; }
+  if(bt){ bt.textContent = 'Exporter les tournées affichées ('+tourneesAffichees.length+')'; bt.disabled = !tourneesAffichees.length; }
+}
+function exporterTourneesExcel(liste, nomFichier){
+  if(typeof XLSX==='undefined'){ banner('⚠ Export Excel indisponible : la bibliothèque n\'est pas chargée (vérifie la connexion internet)'); return; }
+  if(!liste.length){ banner('Aucune tournée à exporter'); return; }
+  liste = liste.slice().sort(function(a, b){ return a.id.localeCompare(b.id); });
+  var entete = ['Code','Département','N°','Type','Heure début','Heure fin'].concat(JOURS_SEMAINE.map(function(j){ return j[1]; })).concat(['Jours','Statut','Nb codes postaux','Nb communes','Zone','Modifiée le']);
+  var lignes = liste.map(function(t){
+    var zs = tourneeZones(t);
+    return [t.id, t.departement||'', t.numero||'', (TOURNEE_TYPES[t.type]||{}).label||t.type||'', t.heureDebut||'', t.heureFin||'']
+      .concat(JOURS_SEMAINE.map(function(j){ return t[j[0]] ? 'X' : ''; }))
+      .concat([JOURS_SEMAINE.filter(function(j){ return t[j[0]]; }).map(function(j){ return j[2]; }).join('-'), t.statut==='active' ? 'Active' : 'Inactive', zonesDistinctCps(zs).length, zs.length, tourneeZoneText(t), t.updatedAt ? fmtDate(String(t.updatedAt).slice(0,10)) : '']);
+  });
+  var zones = [['Code tournée','Département','Type','Statut','Code postal','Commune']];
+  liste.forEach(function(t){
+    tourneeZones(t).slice().sort(function(a, b){ return String(a.cp).localeCompare(String(b.cp)) || String(a.commune).localeCompare(String(b.commune), 'fr'); })
+      .forEach(function(z){ zones.push([t.id, t.departement||'', (TOURNEE_TYPES[t.type]||{}).label||t.type||'', t.statut==='active' ? 'Active' : 'Inactive', String(z.cp||''), z.commune||'']); });
+  });
+  var ws1 = XLSX.utils.aoa_to_sheet([entete].concat(lignes)), ws2 = XLSX.utils.aoa_to_sheet(zones);
+  ws1['!cols'] = [10,12,5,12,11,10].map(function(w){ return { wch:w }; }).concat(JOURS_SEMAINE.map(function(){ return { wch:9 }; })).concat([{ wch:22 },{ wch:9 },{ wch:15 },{ wch:12 },{ wch:80 },{ wch:12 }]);
+  ws2['!cols'] = [{ wch:13 },{ wch:12 },{ wch:12 },{ wch:9 },{ wch:11 },{ wch:36 }];
+  ws1['!autofilter'] = { ref:XLSX.utils.encode_range({ s:{ r:0, c:0 }, e:{ r:lignes.length, c:entete.length-1 } }) };
+  ws2['!autofilter'] = { ref:XLSX.utils.encode_range({ s:{ r:0, c:0 }, e:{ r:zones.length-1, c:5 } }) };
+  var wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws1, 'Tournées'); XLSX.utils.book_append_sheet(wb, ws2, 'Zones');
+  var nom = (nomFichier || 'Tournees'+(state.currentAgencyCode ? '_'+state.currentAgencyCode : ''))+'_'+todayISO()+'.xlsx';
+  XLSX.writeFile(wb, nom.replace(/[\\\/:*?"<>|\s]+/g, '_'));
+  banner(liste.length===1 ? 'Tournée '+liste[0].id+' exportée en Excel' : liste.length+' tournées exportées en Excel');
+}
+document.getElementById('btnTourneesExportSel').addEventListener('click', function(){ exporterTourneesExcel((state.tournees||[]).filter(function(t){ return tourneesSelection[t.id]; })); });
+document.getElementById('btnTourneesExportTout').addEventListener('click', function(){ exporterTourneesExcel((state.tournees||[]).filter(function(t){ return tourneesAffichees.indexOf(t.id) >= 0; })); });
+document.getElementById('btnTourneesSelTout').addEventListener('click', function(){ tourneesAffichees.forEach(function(c){ tourneesSelection[c] = true; }); renderTourneesTable(); });
+document.getElementById('btnTourneesSelVider').addEventListener('click', function(){ tourneesSelection = {}; renderTourneesTable(); });
 document.getElementById('tourneeFilterDept').addEventListener('change', renderTourneesTable);
 document.getElementById('tourneeFilterType').addEventListener('change', renderTourneesTable);
 document.getElementById('tourneeFilterJour').addEventListener('change', renderTourneesTable);
@@ -12017,7 +12071,7 @@ document.getElementById('btnSaveEmailTemplates').addEventListener('click', async
   banner('Modèles d\'e-mail enregistrés');
 });
 
-var APP_VERSION = '2026.0126';
+var APP_VERSION = '2026.0127';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
