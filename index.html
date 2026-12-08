@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>Gestion dépôt STLS</title>
-<meta name="app-version" content="2026.0127">
+<meta name="app-version" content="2026.0128">
 <script>
 // Diagnostic de démarrage : placé AVANT le code de l'application pour fonctionner même si celui-ci ne s'exécute pas.
 // Il affiche la version réellement chargée et la cause (erreur de script, SDK Firebase bloqué, démarrage qui n'aboutit pas).
@@ -33,6 +33,7 @@
       if((cible.src || '').indexOf('firebasejs') >= 0 && !window.firebase) banniere('Le service Firebase n\'a pas pu être chargé', (cible.src || '').split('/').pop() + ' — connexion bloquée, bloqueur de publicités ou réseau coupé ?');
       return;
     }
+    if(cible && cible !== window && cible.tagName) return;   // image ou feuille de style non chargée (ex. un morceau de fond de carte) : ce n'est pas une erreur de l'application
     banniere('Erreur dans l\'application', (ev && ev.message ? ev.message : 'erreur inconnue') + ((ev && ev.lineno) ? ' (ligne ' + ev.lineno + ')' : ''));
   }, true);
   window.addEventListener('unhandledrejection', function(ev){
@@ -168,6 +169,18 @@
   }
   .st-badge{ display:inline-block; margin-left:8px; padding:1px 8px; border-radius:999px; font-size:11.5px; font-weight:700; letter-spacing:.3px; color:#fff; vertical-align:middle; white-space:nowrap; cursor:help; }
 .plan-bp-actions .btn{width:auto !important;}
+#carteCorps{display:flex;flex:1;min-height:0;}
+#carteMap{flex:1;min-height:0;background:#e9ecef;}
+#cartePanneau{width:350px;max-width:42%;overflow-y:auto;border-left:1px solid var(--line-strong);background:#fff;padding:10px 12px 30px;}
+@media (max-width:760px){ #carteCorps{flex-direction:column;} #carteMap{flex:none;height:56vh;} #cartePanneau{width:auto;max-width:none;border-left:none;border-top:1px solid var(--line-strong);flex:1;} }
+.carte-bloc{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:10px;}
+.carte-titre{font-weight:700;font-size:13px;margin-bottom:6px;}
+.carte-chip{display:inline-flex;align-items:center;gap:3px;background:#eef5f2;border-radius:7px;padding:1px 6px;margin:2px 3px 2px 0;font-size:12.5px;}
+.carte-retirer{border:none;background:none;color:#c0392b;cursor:pointer;font-size:12px;padding:0 2px;}
+.carte-aller{display:block;width:100%;text-align:left;border:none;background:none;padding:3px 2px;font-size:13px;cursor:pointer;color:var(--ink);font-family:inherit;}
+.carte-aller:hover{background:#f1f5f9;}
+.carte-outil[aria-pressed="true"]{background:var(--accent);color:#fff;border-color:var(--accent);}
+.carte-etiq{font:700 11px/1.1 system-ui,sans-serif;color:#0b2e4f;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #fff;white-space:nowrap;transform:translate(-50%,-50%);pointer-events:none;}
 </style>
 </head>
 <body>
@@ -215,6 +228,15 @@
 </div>
 <div id="supprOverlay" style="display:none;position:fixed;inset:0;background:rgba(20,20,20,.55);z-index:95;overflow-y:auto;padding:16px;">
   <div style="max-width:470px;margin:20px auto;background:#fff;border-radius:14px;padding:18px;box-shadow:0 6px 30px rgba(0,0,0,.3);"><div id="supprCorps"></div></div>
+</div>
+<div id="carteOverlay" style="display:none;position:fixed;inset:0;background:#f6f5f0;z-index:85;">
+  <div style="display:flex;flex-direction:column;height:100%;">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:10px 12px 8px;border-bottom:1px solid var(--line-strong);background:#fff;">
+      <div style="min-width:0;"><h2 id="carteTitre" style="margin:0;font-size:18px;"></h2><div id="carteSousTitre" class="hint" style="margin:2px 0 0;"></div></div>
+      <button class="btn ghost" id="btnCarteFermer" style="width:auto;padding:6px 12px;flex-shrink:0;">✕ Fermer</button>
+    </div>
+    <div id="carteCorps"><div id="carteMap"></div><div id="cartePanneau"></div></div>
+  </div>
 </div>
 <div id="creerOverlay" style="display:none;position:fixed;inset:0;background:#f6f5f0;z-index:70;overflow-y:auto;">
   <div style="max-width:560px;margin:0 auto;padding:12px 12px 40px;">
@@ -1496,6 +1518,7 @@
         </select></div>
       </div>
       <div class="btn-row"><button class="btn accent" id="btnCreateTournee" style="width:100%;">+ Créer une tournée</button></div>
+      <div class="btn-row"><button class="btn primary" id="btnTourneesCarte" style="width:100%;">🗺️ Carte de toutes les tournées</button></div>
       <div style="margin-top:12px;padding:10px;border:1px solid var(--line-strong);border-radius:12px;background:#fafcfb;">
         <div style="font-weight:700;margin-bottom:6px;">📥 Export Excel</div>
         <div class="hint" style="margin:0 0 8px;">Une tournée seule : bouton « Excel » de la tournée. Plusieurs : coche-les puis « Exporter la sélection », ou exporte toutes celles affichées (filtres et recherche appliqués). Le fichier contient un onglet « Tournées » (une ligne par tournée) et un onglet « Zones » (une ligne par commune desservie).</div>
@@ -1539,6 +1562,7 @@
 
       <h2 style="font-size:15px;margin-top:16px;">Zone desservie</h2>
       <p class="hint" style="margin:0 0 10px;">Département → code postal → communes. Un même code postal peut être réparti sur plusieurs tournées : ne coche que les communes de cette tournée.</p>
+      <div class="btn-row" style="margin:0 0 12px;"><button class="btn primary" id="tf-carte" style="width:100%;">🗺️ Choisir les communes sur la carte</button></div>
       <div class="field">
         <label for="tf-zdept">1. Département</label>
         <select id="tf-zdept" style="width:100%;padding:10px 11px;border:1px solid var(--line-strong);border-radius:9px;font-size:15px;background:#fff;"></select>
@@ -8930,6 +8954,7 @@ function renderTourneesTable(){
         '<button class="btn ghost" data-act="edit">Modifier</button>'+
         '<button class="btn ghost" data-act="duplicate">Dupliquer</button>'+
         '<button class="btn ghost" data-act="excel">📥 Excel</button>'+
+        '<button class="btn ghost" data-act="carte">🗺️ Carte</button>'+
         '<button class="btn ghost" data-act="toggle">'+(t.statut==='active'?'Désactiver':'Activer')+'</button>'+
         '<button class="btn danger" data-act="delete">Supprimer</button>'+
       '</div></div>';
@@ -8943,6 +8968,7 @@ function renderTourneesTable(){
       fillTourneeForm(t);
       showTourneeForm('Modifier la tournée '+code);
     });
+    item.querySelector('[data-act="carte"]').addEventListener('click', function(){ carteOuvrir('voir', { tournee:t }); });
     item.querySelector('[data-act="excel"]').addEventListener('click', function(){ exporterTourneesExcel([t], 'Tournee_'+code); });
     item.querySelector('.tournee-sel').addEventListener('change', function(ev){ if(ev.target.checked) tourneesSelection[code] = true; else delete tourneesSelection[code]; tourneesMajExport(); });
     item.querySelector('[data-act="duplicate"]').addEventListener('click', function(){
@@ -9017,6 +9043,468 @@ document.getElementById('btnTourneesExportSel').addEventListener('click', functi
 document.getElementById('btnTourneesExportTout').addEventListener('click', function(){ exporterTourneesExcel((state.tournees||[]).filter(function(t){ return tourneesAffichees.indexOf(t.id) >= 0; })); });
 document.getElementById('btnTourneesSelTout').addEventListener('click', function(){ tourneesAffichees.forEach(function(c){ tourneesSelection[c] = true; }); renderTourneesTable(); });
 document.getElementById('btnTourneesSelVider').addEventListener('click', function(){ tourneesSelection = {}; renderTourneesTable(); });
+
+// ================= Carte des tournées (OpenStreetMap + contours des communes de geo.api.gouv.fr) =================
+// Trois usages : choisir les communes d'une tournée sur la carte (formulaire), voir une tournée, voir toutes les tournées.
+// La carte travaille au même niveau que les tournées : une commune de la carte = une ou plusieurs lignes « code postal + commune »
+// de la base CP du dépôt (CP_TO_VILLES). Les lieux-dits de la base (LES MILLES, LA DURANNE…) sont rattachés à leur commune.
+var CARTE_DEPTS_DEFAUT = ['04','05','06','13','83','84'];
+var CARTE_COULEURS = ['#e6194b','#3cb44b','#4363d8','#f58231','#911eb4','#0fa3b1','#f032e6','#9a6324','#469990','#808000','#000075','#b8860b','#ff6f91','#5c3c92','#2f9e44','#d9480f'];
+var carte = { L:null, map:null, rendu:null, groupe:null, etiquettes:null, depts:{}, polys:{}, deptsAffiches:{}, mode:'', outil:'clic', action:'ajout',
+  sel:{}, autres:{}, tournee:null, filtres:{ jour:'', type:'', inactives:false }, masquees:{}, ens:null, trace:null, traceEnCours:null, chargement:null };
+
+function carteCle(cp, commune){ return String(cp)+'|'+canonCommune(commune); }
+function carteCouleur(code){
+  var tous = (state.tournees||[]).map(function(t){ return t.id; }).sort(), i = tous.indexOf(code);
+  return CARTE_COULEURS[(i < 0 ? 0 : i) % CARTE_COULEURS.length];
+}
+
+// ---------- chargement de Leaflet (bibliothèque de carte), seulement à la première ouverture ----------
+function carteChargerLeaflet(){
+  if(window.L && window.L.map) return Promise.resolve(window.L);
+  if(carte.chargement) return carte.chargement;
+  carte.chargement = new Promise(function(res, rej){
+    var css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css'; document.head.appendChild(css);
+    var s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js';
+    s.onload = function(){ res(window.L); }; s.onerror = function(){ carte.chargement = null; rej(new Error('Leaflet indisponible')); };
+    document.head.appendChild(s);
+  });
+  return carte.chargement;
+}
+
+// ---------- géométrie ----------
+function carteAireAnneau(r){ var a = 0; for(var i = 0, j = r.length-1; i < r.length; j = i++) a += (r[j][0]+r[i][0])*(r[j][1]-r[i][1]); return a/2; }
+function carteDansAnneau(pt, r){   // pt = [lng, lat]
+  var dedans = false;
+  for(var i = 0, j = r.length-1; i < r.length; j = i++){
+    var xi = r[i][0], yi = r[i][1], xj = r[j][0], yj = r[j][1];
+    if(((yi > pt[1]) !== (yj > pt[1])) && (pt[0] < (xj-xi)*(pt[1]-yi)/((yj-yi) || 1e-12)+xi)) dedans = !dedans;
+  }
+  return dedans;
+}
+function carteCentre(g){   // centre de la plus grande partie de la commune, en [lat, lng]
+  var anneaux = g.type==='Polygon' ? [g.coordinates[0]] : (g.type==='MultiPolygon' ? g.coordinates.map(function(p){ return p[0]; }) : []);
+  if(!anneaux.length) return null;
+  var r = anneaux.reduce(function(m, x){ return Math.abs(carteAireAnneau(x)) > Math.abs(carteAireAnneau(m)) ? x : m; });
+  var a = 0, cx = 0, cy = 0;
+  for(var i = 0, j = r.length-1; i < r.length; j = i++){ var f = r[j][0]*r[i][1]-r[i][0]*r[j][1]; a += f; cx += (r[j][0]+r[i][0])*f; cy += (r[j][1]+r[i][1])*f; }
+  if(Math.abs(a) < 1e-12){ var sx = 0, sy = 0; r.forEach(function(p){ sx += p[0]; sy += p[1]; }); return [sy/r.length, sx/r.length]; }
+  var c = [cx/(3*a), cy/(3*a)];
+  if(!carteDansAnneau(c, r)){ var mx = 0, my = 0; r.forEach(function(p){ mx += p[0]; my += p[1]; }); c = [mx/r.length, my/r.length]; }
+  return [c[1], c[0]];
+}
+
+// ---------- contours des communes d'un département ----------
+function carteUrl(chemin){ return 'https://geo.api.gouv.fr/'+chemin+(chemin.indexOf('?') >= 0 ? '&' : '?')+'fields=nom,code,codesPostaux,population,contour&format=geojson&geometry=contour'; }
+function carteChargerDept(d){
+  if(carte.depts[d]) return carte.depts[d];
+  carte.depts[d] = (async function(){
+    var r = await fetch(carteUrl('departements/'+d+'/communes'));
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    var feats = ((await r.json()).features || []);
+    if(d==='13'){   // Marseille : les 16 arrondissements à la place de la commune entière
+      try{
+        var r2 = await fetch(carteUrl('communes?codeDepartement=13&type=arrondissement-municipal'));
+        if(r2.ok){ var arr = ((await r2.json()).features || []).filter(function(f){ return /^132\d\d$/.test((f.properties||{}).code||''); }); if(arr.length) feats = feats.filter(function(f){ return (f.properties||{}).code!=='13055'; }).concat(arr); }
+      }catch(e){ console.warn('arrondissements de Marseille indisponibles', e); }
+    }
+    var polys = feats.filter(function(f){ return f.geometry; }).map(function(f){
+      var pr = f.properties || {}, arr = /^132\d\d$/.test(pr.code||''), n = arr ? +pr.code.slice(3) : 0;
+      return { code:pr.code, nom:arr ? 'Marseille '+n+(n===1 ? 'er' : 'e')+' arrondissement' : (pr.nom||''), canon:arr ? 'MARSEILLE '+pr.code.slice(3) : canonCommune(pr.nom),
+        cps:(pr.codesPostaux||[]).slice().sort(), pop:pr.population||0, dept:d, feature:f, entrees:[], couche:null, centre:carteCentre(f.geometry) };
+    });
+    carteAffecter(polys);
+    carte.polys[d] = polys;
+    return polys;
+  })();
+  carte.depts[d].catch(function(){ delete carte.depts[d]; });
+  return carte.depts[d];
+}
+// rattache chaque ligne de la base CP du dépôt à une commune de la carte : même nom d'abord ; un nom restant seul face à une seule
+// commune sans correspondance ensuite ; les lieux-dits restants vont à la commune la plus peuplée du code postal
+function carteAffecter(polys){
+  var parCp = {};
+  polys.forEach(function(p){ p.cps.forEach(function(cp){ if(CP_TO_VILLES[cp]) (parCp[cp] = parCp[cp] || []).push(p); }); });
+  Object.keys(parCp).forEach(function(cp){
+    var ps = parCp[cp], restants = communesOfCp(cp).slice(), servis = {};
+    ps.forEach(function(p){ restants = restants.filter(function(cm){ if(canonCommune(cm)===p.canon){ p.entrees.push({ cp:cp, commune:cm }); servis[p.code] = 1; return false; } return true; }); });
+    var sans = ps.filter(function(p){ return !servis[p.code]; });
+    if(restants.length===1 && sans.length===1){ sans[0].entrees.push({ cp:cp, commune:restants[0] }); restants = []; }
+    if(restants.length){ var grande = ps.slice().sort(function(a, b){ return (b.pop||0)-(a.pop||0); })[0]; restants.forEach(function(cm){ grande.entrees.push({ cp:cp, commune:cm, lieuDit:true }); }); }
+  });
+}
+function cartePolysAffiches(){ var l = []; Object.keys(carte.deptsAffiches).forEach(function(d){ if(carte.deptsAffiches[d] && carte.polys[d]) l = l.concat(carte.polys[d]); }); return l; }
+
+// ---------- ouverture / fermeture ----------
+function carteInitMap(){
+  var L = carte.L = window.L;
+  if(carte.map){ setTimeout(function(){ carte.map.invalidateSize(); }, 60); return; }
+  carte.rendu = L.canvas({ padding:0.4, tolerance:2 });   // un seul calque de dessin pour tout (communes et tracés), sinon le tracé masquerait les clics
+  carte.map = L.map('carteMap', { renderer:carte.rendu, zoomControl:true, boxZoom:false }).setView([43.75, 5.9], 8);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:18, attribution:'© contributeurs <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> · contours : geo.api.gouv.fr' }).addTo(carte.map);
+  carte.groupe = L.layerGroup().addTo(carte.map);
+  carte.etiquettes = L.layerGroup().addTo(carte.map);
+  carte.map.on('zoomend', carteEtiquettes);
+  carteInstallerTrace();
+  setTimeout(function(){ carte.map.invalidateSize(); }, 60);
+}
+async function carteOuvrir(mode, opts){
+  opts = opts || {};
+  var ov = document.getElementById('carteOverlay'); ov.style.display = 'block'; document.body.style.overflow = 'hidden';
+  carte.mode = mode; carte.outil = 'clic'; carte.action = 'ajout'; carte.tournee = opts.tournee || null; carte.masquees = {};
+  carte.sel = {}; carte.autres = {};
+  var depts = {}; CARTE_DEPTS_DEFAUT.forEach(function(d){ depts[d] = true; });
+  var ajouterDeptsDe = function(zones){ zones.forEach(function(z){ var d = String(z.cp).slice(0,2); if(DEPT_TO_CPS[d] && d!=='98') depts[d] = true; }); };
+  if(mode==='selection'){
+    tourneeFormZones.forEach(function(z){ carte.sel[carteCle(z.cp, z.commune)] = { cp:z.cp, commune:z.commune }; });
+    ajouterDeptsDe(tourneeFormZones);
+    var dCode = document.getElementById('tf-dept').value.trim(); if(DEPT_TO_CPS[dCode] && dCode!=='98') depts[dCode] = true;
+    (state.tournees||[]).forEach(function(t){
+      if(t.id===tourneeEditId || t.statut!=='active') return;
+      tourneeZones(t).forEach(function(z){ var k = carteCle(z.cp, z.commune); (carte.autres[k] = carte.autres[k] || []).push(t.id); });
+    });
+    var code = document.getElementById('tf-code').value;
+    document.getElementById('carteTitre').textContent = '🗺️ Zone de la tournée '+(code || 'en cours');
+    document.getElementById('carteSousTitre').textContent = 'Clique sur une commune pour l\'ajouter ou la retirer, ou entoure un secteur (rectangle, lasso). « Valider » reporte la sélection dans le formulaire.';
+  } else if(mode==='voir'){
+    var t = carte.tournee;
+    tourneeZones(t).forEach(function(z){ carte.sel[carteCle(z.cp, z.commune)] = { cp:z.cp, commune:z.commune }; });
+    depts = {}; ajouterDeptsDe(tourneeZones(t)); if(!Object.keys(depts).length) CARTE_DEPTS_DEFAUT.forEach(function(d){ depts[d] = true; });
+    document.getElementById('carteTitre').textContent = '🗺️ Tournée '+t.id;
+    document.getElementById('carteSousTitre').textContent = (TOURNEE_TYPES[t.type]||{}).label+' · '+t.heureDebut+'-'+t.heureFin+' · '+(JOURS_SEMAINE.filter(function(j){ return t[j[0]]; }).map(function(j){ return j[2]; }).join('-') || 'aucun jour')+' · '+(t.statut==='active' ? 'active' : 'inactive');
+  } else {
+    (state.tournees||[]).forEach(function(t){ ajouterDeptsDe(tourneeZones(t)); });
+    document.getElementById('carteTitre').textContent = '🗺️ Carte des tournées';
+    document.getElementById('carteSousTitre').textContent = 'Une couleur par tournée. Bordure rouge : commune présente dans plusieurs des tournées affichées. Gris : commune de la base non desservie.';
+  }
+  carte.deptsAffiches = depts;
+  carteConstruirePanneau();
+  var etat = document.getElementById('carteEtat'); etat.textContent = 'Chargement de la carte…';
+  try{ await carteChargerLeaflet(); }
+  catch(e){ etat.innerHTML = '<span style="color:var(--danger);font-weight:600;">⚠ La carte n\'a pas pu être chargée : vérifie la connexion internet, puis rouvre-la.</span>'; return; }
+  if(carte.mode!==mode) return;   // fermée entre-temps
+  carteInitMap();
+  await carteChargerAffiches(true);
+}
+async function carteChargerAffiches(cadrer){
+  var etat = document.getElementById('carteEtat'), ds = Object.keys(carte.deptsAffiches).filter(function(d){ return carte.deptsAffiches[d]; });
+  var manquants = ds.filter(function(d){ return !carte.polys[d]; });
+  if(manquants.length) etat.textContent = 'Chargement des communes ('+manquants.join(', ')+')…';
+  var res = await Promise.allSettled(ds.map(carteChargerDept)), ko = ds.filter(function(d, i){ return res[i].status==='rejected'; });
+  etat.innerHTML = ko.length ? '<span style="color:var(--danger);font-weight:600;">⚠ Contours indisponibles pour : '+ko.join(', ')+' (connexion ?). Décoche puis recoche le département pour réessayer.</span>' : '';
+  if(!carte.mode) return;
+  carteMajCouches();
+  carteRafraichir(cadrer);
+}
+function carteFermer(){
+  document.getElementById('carteOverlay').style.display = 'none'; document.body.style.overflow = '';
+  carte.mode = ''; carte.traceEnCours = null; if(carte.trace){ carte.trace.remove(); carte.trace = null; }
+}
+
+// ---------- couches et styles ----------
+function carteMajCouches(){
+  Object.keys(carte.polys).forEach(function(d){
+    var montrer = !!carte.deptsAffiches[d];
+    carte.polys[d].forEach(function(p){
+      if(montrer && !p.couche){
+        p.couche = carte.L.geoJSON(p.feature, { renderer:carte.rendu, style:function(){ return carteStyle(p); } });
+        p.couche.on('click', function(){ carteClic(p); });
+        p.couche.bindTooltip(function(){ return carteInfoBulle(p); }, { sticky:true, direction:'top', opacity:0.95 });
+      }
+      if(!p.couche) return;
+      if(montrer && !carte.groupe.hasLayer(p.couche)) carte.groupe.addLayer(p.couche);
+      if(!montrer && carte.groupe.hasLayer(p.couche)) carte.groupe.removeLayer(p.couche);
+    });
+  });
+}
+function carteEtatSel(p){   // 'tout' | 'partiel' | 'rien', au regard de carte.sel
+  if(!p.entrees.length) return 'rien';
+  var n = p.entrees.filter(function(e){ return carte.sel[carteCle(e.cp, e.commune)]; }).length;
+  return n===0 ? 'rien' : (n===p.entrees.length ? 'tout' : 'partiel');
+}
+function carteAutresDe(p){ var s = {}; p.entrees.forEach(function(e){ (carte.autres[carteCle(e.cp, e.commune)] || []).forEach(function(c){ s[c] = 1; }); }); return Object.keys(s).sort(); }
+function carteEnsembleDe(p){   // { codes, couvertes, doublon }
+  var s = {}, couvertes = 0, doublon = false, idx = carte.ens ? carte.ens.idx : {};
+  p.entrees.forEach(function(e){ var l = idx[carteCle(e.cp, e.commune)] || []; if(l.length) couvertes++; if(l.length > 1) doublon = true; l.forEach(function(c){ s[c] = 1; }); });
+  return { codes:Object.keys(s).sort(), couvertes:couvertes, doublon:doublon };
+}
+var CARTE_HORS_BASE = { color:'#c3c6cb', weight:0.4, fillOpacity:0, opacity:0.7 };
+function carteStyle(p){
+  if(!p.entrees.length) return CARTE_HORS_BASE;
+  if(carte.mode==='selection' || carte.mode==='voir'){
+    var c = carte.mode==='voir' ? '#2563eb' : '#0f6e56', e = carteEtatSel(p);
+    if(e==='tout') return { color:c, weight:1.6, fillColor:c, fillOpacity:0.5, opacity:1, dashArray:null };
+    if(e==='partiel') return { color:c, weight:1.6, fillColor:c, fillOpacity:0.22, opacity:1, dashArray:'5 4' };
+    if(carte.mode==='selection' && carteAutresDe(p).length) return { color:'#7b8794', weight:0.7, fillColor:'#7b8794', fillOpacity:0.2, opacity:0.9, dashArray:null };
+    return { color:'#8a8f98', weight:0.6, fillColor:'#ffffff', fillOpacity:0.04, opacity:0.8, dashArray:null };
+  }
+  var x = carteEnsembleDe(p);
+  if(!x.codes.length) return { color:'#6b7280', weight:0.6, fillColor:'#9ca3af', fillOpacity:0.3, opacity:0.8, dashArray:null };
+  var col = carteCouleur(x.codes[0]), partiel = x.couvertes < p.entrees.length;
+  if(x.doublon) return { color:'#c0392b', weight:2.4, fillColor:col, fillOpacity:0.5, opacity:1, dashArray:null };
+  return { color:col, weight:partiel ? 1.4 : 0.9, fillColor:col, fillOpacity:partiel ? 0.25 : 0.5, opacity:1, dashArray:partiel ? '5 4' : null };
+}
+function carteInfoBulle(p){
+  var h = '<strong>'+escapeHtml(p.nom)+'</strong>'+(p.cps.length ? ' · '+escapeHtml(p.cps.join(', ')) : '');
+  if(!p.entrees.length) return h+'<br><span style="color:#888;">Absente de la base codes postaux du dépôt</span>';
+  var ld = p.entrees.filter(function(e){ return e.lieuDit; });
+  if(ld.length) h += '<br><span style="color:#666;">Comprend aussi : '+escapeHtml(ld.map(function(e){ return e.commune; }).join(', '))+'</span>';
+  if(carte.mode==='selection' || carte.mode==='voir'){
+    var e = carteEtatSel(p);
+    h += '<br>'+(e==='tout' ? '✅ Dans la tournée' : (e==='partiel' ? '◐ En partie dans la tournée' : '— Pas dans la tournée'));
+    if(e==='partiel') h += ' ('+p.entrees.filter(function(x){ return carte.sel[carteCle(x.cp, x.commune)]; }).map(function(x){ return escapeHtml(x.cp+' '+x.commune); }).join(', ')+')';
+    var a = carte.mode==='selection' ? carteAutresDe(p) : [];
+    if(a.length) h += '<br><span style="color:#555;">Déjà dans : '+escapeHtml(a.join(', '))+'</span>';
+    return h;
+  }
+  var x = carteEnsembleDe(p);
+  if(!x.codes.length) return h+'<br><span style="color:#6b7280;font-weight:600;">Non desservie</span>';
+  return h+'<br>Tournée'+(x.codes.length > 1 ? 's' : '')+' : <strong>'+escapeHtml(x.codes.join(', '))+'</strong>'+(x.doublon ? ' <span style="color:#c0392b;font-weight:700;">(plusieurs tournées)</span>' : '')+(x.couvertes < p.entrees.length ? '<br><span style="color:#666;">En partie seulement</span>' : '');
+}
+function carteEtiquettes(){
+  if(!carte.etiquettes) return;
+  carte.etiquettes.clearLayers();
+  if(carte.mode==='ensemble' || !carte.map || carte.map.getZoom() < 9) return;
+  var b = carte.map.getBounds().pad(0.2);
+  cartePolysAffiches().forEach(function(p){
+    if(!p.centre || !b.contains(p.centre) || carteEtatSel(p)==='rien') return;
+    var cps = {}; p.entrees.forEach(function(e){ if(carte.sel[carteCle(e.cp, e.commune)]) cps[e.cp] = 1; });
+    carte.etiquettes.addLayer(carte.L.marker(p.centre, { interactive:false, keyboard:false, icon:carte.L.divIcon({ className:'carte-etiq', html:escapeHtml(Object.keys(cps).sort().join(' · ')), iconSize:null }) }));
+  });
+}
+function carteRafraichir(cadrer){
+  if(carte.mode==='ensemble') carteIndexEnsemble();
+  var ps = cartePolysAffiches();
+  ps.forEach(function(p){ if(p.couche) p.couche.setStyle(carteStyle(p)); });
+  carteEtiquettes();
+  carteMajPanneau();
+  if(cadrer && carte.map){
+    var cible = (carte.mode==='ensemble') ? ps.filter(function(p){ return carteEnsembleDe(p).codes.length; }) : ps.filter(function(p){ return carteEtatSel(p)!=='rien'; });
+    if(!cible.length) cible = ps.filter(function(p){ return p.entrees.length; });
+    carteCadrer(cible);
+  }
+}
+function carteCadrer(ps){
+  if(!ps.length || !carte.map) return;
+  var b = null; ps.forEach(function(p){ if(!p.couche) return; var x = p.couche.getBounds(); b = b ? b.extend(x) : carte.L.latLngBounds(x.getSouthWest(), x.getNorthEast()); });
+  if(b) carte.map.fitBounds(b, { padding:[20, 20], maxZoom:12 });
+}
+function carteClignoter(p){
+  if(!p.couche) return;
+  carteCadrer([p]);
+  p.couche.setStyle({ color:'#ffbf00', weight:4, opacity:1 });
+  setTimeout(function(){ if(p.couche) p.couche.setStyle(carteStyle(p)); }, 1600);
+  setTimeout(function(){ try{ p.couche.openTooltip(p.centre); }catch(e){} }, 350);
+}
+
+// ---------- sélection : clic, rectangle, lasso ----------
+function carteBasculer(p, forcer){   // forcer : 'ajout' | 'retrait' | undefined (bascule)
+  if(!p.entrees.length) return false;
+  var ajout = forcer ? forcer==='ajout' : carteEtatSel(p)!=='tout';
+  p.entrees.forEach(function(e){ var k = carteCle(e.cp, e.commune); if(ajout){ if(!carte.sel[k]) carte.sel[k] = { cp:e.cp, commune:e.commune }; } else delete carte.sel[k]; });
+  return true;
+}
+function carteClic(p){
+  if(carte.mode!=='selection' || carte.outil!=='clic') return;
+  if(!p.entrees.length){ banner('« '+p.nom+' » n\'est pas dans la base codes postaux du dépôt'); return; }
+  carteBasculer(p); carteRafraichir();
+}
+function carteInstallerTrace(){
+  var el = carte.map.getContainer();
+  var options = function(){ return { renderer:carte.rendu, color:carte.action==='ajout' ? '#0f6e56' : '#c0392b', weight:2, dashArray:'6 4', fillOpacity:0.08, interactive:false }; };
+  el.addEventListener('pointerdown', function(ev){
+    if(carte.mode!=='selection' || carte.outil==='clic' || (ev.pointerType==='mouse' && ev.button!==0)) return;
+    if(ev.target.closest && ev.target.closest('.leaflet-control')) return;
+    ev.preventDefault(); ev.stopPropagation();
+    try{ el.setPointerCapture(ev.pointerId); }catch(e){}
+    var depart = carte.map.mouseEventToLatLng(ev);
+    carte.traceEnCours = { pts:[depart], fin:depart, id:ev.pointerId };
+    if(carte.trace) carte.trace.remove();
+    carte.trace = (carte.outil==='rect' ? carte.L.rectangle([depart, depart], options()) : carte.L.polygon([depart], options())).addTo(carte.map);
+  }, true);
+  el.addEventListener('pointermove', function(ev){
+    var t = carte.traceEnCours; if(!t || ev.pointerId!==t.id) return;
+    ev.preventDefault(); ev.stopPropagation();
+    var ll = carte.map.mouseEventToLatLng(ev); t.fin = ll;
+    if(carte.outil==='rect') carte.trace.setBounds(carte.L.latLngBounds(t.pts[0], ll));
+    else { t.pts.push(ll); carte.trace.setLatLngs(t.pts); }
+  }, true);
+  var finir = function(ev){
+    var t = carte.traceEnCours; if(!t || ev.pointerId!==t.id) return;
+    ev.preventDefault(); ev.stopPropagation(); carte.traceEnCours = null;
+    var test;
+    if(carte.outil==='rect'){ var b = carte.L.latLngBounds(t.pts[0], t.fin); test = function(p){ return b.contains(p.centre); }; }
+    else { var anneau = t.pts.map(function(ll){ return [ll.lng, ll.lat]; }); test = anneau.length >= 3 ? function(p){ return carteDansAnneau([p.centre[1], p.centre[0]], anneau); } : function(){ return false; }; }
+    var touchees = cartePolysAffiches().filter(function(p){ return p.centre && p.entrees.length && test(p); });
+    touchees.forEach(function(p){ carteBasculer(p, carte.action); });
+    var tr = carte.trace; setTimeout(function(){ if(tr) tr.remove(); if(carte.trace===tr) carte.trace = null; }, 500);
+    banner(touchees.length ? touchees.length+' commune(s) '+(carte.action==='ajout' ? 'ajoutée(s)' : 'retirée(s)') : 'Aucune commune dans ce tracé (c\'est le centre de la commune qui compte)');
+    carteRafraichir();
+  };
+  el.addEventListener('pointerup', finir, true);
+  el.addEventListener('pointercancel', finir, true);
+}
+function carteChoisirOutil(o){
+  carte.outil = o;
+  var el = carte.map ? carte.map.getContainer() : null;
+  if(carte.map){ if(o==='clic') carte.map.dragging.enable(); else carte.map.dragging.disable(); }
+  if(el){ el.style.cursor = o==='clic' ? '' : 'crosshair'; el.style.touchAction = o==='clic' ? '' : 'none'; }
+  Array.prototype.forEach.call(document.querySelectorAll('#cartePanneau .carte-outil'), function(b){ b.setAttribute('aria-pressed', b.getAttribute('data-outil')===o ? 'true' : 'false'); });
+}
+
+// ---------- vue d'ensemble ----------
+function carteIndexEnsemble(){
+  var f = carte.filtres, idx = {};
+  var liste = (state.tournees||[]).filter(function(t){ return (f.inactives || t.statut==='active') && (!f.jour || t[f.jour]) && (!f.type || t.type===f.type); })
+    .sort(function(a, b){ return a.id.localeCompare(b.id); });
+  liste.forEach(function(t){ if(carte.masquees[t.id]) return; tourneeZones(t).forEach(function(z){ var k = carteCle(z.cp, z.commune); (idx[k] = idx[k] || []).push(t.id); }); });
+  carte.ens = { liste:liste, idx:idx };
+}
+
+// ---------- panneau latéral ----------
+function carteBouton(id, txt, cls, style){ return '<button class="btn '+(cls||'ghost')+'" id="'+id+'" style="width:auto;padding:6px 12px;font-size:13px;'+(style||'')+'">'+txt+'</button>'; }
+function carteDeptsHtml(){
+  var ds = Object.keys(DEPT_TO_CPS).filter(function(d){ return /^\d\d$/.test(d) && d!=='98'; }).sort();
+  return '<div class="carte-bloc"><div class="carte-titre">Départements affichés</div><div style="display:flex;flex-wrap:wrap;gap:4px 12px;">'+
+    ds.map(function(d){ return '<label style="display:flex;align-items:center;gap:5px;font-weight:400;margin:0;font-size:13px;"><input type="checkbox" class="carte-dept" value="'+d+'"'+(carte.deptsAffiches[d] ? ' checked' : '')+' style="width:16px;height:16px;">'+d+'</label>'; }).join('')+
+    '</div><div class="hint" style="margin:4px 0 0;">Monaco n\'a pas de contour : à ajouter par la liste du formulaire.</div></div>';
+}
+function carteConstruirePanneau(){
+  var h = '<div id="carteEtat" class="hint" style="margin:0 0 8px;"></div>';
+  if(carte.mode==='selection'){
+    h += '<div class="carte-bloc" style="position:sticky;top:-10px;z-index:3;background:#fff;"><div id="carteStats" style="font-weight:700;margin-bottom:6px;"></div>'+
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;">'+carteBouton('carteValider', '✅ Valider', 'primary')+carteBouton('carteAnnuler', 'Annuler')+'</div></div>'+
+      '<div class="carte-bloc"><div class="carte-titre">Outil</div><div style="display:flex;gap:6px;flex-wrap:wrap;">'+
+        '<button class="btn ghost carte-outil" data-outil="clic" aria-pressed="true" style="width:auto;padding:6px 10px;font-size:13px;">👆 Clic</button>'+
+        '<button class="btn ghost carte-outil" data-outil="rect" aria-pressed="false" style="width:auto;padding:6px 10px;font-size:13px;">▭ Rectangle</button>'+
+        '<button class="btn ghost carte-outil" data-outil="lasso" aria-pressed="false" style="width:auto;padding:6px 10px;font-size:13px;">✏️ Lasso</button></div>'+
+        '<div style="display:flex;gap:14px;margin-top:8px;font-size:13px;"><label style="display:flex;align-items:center;gap:5px;font-weight:400;margin:0;"><input type="radio" name="carteAction" value="ajout" checked style="width:16px;height:16px;"> Ajouter</label><label style="display:flex;align-items:center;gap:5px;font-weight:400;margin:0;"><input type="radio" name="carteAction" value="retrait" style="width:16px;height:16px;"> Retirer</label></div>'+
+        '<div class="hint" style="margin:6px 0 0;">Rectangle et lasso : maintiens et glisse sur la carte ; une commune est prise si son centre est dans le tracé. En gris : communes déjà dans une autre tournée active.</div></div>';
+  } else if(carte.mode==='voir'){
+    h += '<div class="carte-bloc"><div id="carteStats" style="font-weight:700;margin-bottom:6px;"></div><div style="display:flex;gap:8px;flex-wrap:wrap;">'+carteBouton('carteModifier', '✏️ Modifier la tournée', 'primary')+carteBouton('carteExcel', '📥 Excel')+'</div></div>';
+  } else {
+    h += '<div class="carte-bloc"><div class="carte-titre">Filtres</div><div style="display:flex;gap:8px;flex-wrap:wrap;">'+
+      '<select id="carteJour" style="flex:1;min-width:120px;padding:7px;border:1px solid var(--line-strong);border-radius:8px;background:#fff;"><option value="">Tous les jours</option>'+JOURS_SEMAINE.map(function(j){ return '<option value="'+j[0]+'"'+(carte.filtres.jour===j[0] ? ' selected' : '')+'>'+j[1]+'</option>'; }).join('')+'</select>'+
+      '<select id="carteType" style="flex:1;min-width:120px;padding:7px;border:1px solid var(--line-strong);border-radius:8px;background:#fff;"><option value="">Tous les types</option>'+Object.keys(TOURNEE_TYPES).map(function(k){ return '<option value="'+k+'"'+(carte.filtres.type===k ? ' selected' : '')+'>'+TOURNEE_TYPES[k].label+'</option>'; }).join('')+'</select></div>'+
+      '<label style="display:flex;align-items:center;gap:6px;font-weight:400;margin:8px 0 0;font-size:13px;"><input type="checkbox" id="carteInactives"'+(carte.filtres.inactives ? ' checked' : '')+' style="width:16px;height:16px;"> Inclure les tournées inactives</label>'+
+      '<div class="hint" style="margin:6px 0 0;">Choisis un jour pour voir les vrais doublons : deux tournées peuvent couvrir la même commune des jours différents.</div></div>'+
+      '<div class="carte-bloc"><div id="carteStats"></div></div>';
+  }
+  h += '<div class="carte-bloc"><div class="carte-titre">Rechercher une commune</div><input type="text" id="carteRech" placeholder="Nom ou code postal" style="width:100%;padding:8px 10px;border:1px solid var(--line-strong);border-radius:8px;font-size:14px;"><div id="carteRechRes"></div></div>';
+  h += '<div id="carteListe"></div>'+carteDeptsHtml();
+  var pan = document.getElementById('cartePanneau'); pan.innerHTML = h; pan.scrollTop = 0;
+  // liaisons
+  Array.prototype.forEach.call(pan.querySelectorAll('.carte-dept'), function(c){ c.addEventListener('change', function(){ carte.deptsAffiches[c.value] = c.checked; carteChargerAffiches(false); }); });
+  document.getElementById('carteRech').addEventListener('input', carteRechercher);
+  if(carte.mode==='selection'){
+    document.getElementById('carteValider').addEventListener('click', carteValiderSelection);
+    document.getElementById('carteAnnuler').addEventListener('click', carteFermer);
+    Array.prototype.forEach.call(pan.querySelectorAll('.carte-outil'), function(b){ b.addEventListener('click', function(){ carteChoisirOutil(b.getAttribute('data-outil')); }); });
+    Array.prototype.forEach.call(pan.querySelectorAll('input[name="carteAction"]'), function(r){ r.addEventListener('change', function(){ if(r.checked) carte.action = r.value; }); });
+    carteChoisirOutil('clic');
+  } else if(carte.mode==='voir'){
+    document.getElementById('carteModifier').addEventListener('click', function(){
+      var t = carte.tournee; carteFermer(); tourneeEditId = t.id; fillTourneeForm(t); showTourneeForm('Modifier la tournée '+t.id);
+    });
+    document.getElementById('carteExcel').addEventListener('click', function(){ exporterTourneesExcel([carte.tournee], 'Tournee_'+carte.tournee.id); });
+  } else {
+    document.getElementById('carteJour').addEventListener('change', function(ev){ carte.filtres.jour = ev.target.value; carteRafraichir(); });
+    document.getElementById('carteType').addEventListener('change', function(ev){ carte.filtres.type = ev.target.value; carteRafraichir(); });
+    document.getElementById('carteInactives').addEventListener('change', function(ev){ carte.filtres.inactives = ev.target.checked; carteRafraichir(); });
+  }
+  if(carte.map) carteChoisirOutil(carte.mode==='selection' ? carte.outil : 'clic');
+}
+function carteGroupesCp(entrees){
+  var par = {}; entrees.forEach(function(e){ (par[e.cp] = par[e.cp] || []).push(e); });
+  return Object.keys(par).sort().map(function(cp){ return { cp:cp, entrees:par[cp].sort(function(a, b){ return String(a.commune).localeCompare(String(b.commune), 'fr'); }) }; });
+}
+function carteListeEntreesHtml(entrees, retirable){
+  if(!entrees.length) return '<div class="hint">Aucune commune.</div>';
+  return carteGroupesCp(entrees).map(function(g){
+    return '<div style="padding:5px 0;border-top:1px solid var(--line);font-size:13px;"><strong>'+escapeHtml(g.cp)+'</strong> '+g.entrees.map(function(e){
+      return '<span class="carte-chip">'+escapeHtml(e.commune)+(retirable ? ' <button class="carte-retirer" data-cle="'+escapeHtml(carteCle(e.cp, e.commune))+'" title="Retirer">✕</button>' : '')+'</span>';
+    }).join('')+'</div>';
+  }).join('');
+}
+function carteMajPanneau(){
+  var stats = document.getElementById('carteStats'), liste = document.getElementById('carteListe'); if(!stats || !liste) return;
+  var ps = cartePolysAffiches(), surCarte = {};
+  ps.forEach(function(p){ p.entrees.forEach(function(e){ surCarte[carteCle(e.cp, e.commune)] = 1; }); });
+  if(carte.mode==='selection' || carte.mode==='voir'){
+    var cles = Object.keys(carte.sel), entrees = cles.map(function(k){ return carte.sel[k]; }), nbCp = carteGroupesCp(entrees).length;
+    stats.textContent = entrees.length+' commune'+(entrees.length > 1 ? 's' : '')+' · '+nbCp+(nbCp > 1 ? ' codes postaux' : ' code postal');
+    var v = document.getElementById('carteValider'); if(v) v.textContent = '✅ Valider ('+entrees.length+')';
+    var hors = cles.filter(function(k){ return !surCarte[k]; }).map(function(k){ return carte.sel[k]; });
+    var visibles = cles.filter(function(k){ return surCarte[k]; }).map(function(k){ return carte.sel[k]; });
+    var h = '<div class="carte-bloc"><div class="carte-titre" style="display:flex;justify-content:space-between;align-items:center;">Communes de la tournée'+(carte.mode==='selection' && entrees.length ? ' <button class="btn ghost" id="carteVider" style="width:auto;padding:3px 9px;font-size:12px;">Tout retirer</button>' : '')+'</div>'+carteListeEntreesHtml(visibles, carte.mode==='selection')+'</div>';
+    if(hors.length) h += '<div class="carte-bloc"><div class="carte-titre">Hors carte ('+hors.length+')</div><div class="hint" style="margin:0 0 4px;">Monaco, département non affiché, ou nom absent des contours : '+(carte.mode==='selection' ? 'conservées telles quelles.' : 'bien dans la tournée.')+'</div>'+carteListeEntreesHtml(hors, carte.mode==='selection')+'</div>';
+    liste.innerHTML = h;
+    Array.prototype.forEach.call(liste.querySelectorAll('.carte-retirer'), function(b){ b.addEventListener('click', function(){ delete carte.sel[b.getAttribute('data-cle')]; carteRafraichir(); }); });
+    var vd = document.getElementById('carteVider'); if(vd) vd.addEventListener('click', function(){ if(confirm('Retirer toutes les communes de la sélection ?')){ carte.sel = {}; carteRafraichir(); } });
+    return;
+  }
+  // vue d'ensemble
+  var ens = carte.ens, desservies = 0, nonDesservies = [], doublons = [];
+  ps.forEach(function(p){ if(!p.entrees.length) return; var x = carteEnsembleDe(p); if(x.codes.length) desservies++; else nonDesservies.push(p); if(x.doublon) doublons.push({ p:p, codes:x.codes }); });
+  stats.innerHTML = '<div style="font-weight:700;">'+ens.liste.length+' tournée'+(ens.liste.length > 1 ? 's' : '')+' affichée'+(ens.liste.length > 1 ? 's' : '')+'</div><div style="font-size:13px;margin-top:4px;">'+desservies+' commune(s) desservie(s) · <span style="color:#6b7280;font-weight:600;">'+nonDesservies.length+' non desservie(s)</span> · <span style="color:#c0392b;font-weight:600;">'+doublons.length+' dans plusieurs tournées</span></div>';
+  var leg = ens.liste.map(function(t){
+    var n = tourneeZones(t).length;
+    return '<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-top:1px solid var(--line);font-size:13px;">'+
+      '<input type="checkbox" class="carte-leg" data-code="'+escapeHtml(t.id)+'"'+(carte.masquees[t.id] ? '' : ' checked')+' style="width:16px;height:16px;flex-shrink:0;">'+
+      '<span style="width:14px;height:14px;border-radius:3px;background:'+carteCouleur(t.id)+';flex-shrink:0;"></span>'+
+      '<span style="flex:1;"><strong>'+escapeHtml(t.id)+'</strong> '+escapeHtml((TOURNEE_TYPES[t.type]||{}).label||'')+' · '+n+' commune'+(n > 1 ? 's' : '')+(t.statut==='active' ? '' : ' · <em>inactive</em>')+'</span>'+
+      '<button class="carte-zoom" data-code="'+escapeHtml(t.id)+'" title="Centrer sur cette tournée" style="border:1px solid var(--line-strong);background:#fff;border-radius:7px;padding:2px 7px;cursor:pointer;">🔍</button></div>';
+  }).join('') || '<div class="hint">Aucune tournée pour ces filtres.</div>';
+  var lienCommune = function(p, extra){ return '<button class="carte-aller" data-code="'+escapeHtml(p.code)+'" data-dept="'+p.dept+'">'+escapeHtml(p.nom)+(extra ? ' <span style="color:#c0392b;">'+escapeHtml(extra)+'</span>' : '')+'</button>'; };
+  var parDept = {}; nonDesservies.forEach(function(p){ (parDept[p.dept] = parDept[p.dept] || []).push(p); });
+  var h = '<div class="carte-bloc"><div class="carte-titre">Tournées</div>'+leg+'</div>';
+  h += '<details class="carte-bloc"><summary class="carte-titre" style="cursor:pointer;">Communes dans plusieurs tournées ('+doublons.length+')</summary>'+(doublons.length ? doublons.sort(function(a, b){ return a.p.nom.localeCompare(b.p.nom, 'fr'); }).map(function(d){ return lienCommune(d.p, d.codes.join(' + ')); }).join('') : '<div class="hint">Aucune.</div>')+'</details>';
+  h += '<details class="carte-bloc"><summary class="carte-titre" style="cursor:pointer;">Communes non desservies ('+nonDesservies.length+')</summary>'+(nonDesservies.length ? Object.keys(parDept).sort().map(function(d){ return '<div style="font-weight:600;font-size:12.5px;margin:6px 0 2px;">'+escapeHtml(deptLabel(d))+' ('+parDept[d].length+')</div>'+parDept[d].sort(function(a, b){ return a.nom.localeCompare(b.nom, 'fr'); }).map(function(p){ return lienCommune(p); }).join(''); }).join('') : '<div class="hint">Aucune.</div>')+'</details>';
+  var ouverts = Array.prototype.map.call(liste.querySelectorAll('details'), function(x){ return x.open; });
+  liste.innerHTML = h;
+  Array.prototype.forEach.call(liste.querySelectorAll('details'), function(x, i){ if(ouverts[i]) x.open = true; });
+  Array.prototype.forEach.call(liste.querySelectorAll('.carte-leg'), function(c){ c.addEventListener('change', function(){ var k = c.getAttribute('data-code'); if(c.checked) delete carte.masquees[k]; else carte.masquees[k] = true; carteRafraichir(); }); });
+  Array.prototype.forEach.call(liste.querySelectorAll('.carte-zoom'), function(b){ b.addEventListener('click', function(){
+    var t = (state.tournees||[]).find(function(x){ return x.id===b.getAttribute('data-code'); }); if(!t) return;
+    var cles = {}; tourneeZones(t).forEach(function(z){ cles[carteCle(z.cp, z.commune)] = 1; });
+    var cible = cartePolysAffiches().filter(function(p){ return p.entrees.some(function(e){ return cles[carteCle(e.cp, e.commune)]; }); });
+    if(cible.length) carteCadrer(cible); else banner('Aucune commune de '+t.id+' sur les départements affichés');
+  }); });
+  carteLierAller(liste);
+}
+function carteLierAller(racine){
+  Array.prototype.forEach.call(racine.querySelectorAll('.carte-aller'), function(b){ b.addEventListener('click', function(){
+    var p = (carte.polys[b.getAttribute('data-dept')]||[]).find(function(x){ return x.code===b.getAttribute('data-code'); }); if(p) carteClignoter(p);
+  }); });
+}
+function carteRechercher(){
+  var raw = document.getElementById('carteRech').value.trim(), el = document.getElementById('carteRechRes');
+  if(raw.length < 2){ el.innerHTML = ''; return; }
+  var q = canonCommune(raw), num = /^\d+$/.test(raw);
+  var r = cartePolysAffiches().filter(function(p){ return num ? p.cps.some(function(cp){ return cp.indexOf(raw)===0; }) : p.canon.indexOf(q) >= 0 || p.entrees.some(function(e){ return canonCommune(e.commune).indexOf(q) >= 0; }); })
+    .sort(function(a, b){ return (b.canon.indexOf(q)===0) - (a.canon.indexOf(q)===0) || a.nom.localeCompare(b.nom, 'fr'); }).slice(0, 8);
+  el.innerHTML = r.length ? r.map(function(p){
+    var e = carteEtatSel(p), btn = carte.mode==='selection' && p.entrees.length ? '<button class="carte-rech-bascule" data-code="'+escapeHtml(p.code)+'" data-dept="'+p.dept+'" style="border:1px solid var(--line-strong);background:#fff;border-radius:7px;padding:2px 8px;cursor:pointer;font-size:12px;">'+(e==='tout' ? '− Retirer' : '+ Ajouter')+'</button>' : '';
+    return '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:4px 0;border-top:1px solid var(--line);"><button class="carte-aller" data-code="'+escapeHtml(p.code)+'" data-dept="'+p.dept+'">'+escapeHtml(p.nom)+' <span style="color:var(--ink-soft);">'+escapeHtml(p.cps.join(', '))+'</span></button>'+btn+'</div>';
+  }).join('') : '<div class="hint" style="margin-top:4px;">Aucune commune trouvée sur les départements affichés.</div>';
+  carteLierAller(el);
+  Array.prototype.forEach.call(el.querySelectorAll('.carte-rech-bascule'), function(b){ b.addEventListener('click', function(){
+    var p = (carte.polys[b.getAttribute('data-dept')]||[]).find(function(x){ return x.code===b.getAttribute('data-code'); }); if(!p) return;
+    carteBasculer(p); carteRafraichir(); carteRechercher();
+  }); });
+}
+function carteValiderSelection(){
+  var n = Object.keys(carte.sel).length;
+  tourneeFormZones = Object.keys(carte.sel).map(function(k){ return { cp:carte.sel[k].cp, commune:carte.sel[k].commune }; });
+  carteFermer();
+  renderTfZoneList(); renderZoneCpList(); renderZoneCommunes();
+  banner(n+' commune(s) dans la zone de la tournée : pense à Enregistrer');
+}
+document.getElementById('btnCarteFermer').addEventListener('click', carteFermer);
+document.addEventListener('keydown', function(ev){ if(ev.key==='Escape' && carte.mode && !carte.traceEnCours) carteFermer(); });
+document.getElementById('tf-carte').addEventListener('click', function(){ carteOuvrir('selection'); });
+document.getElementById('btnTourneesCarte').addEventListener('click', function(){ carteOuvrir('ensemble'); });
+
 document.getElementById('tourneeFilterDept').addEventListener('change', renderTourneesTable);
 document.getElementById('tourneeFilterType').addEventListener('change', renderTourneesTable);
 document.getElementById('tourneeFilterJour').addEventListener('change', renderTourneesTable);
@@ -12071,7 +12559,7 @@ document.getElementById('btnSaveEmailTemplates').addEventListener('click', async
   banner('Modèles d\'e-mail enregistrés');
 });
 
-var APP_VERSION = '2026.0127';
+var APP_VERSION = '2026.0128';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
