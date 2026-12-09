@@ -433,7 +433,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0036';
+var APP_VERSION = '2026.0037';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -3476,9 +3476,27 @@ function renderPartenairesList(){
   var arr = state.base.partenaires||[];
   if(!arr.length){ el.innerHTML = '<div class="empty">Aucun partenaire enregistré</div>'; return; }
   el.innerHTML = arr.slice().sort(function(a,b){ return (a.nom||'').localeCompare(b.nom||'',  'fr', {numeric:true}); }).map(function(p){
-    return '<div class="base-row"><span>'+escapeHtml(p.nom)+(p.ville?' — '+escapeHtml(p.ville):'')+'</span></div>';
+    return '<div class="base-row" style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><span>'+escapeHtml(p.nom)+(p.ville?' — '+escapeHtml(p.ville):'')+'</span>'+
+      '<button class="pt-suppr" data-id="'+escapeHtml(p.id||'')+'" data-nom="'+escapeHtml(p.nom||'')+'" title="Supprimer ce partenaire" style="border:1px solid var(--line-strong);background:#fff;color:#c0392b;border-radius:8px;padding:3px 9px;cursor:pointer;font-size:13px;">🗑</button></div>';
   }).join('');
 }
+// suppression d'un partenaire régulier : les collectes déjà créées gardent leur copie du nom et de l'adresse
+document.getElementById('partenairesList').addEventListener('click', async function(ev){
+  var b = ev.target.closest('.pt-suppr'); if(!b) return;
+  var id = b.getAttribute('data-id'), nom = b.getAttribute('data-nom');
+  if(!confirm('Supprimer le partenaire « '+nom+' » ?\n\nLes collectes déjà créées chez lui ne sont pas modifiées.')) return;
+  var garder = function(p){ return id ? p.id!==id : p.nom!==nom; };
+  try{
+    if(fsReady() && configDocRef){   // relu juste avant : on ne réécrit pas une liste modifiée entre-temps sur un autre poste
+      var sn = await configDocRef.get();
+      var frais = (sn.exists && sn.data().partenaires) || [];
+      state.base.partenaires = frais.filter(garder);
+      await configDocRef.set({ partenaires: state.base.partenaires }, { merge: true });
+    } else state.base.partenaires = (state.base.partenaires||[]).filter(garder);
+    renderPartenairesList(); renderCollecteSourceFields();
+    banner('Partenaire « '+nom+' » supprimé');
+  }catch(e){ console.error('suppression partenaire', e); banner('⚠ Suppression impossible ('+((e && e.code) || 'erreur')+')'); }
+});
 document.getElementById('btnAddPartenaire').addEventListener('click', async function(){
   var nom = document.getElementById('pt-nom').value.trim();
   if(!nom){ banner('Saisis un nom de partenaire'); return; }
