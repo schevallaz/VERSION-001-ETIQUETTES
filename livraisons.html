@@ -196,6 +196,12 @@
         <button class="tour-chip" data-filter="a_traiter">BL à traiter</button>
         <button class="tour-chip" data-filter="tous">Tous les BL</button>
       </div>
+      <div id="blAdminBar" style="display:none;border:1px solid #f0c9c3;background:#fdf6f4;border-radius:10px;padding:10px;margin-bottom:12px;">
+        <div style="font-weight:700;margin-bottom:4px;">🗑 Suppression de BL (administrateur)</div>
+        <div class="hint" style="margin:0 0 8px;">Pour effacer les BL de test. Coche les BL à supprimer (case 🗑 de chaque BL). Pour chacun : une copie est gardée au journal des suppressions, il est retiré de sa tournée, sa marchandise est libérée (encore au dépôt) ou repasse par le quai (si elle était sortie), puis le BL est effacé. Un BL livré est effacé sans toucher à la marchandise. Définitif.</div>
+        <div class="btn-row" style="margin:0;"><button class="btn ghost" id="blSelTout" style="width:auto;">Cocher les BL affichés</button><button class="btn ghost" id="blSelRien" style="width:auto;">Décocher</button></div>
+        <div class="btn-row" style="margin-top:8px;"><button class="btn ghost" id="blSupprSel" style="width:100%;color:#c0392b;border-color:#c0392b;" disabled>🗑 Supprimer les BL cochés (0)</button></div>
+      </div>
       <div id="tourAvailList"></div>
       <div id="tourSelBar" class="tour-select-bar" style="display:none;">
         <div style="font-weight:700;margin-bottom:8px;" id="tourSelCount"></div>
@@ -427,7 +433,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0034';
+var APP_VERSION = '2026.0035';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1933,6 +1939,11 @@ function renderTourneesDispo(){
   var byNum = {}; shown.forEach(function(x){ byNum[x.b.numero] = x.e; });
 
   var el = document.getElementById('tourAvailList');
+  var adminSuppr = isAdminUser() && tourFilter==='tous';
+  blAffiches = ordered.map(function(b){ return b.numero; });
+  Object.keys(blSupprSel).forEach(function(n){ if(!state.bons.some(function(b){ return b.numero===n; })) delete blSupprSel[n]; });
+  document.getElementById('blAdminBar').style.display = (adminSuppr && ordered.length) ? '' : 'none';
+  blMajBoutonSuppr();
   if(!ordered.length){
     el.innerHTML = '<div class="empty">'+(tourFilter==='eligibles' ? 'Aucun BL éligible pour le moment' : (tourFilter==='a_traiter' ? 'Aucun BL à traiter' : 'Aucun BL'))+'</div>';
     updateTourSelBar();
@@ -1945,8 +1956,9 @@ function renderTourneesDispo(){
       : (e.etape==='a_traiter' ? '<span style="color:#c0392b;font-weight:700;font-size:12.5px;">🔴 À traiter</span>'
                                : '<span style="color:#c0392b;font-weight:700;font-size:12.5px;">🔴 Pas encore disponible</span>');
     var selBox = e.eligible ? '<input type="checkbox" class="tour-sel" data-numero="'+escapeHtml(n)+'" '+(tourSelection[n] ? 'checked' : '')+' style="width:18px;height:18px;">' : '';
+    var supprBox = adminSuppr ? '<label title="Cocher pour supprimer ce BL" style="display:inline-flex;align-items:center;gap:4px;margin:0 0 0 10px;color:#c0392b;font-size:13px;cursor:pointer;">🗑<input type="checkbox" class="bl-suppr-sel" data-numero="'+escapeHtml(n)+'"'+(blSupprSel[n] ? ' checked' : '')+' style="width:17px;height:17px;"></label>' : '';
     var h = '<div class="hist-item">'+
-      '<div class="hd"><label style="display:flex;align-items:center;gap:8px;margin:0;">'+selBox+'<span class="nom" style="color:var(--accent);font-weight:700;">BL '+escapeHtml(n)+'</span></label>'+badge+'</div>'+
+      '<div class="hd"><label style="display:flex;align-items:center;gap:8px;margin:0;">'+selBox+'<span class="nom" style="color:var(--accent);font-weight:700;">BL '+escapeHtml(n)+'</span></label><span>'+badge+supprBox+'</span></div>'+
       '<div class="sub" style="color:var(--ink);font-weight:600;">'+escapeHtml(b.contremarque || '—')+badgeStatutBL(b)+' <span style="font-weight:400;color:var(--ink-soft);">· Client : '+escapeHtml(bonClient(b))+'</span></div>'+
       '<div class="sub">'+escapeHtml([adr.cp, adr.ville].filter(Boolean).join(' ') || 'Adresse non renseignée')+'</div>';
     if(b.estImperative) h += '<div class="sub" style="color:#c0392b;font-weight:700;">🔴 LIVRAISON IMPÉRATIVE — '+(b.dateImperative ? fmtDateLong(b.dateImperative) : 'date à fixer')+'</div>';
@@ -1980,6 +1992,9 @@ function renderTourneesDispo(){
   Array.prototype.forEach.call(el.querySelectorAll('.tour-open'), function(btn){
     btn.addEventListener('click', function(){ openBonFiche(btn.getAttribute('data-numero')); });
   });
+  Array.prototype.forEach.call(el.querySelectorAll('.bl-suppr-sel'), function(cb){
+    cb.addEventListener('change', function(){ var n = cb.getAttribute('data-numero'); if(cb.checked) blSupprSel[n] = true; else delete blSupprSel[n]; blMajBoutonSuppr(); });
+  });
   Array.prototype.forEach.call(el.querySelectorAll('.tour-sel'), function(cb){
     cb.addEventListener('change', function(){
       if(cb.checked) tourSelection[cb.getAttribute('data-numero')] = true; else delete tourSelection[cb.getAttribute('data-numero')];
@@ -1992,6 +2007,87 @@ Array.prototype.forEach.call(document.querySelectorAll('#tourFilters .tour-chip'
   ch.addEventListener('click', function(){ tourFilter = ch.getAttribute('data-filter'); renderTourneesDispo(); });
 });
 document.getElementById('tourSearch').addEventListener('input', renderTourneesDispo);
+// ---------- suppression définitive de BL (administrateur ; pour les BL de test) ----------
+var blSupprSel = {}, blAffiches = [];
+function blMajBoutonSuppr(){ var n = Object.keys(blSupprSel).length, b = document.getElementById('blSupprSel'); if(!b) return; b.textContent = '🗑 Supprimer les BL cochés ('+n+')'; b.disabled = !n; }
+document.getElementById('blSelTout').addEventListener('click', function(){ blAffiches.forEach(function(n){ blSupprSel[n] = true; }); renderTourneesDispo(); });
+document.getElementById('blSelRien').addEventListener('click', function(){ blSupprSel = {}; renderTourneesDispo(); });
+document.getElementById('blSupprSel').addEventListener('click', function(){ supprimerBLs(Object.keys(blSupprSel)); });
+// marchandise d'un BL supprimé : encore au dépôt → libérée ; sortie → repasse par le quai (comme un retour au dépôt)
+async function libererMarchandiseBL(commandeIds, num, motif){
+  var col = receptionsCol(); if(!col) return { ok:false, motif:'Connexion indisponible' };
+  if(!commandeIds.length) return { ok:true, liberees:0, retours:0 };
+  var par = currentIdentity(), parUid = currentUid(), le = new Date().toISOString();
+  try{
+    return await db.runTransaction(async function(tx){
+      var recs = [];
+      for(var i = 0; i < commandeIds.length; i++){ var ref = col.doc(commandeIds[i]), sn = await tx.get(ref); if(sn.exists) recs.push({ ref:ref, record:sn.data() }); }
+      var liberees = 0, retours = 0;
+      recs.forEach(function(r){
+        var d = r.record.data || {}, aff = d.itemAffectation || {};
+        var mine = Object.keys(aff).filter(function(it){ var a = aff[it]; return a && a.type==='bl' && a.id===num; });
+        if(!mine.length) return;
+        if(d.exitedAt){
+          mine.forEach(function(it){ aff[it] = { type:'retour', id:num, par:par, parUid:parUid, le:le, quaiRequis:true }; });
+          var reste = Object.keys(aff).some(function(it){ var a = aff[it]; return a && (a.type==='bl' || a.type==='bp'); });
+          if(!reste){
+            d.historiqueSorties = (d.historiqueSorties||[]).concat([{ sortieLe:d.exitedAt, bp:d.sortieBP||'', destination:d.sortieDestination||'', zone:d.zoneSortie||'', depuis:{ type:'bl', id:num }, retourLe:le, par:par, motif:'BL supprimé : '+motif }]);
+            d.exitedAt = '';
+            ['sortieBP','sortieDestination','sortieDestinationLibelle','sortieFacturable','zoneSortie','zoneSortieLe'].forEach(function(k){ delete d[k]; });
+            d.emplacements = {}; d.emplacement = '';
+          }
+          d.journal = (d.journal||[]).concat([evenementJournal('retour', { depuis:{ type:'bl', id:num }, motif:'BL supprimé : '+motif, items:mine })]).slice(-400);
+          retours++;
+        } else {
+          mine.forEach(function(it){ delete aff[it]; });
+          d.journal = (d.journal||[]).concat([evenementJournal('transfert', { de:{ type:'bl', id:num }, vers:null, motif:'BL supprimé : '+motif, items:mine })]).slice(-400);
+          liberees++;
+        }
+        d.itemAffectation = aff;
+        tx.set(r.ref, r.record);
+      });
+      return { ok:true, liberees:liberees, retours:retours };
+    });
+  }catch(e){ console.error('libererMarchandiseBL', e); return { ok:false, motif:(e && e.message) || 'erreur' }; }
+}
+async function supprimerBLs(nums){
+  if(!isAdminUser()){ banner('Réservé aux administrateurs'); return; }
+  var bons = nums.map(function(n){ return state.bons.find(function(b){ return b.numero===n; }); }).filter(Boolean);
+  if(!bons.length) return;
+  var nbAff = bons.filter(function(b){ return b.affectation || b.statut==='affecte_tournee'; }).length, nbLivres = bons.filter(function(b){ return b.statut==='livre'; }).length;
+  var motif = prompt('SUPPRESSION DÉFINITIVE de '+bons.length+' BL :\n'+bons.slice(0, 20).map(function(b){ return 'BL '+b.numero+' — '+(b.contremarque||'—'); }).join('\n')+(bons.length > 20 ? '\n… (+'+(bons.length-20)+')' : '')+
+    '\n\n'+(nbAff ? nbAff+' BL dans une tournée (retirés d\'abord). ' : '')+(nbLivres ? nbLivres+' BL livré(s) : marchandise non touchée. ' : '')+'La marchandise des autres est libérée, ou repasse par le quai si elle était sortie.\n\nMotif (obligatoire) :', 'BL de test');
+  if(motif===null) return;
+  motif = motif.trim();
+  if(motif.length < 3){ banner('Un motif est obligatoire (3 caractères minimum)'); return; }
+  var conf = prompt('Pour confirmer, tape SUPPRIMER');
+  if(conf===null || conf.trim().toUpperCase()!=='SUPPRIMER'){ banner('Suppression annulée'); return; }
+  var faits = 0, echecs = [], retours = 0;
+  for(var i = 0; i < bons.length; i++){
+    var b = bons[i], n = b.numero;
+    try{
+      if(!(fsReady() && blColRef && configDocRef)) throw { code:'connexion indisponible' };
+      // 1) copie au journal des suppressions : rien n'est effacé sans archive
+      await configDocRef.collection('suppressions').add(JSON.parse(JSON.stringify({ le:new Date().toISOString(), par:currentIdentity(), parUid:currentUid(), agence:state.currentAgencyCode||'',
+        type:'bon_livraison', objetId:n, libelle:'BL '+n+' — '+(b.contremarque||''), motif:motif, details:{ statut:b.statut||'', commandes:(b.commandeIds||[]).length }, snapshot:b })));
+      // 2) hors de sa tournée (un BL livré y reste comme trace : on l'efface seulement)
+      if(b.statut!=='livre' && (b.statut==='affecte_tournee' || b.affectation)) await retirerBLDeTournee(n, 'BL supprimé : '+motif, { force:true });
+      // 3) marchandise
+      if(b.statut!=='livre'){
+        var ids = (b.commandeIds||[]).filter(function(v, k, a){ return a.indexOf(v)===k; });
+        var r = await libererMarchandiseBL(ids, n, motif);
+        if(!r.ok) throw { code:'marchandise : '+r.motif };
+        retours += r.retours||0;
+      }
+      // 4) le BL
+      await blColRef.doc(n).delete();
+      state.bons = state.bons.filter(function(x){ return x.numero!==n; });
+      delete blSupprSel[n]; delete tourSelection[n]; faits++;
+    }catch(e){ console.error('suppression BL', n, e); echecs.push(n+' ('+((e && e.code) || (e && e.message) || 'erreur')+')'); }
+  }
+  refreshAllBonLists();
+  banner(faits+' BL supprimé(s)'+(retours ? ' · '+retours+' commande(s) sortie(s) à valider à quai dans Gestion Dépôt' : '')+(echecs.length ? ' · ⚠ non supprimés : '+echecs.join(', ') : ''));
+}
 
 // ================= Phase 2 : construction des tournées, tournées planifiées =================
 // Le référentiel (Paramètres) reste la « tournée type » ; une tournée planifiée est une INSTANCE : tournée type + date.
