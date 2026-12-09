@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>Gestion dépôt STLS</title>
-<meta name="app-version" content="2026.0132">
+<meta name="app-version" content="2026.0133">
 <script>
 // Diagnostic de démarrage : placé AVANT le code de l'application pour fonctionner même si celui-ci ne s'exécute pas.
 // Il affiche la version réellement chargée et la cause (erreur de script, SDK Firebase bloqué, démarrage qui n'aboutit pas).
@@ -4215,7 +4215,7 @@ function renderTrashList(){
 function refreshDatalists(){
   function sortedNoms(arr){ return arr.slice().sort(function(a,b){ return String(a.nom||'').localeCompare(String(b.nom||''), 'fr', { numeric: true }); }); }
   var dc = document.getElementById('dl-clients');
-  dc.innerHTML = sortedNoms(state.base.clients).map(function(c){ return '<option value="'+escapeHtml(c.nom)+'">'; }).join('');
+  dc.innerHTML = sortedNoms(clientsActifs()).map(function(c){ return '<option value="'+escapeHtml(c.nom)+'">'; }).join('');   // clients actifs seulement
   var df = document.getElementById('dl-fournisseurs');
   df.innerHTML = sortedNoms(state.base.fournisseurs).map(function(c){ return '<option value="'+escapeHtml(c.nom)+'">'; }).join('');
   var dt = document.getElementById('dl-transporteurs');
@@ -4779,17 +4779,24 @@ function renderOneBaseList(elId, arr, nomField, codeField, onDelete){
   });
 }
 
+// Client actif / inactif : un client inactif reste dans la base (historique, commandes, liens), mais n'est plus proposé dans les listes de choix.
+// Sans réglage, un client est actif (les clients existants restent tous proposés).
+function clientEstActif(c){ return !!c && c.actif !== false; }
+function clientsActifs(){ return (state.base.clients||[]).filter(clientEstActif); }
 function renderClientsList(){
   var el = document.getElementById('listClients');
   var arr = state.base.clients;
   if(!arr.length){ el.innerHTML = '<div class="empty">Aucun élément</div>'; return; }
-  var sorted = arr.map(function(c, idx){ return { item: c, idx: idx }; }).sort(function(a,b){ return String(a.item.nom||'').localeCompare(String(b.item.nom||''), 'fr', { numeric: true }); });
-  el.innerHTML = sorted.map(function(row){
-    var c = row.item, idx = row.idx;
-    return '<div class="base-row" style="flex-direction:column;align-items:stretch;gap:6px;">'+
-      '<div style="display:flex;justify-content:space-between;align-items:center;">'+
-        '<span>'+escapeHtml(c.nom)+' <span class="code">'+escapeHtml(c.code||'')+'</span></span>'+
-        '<button data-idx="'+idx+'" data-act="delclient">Suppr.</button>'+
+  var sorted = arr.map(function(c, idx){ return { item: c, idx: idx }; }).sort(function(a,b){ return (clientEstActif(b.item) - clientEstActif(a.item)) || String(a.item.nom||'').localeCompare(String(b.item.nom||''), 'fr', { numeric: true }); });
+  var nInactifs = arr.filter(function(c){ return !clientEstActif(c); }).length;
+  el.innerHTML = '<div class="hint" style="margin:0;padding:8px 10px;">'+(arr.length-nInactifs)+' client(s) actif(s)'+(nInactifs ? ' · '+nInactifs+' inactif(s), en bas de liste' : '')+'. Seuls les clients actifs sont proposés dans les listes de choix (saisie des commandes, collectes…).</div>'+
+  sorted.map(function(row){
+    var c = row.item, idx = row.idx, actif = clientEstActif(c);
+    return '<div class="base-row" style="flex-direction:column;align-items:stretch;gap:6px;'+(actif ? '' : 'opacity:.6;background:#f4f4f2;')+'">'+
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">'+
+        '<span>'+escapeHtml(c.nom)+' <span class="code">'+escapeHtml(c.code||'')+'</span>'+(actif ? '' : ' <span style="color:#9a6700;font-weight:700;font-size:12px;">INACTIF</span>')+'</span>'+
+        '<span style="display:flex;align-items:center;gap:10px;"><label style="display:flex;align-items:center;gap:5px;font-weight:400;margin:0;font-size:13px;cursor:pointer;"><input type="checkbox" data-idx="'+idx+'" data-act="clientactif"'+(actif ? ' checked' : '')+' style="width:17px;height:17px;"> Client actif</label>'+
+        '<button data-idx="'+idx+'" data-act="delclient">Suppr.</button></span>'+
       '</div>'+
       '<input type="email" data-idx="'+idx+'" data-act="clientemail" value="'+escapeHtml(c.email||'')+'" placeholder="Adresse mail du client" style="padding:7px 9px;border:1px solid var(--line-strong);border-radius:7px;font-size:13px;">'+
     '</div>';
@@ -4799,6 +4806,16 @@ function renderClientsList(){
       if(!confirm('Supprimer ce client de la base ?')) return;
       state.base.clients.splice(parseInt(btn.getAttribute('data-idx'),10),1);
       saveBase(); renderBaseLists(); refreshDatalists();
+    });
+  });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-act="clientactif"]'), function(cb){
+    cb.addEventListener('change', async function(){
+      var c = state.base.clients[parseInt(cb.getAttribute('data-idx'),10)]; if(!c) return;
+      var avant = c.actif;
+      if(cb.checked) delete c.actif; else c.actif = false;
+      try{ await saveBase(); }catch(e){ if(avant===undefined) delete c.actif; else c.actif = avant; cb.checked = !cb.checked; banner('⚠ Enregistrement impossible ('+((e && e.code)||'erreur')+')'); return; }
+      renderClientsList(); populateClientFicheSelect(); refreshDatalists();
+      banner(c.nom+(cb.checked ? ' : client actif, de nouveau proposé dans les listes' : ' : client inactif, il n\'est plus proposé dans les listes de choix'));
     });
   });
   Array.prototype.forEach.call(el.querySelectorAll('[data-act="clientemail"]'), function(input){
@@ -4818,7 +4835,7 @@ function populateClientFicheSelect(){
   var prevVal = sel.value;
   var sorted = state.base.clients.map(function(c, idx){ return { item: c, idx: idx }; }).sort(function(a,b){ return String(a.item.nom||'').localeCompare(String(b.item.nom||''), 'fr', { numeric: true }); });
   sel.innerHTML = '<option value="">— Choisir un client —</option>'+sorted.map(function(row){
-    return '<option value="'+row.idx+'">'+escapeHtml(row.item.nom)+'</option>';
+    return '<option value="'+row.idx+'">'+escapeHtml(row.item.nom)+(clientEstActif(row.item) ? '' : ' (inactif)')+'</option>';
   }).join('');
   if(prevVal && sel.querySelector('option[value="'+prevVal+'"]')){ sel.value = prevVal; }
 }
@@ -6334,8 +6351,10 @@ async function renderLiensClients(){
   el.innerHTML = '<div class="card"><div class="hint">Chargement…</div></div>';
   await Promise.all([chargerLiensClients(), chargerEtatFicheEnLigne()]);
   gen.innerHTML = ficheEnLigneActive===null ? '⚠ État du formulaire en ligne indisponible.' : (ficheEnLigneActive ? '🟢 Le formulaire en ligne de l\'agence est <strong>activé</strong> : les liens clients actifs fonctionnent.' : '<span style="color:var(--danger);">🔴 Le formulaire en ligne de l\'agence est <strong>désactivé</strong> : aucun lien client ne fonctionne. Active-le dans Gestion Contremarques › Fiche de livraison en ligne.</span>');
-  var clients = [CLIENT_LIEN_GENERAL].concat((state.base.clients||[]).slice().sort(function(a, b){ return String(a.nom||'').localeCompare(String(b.nom||''), 'fr', { numeric:true }); }));
-  el.innerHTML = clients.map(function(c){
+  var tri = function(a, b){ return String(a.nom||'').localeCompare(String(b.nom||''), 'fr', { numeric:true }); };
+  var clients = [CLIENT_LIEN_GENERAL].concat(clientsActifs().slice().sort(tri));
+  var inactifs = (state.base.clients||[]).filter(function(c){ return !clientEstActif(c); }).sort(tri);
+  var carteLien = function(c){
     var l = liensClients[c.code] || {}, actif = l.actif===true, lien = ficheLienClient(c.code);
     var puce = actif ? '<span style="color:var(--accent);font-weight:700;">🟢 Lien actif</span>' : '<span style="color:var(--ink-soft);font-weight:700;">⚪ Lien inactif</span>';
     return '<div class="card lc" data-code="'+escapeHtml(c.code)+'"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><h2 style="margin:0;font-size:16px;">'+escapeHtml(c.nom)+' <span class="code">'+escapeHtml(c.code||'')+'</span></h2>'+puce+'</div>'+
@@ -6347,7 +6366,9 @@ async function renderLiensClients(){
       (actif ? '<div class="btn-row"><button class="btn accent lc-copier" style="width:auto;">Copier le lien</button><button class="btn ghost lc-partager" style="width:auto;">Partager…</button><button class="btn ghost lc-apercu" style="width:auto;">👁 Aperçu</button></div>'+
         '<div class="field" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line);"><label>Étiquette pour la Zebra (100 × 150 mm)</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><input type="number" class="lc-qte" min="1" max="100" value="1" style="width:78px;padding:9px;border:1px solid var(--line-strong);border-radius:9px;font-size:15px;"><span class="hint" style="margin:0;">exemplaire(s)</span><button class="btn primary lc-etiquette" style="width:auto;">🏷 Imprimer l\'étiquette</button></div><div class="hint" style="margin-top:4px;">Nom du client, invitation à scanner et QR code de ce lien.</div></div>'
         : '<div class="hint">Le lien ne fonctionnera qu\'une fois activé : l\'étiquette sera ensuite disponible ici.</div>')+'</div>';
-  }).join('');
+  };
+  el.innerHTML = clients.map(carteLien).join('')+
+    (inactifs.length ? '<details style="margin-top:6px;"><summary style="cursor:pointer;font-weight:700;padding:8px 2px;">Clients inactifs ('+inactifs.length+')</summary><div class="hint" style="margin:0 0 8px;">Un client inactif n\'est plus proposé dans les listes. Son lien reste tel quel : désactive-le ici si les contremarques ne doivent plus l\'utiliser.</div>'+inactifs.map(carteLien).join('')+'</details>' : '');
 }
 function clientDeCarte(ev){ var c = ev.target.closest('.lc'); return c ? ((state.base.clients||[]).find(function(x){ return x.code===c.getAttribute('data-code'); }) || (c.getAttribute('data-code')===CODE_LIEN_GENERAL ? CLIENT_LIEN_GENERAL : null)) : null; }
 document.getElementById('listLiensClients').addEventListener('click', async function(ev){
@@ -13135,7 +13156,7 @@ document.getElementById('btnSaveEmailTemplates').addEventListener('click', async
   banner('Modèles d\'e-mail enregistrés');
 });
 
-var APP_VERSION = '2026.0132';
+var APP_VERSION = '2026.0133';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){

@@ -433,7 +433,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0037';
+var APP_VERSION = '2026.0038';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -3417,7 +3417,7 @@ function renderCollecteSourceFields(){
       '</select></div>';
   } else if(type==='partenaire'){
     var part = (state.base.partenaires||[]).map(function(p, idx){ return { p:p, idx:idx }; }).sort(function(x, y){ return String(x.p.nom||'').localeCompare(String(y.p.nom||''), 'fr', { numeric:true }); });
-    var cli = (state.base.clients||[]).map(function(c, idx){ return { c:c, idx:idx }; }).filter(function(x){ return x.c && x.c.nom; }).sort(function(x, y){ return String(x.c.nom||'').localeCompare(String(y.c.nom||''), 'fr', { numeric:true }); });
+    var cli = (state.base.clients||[]).map(function(c, idx){ return { c:c, idx:idx }; }).filter(function(x){ return x.c && x.c.nom && x.c.actif !== false; }).sort(function(x, y){ return String(x.c.nom||'').localeCompare(String(y.c.nom||''), 'fr', { numeric:true }); });
     el.innerHTML = '<div class="field"><label>Partenaire ou client</label><select id="col-src-partenaire" style="width:100%;padding:10px 11px;border:1px solid var(--line-strong);border-radius:9px;font-size:15px;background:#fff;">'+
       '<option value="">— Choisir —</option>'+
       (part.length ? '<optgroup label="Partenaires réguliers">'+part.map(function(x){ return '<option value="p:'+x.idx+'">'+escapeHtml(x.p.nom)+'</option>'; }).join('')+'</optgroup>' : '')+
