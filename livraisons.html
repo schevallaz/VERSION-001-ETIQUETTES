@@ -433,7 +433,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0035';
+var APP_VERSION = '2026.0036';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -3655,9 +3655,31 @@ function renderCollecteList(){
         '<div class="actions"><button class="btn ghost col-cond" data-num="'+escapeHtml(c.numero)+'" style="width:auto;padding:6px 10px;font-size:12.5px;">🪪 '+(c.autorisation.conducteur ? 'Changer le conducteur' : 'Désigner le conducteur')+'</button></div>':'')+
       (c.resultBlNumero?'<div class="sub" style="color:var(--accent);">→ BL '+escapeHtml(c.resultBlNumero)+'</div>':'')+
       (c.resultReceptionLabel?'<div class="sub" style="color:var(--accent);">→ Étiquette '+escapeHtml(c.resultReceptionLabel)+' (CDE en attente)</div>':'')+
+      '<div class="actions"><button class="btn ghost col-suppr" data-num="'+escapeHtml(c.numero)+'" style="width:auto;padding:6px 10px;font-size:12.5px;color:#c0392b;">🗑 Supprimer</button></div>'+
     '</div>';
   }).join('');
 }
+// suppression d'une collecte : simple confirmation (aucune marchandise n'est en jeu dans la collecte elle-même)
+document.getElementById('collecteList').addEventListener('click', async function(ev){
+  var b = ev.target.closest('.col-suppr'); if(!b) return;
+  var num = b.getAttribute('data-num'), c = state.collectes.find(function(x){ return x.numero===num; }); if(!c) return;
+  var lies = [];
+  if(c.resultBlNumero) lies.push('le BL '+c.resultBlNumero);
+  if(c.resultReceptionLabel) lies.push('la commande '+c.resultReceptionLabel+' (CDE en attente)');
+  if(!confirm('Supprimer la collecte '+num+' (chez '+(c.sourceNom||'—')+') ?'+(lies.length ? '\n\nCe qu\'elle a créé n\'est pas supprimé : '+lies.join(' et ')+'. Supprime-les à part si besoin.' : ''))) return;
+  b.disabled = true;
+  try{
+    if(fsReady() && collectesColRef){
+      var docs = await collectesColRef.doc(num).collection('documents').get(), ids = [];   // autorisations d'enlèvement archivées
+      docs.forEach(function(d){ ids.push(d.id); });
+      for(var i = 0; i < ids.length; i++) await collectesColRef.doc(num).collection('documents').doc(ids[i]).delete();
+      await collectesColRef.doc(num).delete();
+    }
+    state.collectes = state.collectes.filter(function(x){ return x.numero!==num; });
+    renderCollecteList();
+    banner('Collecte '+num+' supprimée');
+  }catch(e){ console.error('suppression collecte', e); b.disabled = false; banner('⚠ Suppression impossible ('+((e && e.code) || 'erreur')+')'); }
+});
 
 // ---------- enregistrement de la collecte + traitement selon la destination ----------
 document.getElementById('btnSaveCollecte').addEventListener('click', async function(){
