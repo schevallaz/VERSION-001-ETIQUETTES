@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>Gestion dépôt STLS</title>
-<meta name="app-version" content="2026.0133">
+<meta name="app-version" content="2026.0134">
 <script>
 // Diagnostic de démarrage : placé AVANT le code de l'application pour fonctionner même si celui-ci ne s'exécute pas.
 // Il affiche la version réellement chargée et la cause (erreur de script, SDK Firebase bloqué, démarrage qui n'aboutit pas).
@@ -8432,14 +8432,33 @@ async function createBonLivraison(contremarque, selection, dateInfo, cmId){
 // ================= Livreurs et véhicules (référentiel, Paramètres) =================
 function newRefId(prefix){ return prefix+'_'+Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
 
+var livreurEditId = null;   // livreur en cours de modification
 function renderLivreursList(){
   var el = document.getElementById('listLivreurs');
   var arr = state.base.livreurs || [];
   if(!arr.length){ el.innerHTML = '<div class="empty">Aucun livreur</div>'; return; }
   el.innerHTML = arr.slice().sort(function(a,b){ return (a.nom||'').localeCompare(b.nom||'','fr'); }).map(function(l){
+    var id = escapeHtml(l.id), champ = 'flex:1;min-width:150px;padding:8px 10px;border:1px solid var(--line-strong);border-radius:8px;font-size:14px;background:#fff;';
+    if(livreurEditId===l.id) return '<div class="base-row" style="flex-direction:column;align-items:stretch;gap:8px;background:#f6faf8;">'+
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;"><input type="text" class="lv-e-nom" value="'+escapeHtml(l.nom||'')+'" placeholder="Nom et prénom" style="'+champ+'"><input type="tel" class="lv-e-tel" inputmode="tel" value="'+escapeHtml(l.telephone||'')+'" placeholder="Téléphone" style="'+champ+'"></div>'+
+      '<div style="display:flex;gap:6px;justify-content:flex-end;"><button data-lv-save="'+id+'" style="font-weight:700;">Enregistrer</button><button data-lv-cancel="'+id+'">Annuler</button></div></div>';
     return '<div class="base-row"><span>'+escapeHtml(l.nom)+(l.telephone ? ' — '+escapeHtml(l.telephone) : '')+(l.actif===false ? ' <em style="color:var(--ink-soft);">(inactif)</em>' : '')+'</span>'+
-      '<span style="display:flex;gap:6px;"><button data-lv-toggle="'+escapeHtml(l.id)+'">'+(l.actif===false ? 'Activer' : 'Désactiver')+'</button><button data-lv-del="'+escapeHtml(l.id)+'">Suppr.</button></span></div>';
+      '<span style="display:flex;gap:6px;"><button data-lv-edit="'+id+'">Modifier</button><button data-lv-toggle="'+id+'">'+(l.actif===false ? 'Activer' : 'Désactiver')+'</button><button data-lv-del="'+id+'">Suppr.</button></span></div>';
   }).join('');
+  Array.prototype.forEach.call(el.querySelectorAll('[data-lv-edit]'), function(btn){ btn.addEventListener('click', function(){ livreurEditId = btn.getAttribute('data-lv-edit'); renderLivreursList(); var f = el.querySelector('.lv-e-nom'); if(f) f.focus(); }); });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-lv-cancel]'), function(btn){ btn.addEventListener('click', function(){ livreurEditId = null; renderLivreursList(); }); });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-lv-save]'), function(btn){
+    btn.addEventListener('click', async function(){
+      var l = state.base.livreurs.find(function(x){ return x.id===btn.getAttribute('data-lv-save'); }); if(!l) return;
+      var row = btn.closest('.base-row'), nom = row.querySelector('.lv-e-nom').value.trim(), tel = row.querySelector('.lv-e-tel').value.trim();
+      if(!nom){ banner('Le nom du livreur est obligatoire'); return; }
+      var avant = { nom:l.nom, telephone:l.telephone };
+      l.nom = nom; l.telephone = tel;
+      try{ await saveBase(); }catch(e){ l.nom = avant.nom; l.telephone = avant.telephone; banner('⚠ Enregistrement impossible ('+((e && e.code)||'erreur')+')'); return; }
+      livreurEditId = null; renderLivreursList();
+      banner('Livreur « '+nom+' » modifié — les tournées déjà envoyées gardent les anciennes coordonnées');
+    });
+  });
   Array.prototype.forEach.call(el.querySelectorAll('[data-lv-toggle]'), function(btn){
     btn.addEventListener('click', async function(){
       var l = state.base.livreurs.find(function(x){ return x.id===btn.getAttribute('data-lv-toggle'); });
@@ -13156,7 +13175,7 @@ document.getElementById('btnSaveEmailTemplates').addEventListener('click', async
   banner('Modèles d\'e-mail enregistrés');
 });
 
-var APP_VERSION = '2026.0133';
+var APP_VERSION = '2026.0134';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
