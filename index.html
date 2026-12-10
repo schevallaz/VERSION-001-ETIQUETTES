@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>Gestion dépôt STLS</title>
-<meta name="app-version" content="2026.0139">
+<meta name="app-version" content="2026.0140">
 <script>
 // Diagnostic de démarrage : placé AVANT le code de l'application pour fonctionner même si celui-ci ne s'exécute pas.
 // Il affiche la version réellement chargée et la cause (erreur de script, SDK Firebase bloqué, démarrage qui n'aboutit pas).
@@ -1165,7 +1165,7 @@
     </div>
     <div class="card" id="navAdminCard">
       <h2 style="font-size:15px;">🧭 Navigation par tuiles</h2>
-      <p class="hint" style="margin:0 0 12px;">Arbre des tuiles généré depuis les menus actuels. Vérifie-le rôle par rôle avec « Voir comme », puis publie. L'écran glisser-déposer arrive à l'étape suivante.</p>
+      <p class="hint" style="margin:0 0 12px;">Arbre des tuiles généré depuis les menus actuels, à organiser dans l'éditeur glisser-déposer. Vérifie-le rôle par rôle avec « Voir comme », puis publie.</p>
       <div id="navAdminCorps"></div>
     </div>
     </div>
@@ -1668,6 +1668,37 @@
     <div id="journalBody"></div>
   </div>
 </div>
+<div id="navEditeur" style="display:none;position:fixed;inset:0;background:var(--bg);z-index:70;overflow:auto;">
+  <div style="max-width:1240px;margin:0 auto;padding:14px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px;">
+      <h2 style="margin:0;">🧭 Éditeur de navigation <span id="navxEtat" style="font-size:12.5px;font-weight:400;color:var(--ink-soft);"></span></h2>
+      <div style="display:flex;gap:8px;"><button class="btn ghost" id="navxDossier" style="width:auto;padding:7px 12px;">+ Nouveau dossier</button><button class="btn primary" id="navxFermer" style="width:auto;padding:7px 14px;">Fermer</button></div>
+    </div>
+    <p class="hint" style="margin:0 0 10px;">Glisse une tuile par sa poignée ⠿ : dans une autre liste, elle change de parent ; dans sa liste, elle change de rang. Avec la touche Alt, elle est ajoutée sans quitter sa place. Glissée dans la palette, elle est retirée de cet endroit. Rien ne change pour les utilisateurs avant « Publier ».</p>
+    <div id="navxMsg"></div>
+    <div class="navx-cols">
+      <div class="card navx-col"><h3 style="margin:0 0 8px;font-size:14px;">Écrans sans tuile</h3><ul id="navxPalette" class="navx-liste navx-palette"></ul><div id="navxPaletteVide" class="hint" style="font-size:12px;">Tous les écrans ont une tuile. Glisse ici une tuile pour la retirer de l'arbre.</div></div>
+      <div class="card navx-col"><h3 style="margin:0 0 8px;font-size:14px;">Arbre (Accueil)</h3><div id="navxArbre"></div></div>
+      <div class="card navx-col"><h3 style="margin:0 0 8px;font-size:14px;">Propriétés</h3><div id="navxProps"></div></div>
+    </div>
+  </div>
+</div>
+<style>
+  .navx-cols{display:grid;grid-template-columns:1fr 1.5fr 1fr;gap:12px;align-items:start;}
+  @media (max-width:900px){ .navx-cols{grid-template-columns:1fr;} }
+  .navx-col{margin:0;}
+  .navx-liste{list-style:none;margin:0;padding:0 0 0 18px;min-height:30px;border-left:2px solid var(--line);}
+  #navxArbre > .navx-liste{padding-left:0;border-left:none;}
+  .navx-palette{padding:0;border:1px dashed var(--line-strong);border-radius:8px;min-height:60px;}
+  .navx-ligne{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;margin:3px 0;cursor:pointer;font-size:13.5px;}
+  .navx-ligne.sel{border-color:var(--accent);background:var(--accent-light);}
+  .navx-ligne.off{opacity:.55;}
+  .navx-poignee{cursor:grab;color:var(--ink-soft);touch-action:none;padding:0 2px;font-size:15px;}
+  .navx-titre{font-weight:600;}
+  .navx-cible{font-size:11px;color:var(--ink-soft);}
+  .navx-badge{font-size:10.5px;background:#f0efec;border-radius:6px;padding:1px 6px;color:var(--ink-soft);}
+  .sortable-ghost > .navx-ligne{border-style:dashed;border-color:var(--accent);opacity:.6;}
+</style>
 <div class="save-banner" id="saveBanner"></div>
 
 <script>
@@ -13907,7 +13938,7 @@ function renderNavAdmin(){
   if(navAdmin.msg) h += '<div style="margin-bottom:10px;font-size:12.5px;">'+navAdmin.msg+'</div>';
   h += '<div class="hint" style="margin-bottom:10px;">Version publiée : '+(p ? 'n° '+(p.version || 1)+' du '+escapeHtml(String(p.publieLe || '').slice(0, 10))+' par '+escapeHtml(p.publiePar || '?') : 'aucune')+
     ' · Brouillon : '+(b ? b.tuiles.length+' tuiles' : 'aucun')+' · Interrupteur : '+(state.navigationTuiles ? 'allumé' : 'éteint')+'</div>';
-  h += '<div class="btn-row" style="margin-top:0;"><button class="btn primary" id="btnNavGenerer" style="width:100%;">Générer depuis les menus actuels</button></div>';
+  h += '<div class="btn-row" style="margin-top:0;">'+(b ? '<button class="btn accent" id="btnNavEditer" style="width:100%;">Ouvrir l\'éditeur glisser-déposer</button>' : '')+'<button class="btn '+(b ? 'ghost' : 'primary')+'" id="btnNavGenerer" style="width:100%;">Générer depuis les menus actuels</button></div>';
   if(b){
     var err = navValider(b);
     h += err.length ? '<div style="color:var(--danger);font-size:12.5px;margin:8px 0;">'+err.length+' anomalie(s) : '+escapeHtml(err.slice(0, 5).join(' ; '))+'</div>'
@@ -13916,6 +13947,7 @@ function renderNavAdmin(){
       ROLES_COMPTE.map(function(r){ return '<option value="'+r[0]+'"'+(navAdmin.voirComme === r[0] ? ' selected' : '')+'>'+r[1]+'</option>'; }).join('')+'</select></div>';
     h += '<div style="max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:9px;padding:6px 8px;font-size:13px;">'+navArbreHtml(navArbreVisible(b, navAdmin.voirComme))+'</div>';
     h += '<div class="btn-row"><button class="btn accent" id="btnNavPublier" style="width:100%;"'+(err.length ? ' disabled' : '')+'>Publier ce brouillon</button></div>';
+    h += '<div style="margin-top:14px;"><div style="display:flex;justify-content:space-between;align-items:center;"><strong style="font-size:13.5px;">Historique des publications</strong><button class="btn ghost" id="btnNavHistorique" style="width:auto;padding:5px 10px;font-size:12.5px;">Afficher</button></div><div id="navHistorique"></div></div>';
     h += '<p class="hint" style="margin:6px 0 0;">Publier ne change rien pour les utilisateurs tant que l\'interrupteur est éteint. Pour essayer, ajoute ?tuiles=1 à l\'adresse de la page (aperçu manager, sur cet onglet seulement).</p>';
   }
   el.innerHTML = h;
@@ -13965,11 +13997,269 @@ document.addEventListener('change', function(ev){
   if(ev.target.id === 'navVoirComme'){ navAdmin.voirComme = ev.target.value; renderNavAdmin(); }
 });
 
+// ---------- navigation par tuiles : éditeur glisser-déposer (étape 4, managers) ----------
+// Trois colonnes : écrans sans tuile, arbre à organiser, propriétés de la tuile choisie. Chaque changement est
+// contrôlé (3 niveaux, pas de boucle) puis enregistré dans le brouillon ; rien ne change pour les utilisateurs avant « Publier ».
+var navEd = { sel: null, minuteur: null, etat: '', msg: '', catalogue: null, versions: null };
+function navEdChargerSortable(){
+  return new Promise(function(ok, ko){
+    if(window.Sortable) return ok();
+    var s = document.createElement('script');
+    s.src = 'https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.0/Sortable.min.js';
+    s.onload = function(){ ok(); }; s.onerror = function(){ ko(new Error('SortableJS indisponible')); };
+    document.head.appendChild(s);
+  });
+}
+// tous les écrans existants, tirés de la migration : la cible d'une tuile se choisit dans cette liste, jamais en saisie libre
+function navEdCatalogue(){
+  if(!navEd.catalogue) navEd.catalogue = migrerMenusVersTuiles().tuiles.filter(function(t){ return t.route_or_component.type !== 'conteneur'; });
+  return navEd.catalogue;
+}
+function navEdPos(i){ return 'a'+(i < 10 ? '0' : '')+i; }
+function navEdIdx(){ return navIndexTuiles(navAdmin.brouillon); }
+function navEdCopie(){ return JSON.parse(JSON.stringify({ tuiles: navAdmin.brouillon.tuiles, liens: navAdmin.brouillon.liens })); }
+function navEdSauver(){
+  navEd.etat = 'Enregistrement…'; navEdMajEtat();
+  clearTimeout(navEd.minuteur);
+  navEd.minuteur = setTimeout(async function(){
+    var b = navAdmin.brouillon;
+    try{
+      await navDocRef('brouillon').set({ tuiles: b.tuiles, liens: b.liens, modifieLe: new Date().toISOString(), modifiePar: currentIdentity() || '' });
+      navEd.etat = '✓ Brouillon enregistré à '+new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    }catch(e){ console.error('Navigation : brouillon', e); navEd.etat = '⚠ Enregistrement impossible ('+((e && e.code) || 'erreur')+')'; }
+    navEdMajEtat();
+  }, 700);
+}
+function navEdMajEtat(){ var el = document.getElementById('navxEtat'); if(el) el.textContent = navEd.etat; }
+// applique une modification : contrôle de l'arbre, annulation si refusée, sinon enregistrement
+function navEdAppliquer(nouveau, sel){
+  var err = navValider(nouveau);
+  if(err.length){ navEd.msg = '⚠ Refusé : '+err[0]; navEdRendre(); return false; }
+  navAdmin.brouillon = navNormaliser(Object.assign({}, navAdmin.brouillon, nouveau));
+  if(sel !== undefined) navEd.sel = sel;
+  navEd.msg = '';
+  navEdRendre(); navEdSauver();
+  return true;
+}
+
+// ---- rendu ----
+function navEdBadges(d, t){
+  var r = t.route_or_component || {}, b = [];
+  if(t.roles && t.roles.length) b.push(t.roles.map(function(x){ return { agent_depot: 'agent', exploitant: 'exploit.', manager: 'manager' }[x] || x; }).join('+'));
+  var nbP = d.liens.filter(function(l){ return l.childId === t.id; }).length;
+  if(nbP > 1) b.push('×'+nbP);
+  if(t.actif === false) b.push('inactive');
+  if(t.compteur) b.push('#');
+  return '<span class="navx-cible">'+escapeHtml(r.type === 'ecran' ? r.tab+(r.sub ? '›'+r.sub : '') : (r.type === 'url' ? r.url : ''))+'</span>'+
+    b.map(function(x){ return '<span class="navx-badge">'+escapeHtml(x)+'</span>'; }).join('');
+}
+function navEdLigne(d, t, parent){
+  var sel = navEd.sel && navEd.sel.id === t.id && navEd.sel.parent === parent;
+  return '<div class="navx-ligne'+(sel ? ' sel' : '')+(t.actif === false ? ' off' : '')+'" data-id="'+escapeHtml(t.id)+'" data-parent="'+escapeHtml(parent || '')+'">'+
+    '<span class="navx-poignee" title="Glisser">⠿</span><span>'+escapeHtml(t.icon || '')+'</span><span class="navx-titre">'+escapeHtml(t.title || t.id)+'</span>'+navEdBadges(d, t)+'</div>';
+}
+function navEdBranche(d, idx, parentId, niveau, chemin){
+  var enfants = navEnfants(d, idx, parentId);
+  return '<ul class="navx-liste" data-parent="'+escapeHtml(parentId)+'">'+enfants.map(function(e){
+    var t = e.tuile, cont = (t.route_or_component || {}).type === 'conteneur';
+    var h = '<li data-id="'+escapeHtml(t.id)+'">'+navEdLigne(d, t, parentId);
+    if(cont){
+      if(niveau < NAV_PROFONDEUR_MAX && chemin.indexOf(t.id) < 0) h += navEdBranche(d, idx, t.id, niveau + 1, chemin.concat(t.id));
+      else h += '<div class="hint" style="font-size:11px;margin:0 0 4px 22px;">Niveau 3 : pas de sous-tuile possible ici</div>';
+    }
+    return h+'</li>';
+  }).join('')+'</ul>';
+}
+function navEdPaletteHtml(d){
+  var lies = {}, cles = {};
+  d.liens.forEach(function(l){ lies[l.childId] = true; });
+  d.tuiles.forEach(function(t){ var c = navCleCible(t.route_or_component); if(c) cles[c] = true; });
+  var orphelines = d.tuiles.filter(function(t){ return !lies[t.id]; });
+  var nouvelles = navEdCatalogue().filter(function(t){ return !cles[navCleCible(t.route_or_component)] && !d.tuiles.some(function(x){ return x.id === t.id; }); });
+  var h = orphelines.map(function(t){ return '<li data-id="'+escapeHtml(t.id)+'">'+navEdLigne(d, t, '')+'</li>'; }).join('')+
+    nouvelles.map(function(t){ return '<li data-id="'+escapeHtml(t.id)+'" data-nouvelle="1">'+navEdLigne(d, t, '')+'</li>'; }).join('');
+  return h;
+}
+function navEdRendre(){
+  var ov = document.getElementById('navEditeur');
+  if(!ov || ov.style.display === 'none' || !navAdmin.brouillon) return;
+  var d = navAdmin.brouillon, idx = navEdIdx();
+  if(navEd.sel && !idx[navEd.sel.id]) navEd.sel = null;
+  document.getElementById('navxMsg').innerHTML = navEd.msg ? '<div style="color:var(--danger);font-size:13px;margin:0 0 10px;">'+escapeHtml(navEd.msg)+'</div>' : '';
+  var pal = document.getElementById('navxPalette');
+  pal.innerHTML = navEdPaletteHtml(d);
+  document.getElementById('navxPaletteVide').style.display = pal.children.length ? 'none' : 'block';
+  document.getElementById('navxArbre').innerHTML = navEdBranche(d, idx, NAV_RACINE, 1, []);
+  navEdRendreProps();
+  navEdMajEtat();
+  if(window.Sortable){
+    Array.prototype.forEach.call(document.querySelectorAll('#navEditeur .navx-liste, #navxPalette'), function(ul){
+      Sortable.create(ul, { group: 'nav', handle: '.navx-poignee', animation: 150, fallbackOnBody: true, swapThreshold: 0.65, emptyInsertThreshold: 12, onEnd: navEdApresDepot });
+    });
+  }
+}
+// après un glisser-déposer : relit seulement les deux listes concernées (une tuile présente à deux endroits garde l'autre)
+function navEdApresDepot(evt){
+  var from = evt.from, to = evt.to, item = evt.item, id = item.getAttribute('data-id');
+  if(from === to && evt.oldIndex === evt.newIndex) return;
+  var ajout = !!(evt.originalEvent && evt.originalEvent.altKey);
+  var d = navEdCopie(), idx = navIndexTuiles(navNormaliser(d));
+  var fromP = from.getAttribute('data-parent'), toP = to.getAttribute('data-parent');
+  if(item.getAttribute('data-nouvelle') === '1' && toP && !idx[id]){
+    var cat = navEdCatalogue().filter(function(t){ return t.id === id; })[0];
+    if(cat){ var nt = JSON.parse(JSON.stringify(cat)); nt.roles = []; d.tuiles.push(nt); }
+  }
+  function relire(ul, parent){
+    var ids = [], vus = {};
+    Array.prototype.forEach.call(ul.children, function(li){ var c = li.getAttribute('data-id'); if(c && !vus[c]){ vus[c] = true; ids.push(c); } });
+    d.liens = d.liens.filter(function(l){ return l.parentId !== parent; }).concat(ids.map(function(c, i){ return { parentId: parent, childId: c, position: navEdPos(i) }; }));
+  }
+  if(toP) relire(to, toP);
+  if(fromP && fromP !== toP && !ajout) relire(from, fromP);
+  navEdAppliquer(d, toP ? { id: id, parent: toP } : { id: id, parent: '' });
+}
+function navEdRendreProps(){
+  var el = document.getElementById('navxProps');
+  var d = navAdmin.brouillon, idx = navEdIdx();
+  var t = navEd.sel && idx[navEd.sel.id];
+  if(!t){ el.innerHTML = '<div class="hint">Clique sur une tuile pour modifier son titre, sa cible, ses rôles ou son compteur.</div>'; return; }
+  var r = t.route_or_component || {}, cle = navCleCible(r);
+  var cat = navEdCatalogue();
+  var cibles = cat.map(function(c){ var k = navCleCible(c.route_or_component); return '<option value="'+escapeHtml(k)+'"'+(k === cle ? ' selected' : '')+'>'+escapeHtml(c.title+' — '+k.replace(/^(ecran|url):/, ''))+'</option>'; });
+  if(cle && !cat.some(function(c){ return navCleCible(c.route_or_component) === cle; })) cibles.unshift('<option value="'+escapeHtml(cle)+'" selected>'+escapeHtml(cle)+'</option>');
+  var parents = d.liens.filter(function(l){ return l.childId === t.id; }).map(function(l){ return l.parentId === NAV_RACINE ? 'Accueil' : ((idx[l.parentId] || {}).title || l.parentId); });
+  var dossiers = d.tuiles.filter(function(x){ return (x.route_or_component || {}).type === 'conteneur' && x.id !== t.id; });
+  var champ = 'width:100%;padding:8px 10px;border:1px solid var(--line-strong);border-radius:8px;font-size:14px;background:#fff;font-family:inherit;';
+  el.innerHTML =
+    '<div class="field"><label>Titre</label><input data-p="title" value="'+escapeHtml(t.title || '')+'" style="'+champ+'"></div>'+
+    '<div class="field"><label>Icône (emoji)</label><input data-p="icon" value="'+escapeHtml(t.icon || '')+'" style="'+champ+'max-width:90px;"></div>'+
+    '<div class="field"><label>Type</label><select data-p="type" style="'+champ+'"><option value="conteneur"'+(r.type === 'conteneur' ? ' selected' : '')+'>Dossier (ouvre des sous-tuiles)</option><option value="cible"'+(r.type !== 'conteneur' ? ' selected' : '')+'>Écran existant</option></select></div>'+
+    (r.type !== 'conteneur' ? '<div class="field"><label>Écran ouvert</label><select data-p="cible" style="'+champ+'">'+cibles.join('')+'</select></div>' : '')+
+    '<div class="field"><label>Rôles</label><div style="display:flex;gap:12px;flex-wrap:wrap;font-size:13.5px;">'+ROLES_COMPTE.map(function(x){
+      return '<label style="display:flex;gap:4px;align-items:center;font-weight:400;white-space:nowrap;width:auto;margin:0;"><input type="checkbox" data-p="role" value="'+x[0]+'"'+((t.roles || []).indexOf(x[0]) >= 0 ? ' checked' : '')+'> '+x[1]+'</label>';
+    }).join('')+'</div><div class="hint" style="font-size:11.5px;">Aucune case : hérite du parent. Le manager voit toujours tout.</div></div>'+
+    '<div class="field"><label>Compteur</label><select data-p="compteur" style="'+champ+'"><option value="">Aucun</option>'+Object.keys(navAdaptateurIndex.compteurs).map(function(k){ return '<option value="'+k+'"'+(t.compteur === k ? ' selected' : '')+'>'+k+'</option>'; }).join('')+'</select></div>'+
+    '<label style="display:flex;gap:6px;align-items:center;font-size:13.5px;margin:4px 0 10px;"><input type="checkbox" data-p="actif"'+(t.actif !== false ? ' checked' : '')+'> Tuile active</label>'+
+    '<div class="hint" style="margin-bottom:8px;">Présente sous : '+(parents.length ? escapeHtml(parents.join(', ')) : 'nulle part (dans la palette)')+'</div>'+
+    '<div class="field"><label>Ajouter aussi sous…</label><div style="display:flex;gap:6px;"><select id="navxAjoutParent" style="'+champ+'"><option value="'+NAV_RACINE+'">Accueil</option>'+
+      dossiers.map(function(x){ return '<option value="'+escapeHtml(x.id)+'">'+escapeHtml(x.title || x.id)+'</option>'; }).join('')+'</select>'+
+      '<button class="btn ghost" id="navxAjouter" style="width:auto;padding:6px 12px;">Ajouter</button></div></div>'+
+    '<div class="btn-row">'+(navEd.sel.parent ? '<button class="btn ghost" id="navxRetirer" style="width:100%;">Retirer d\'ici</button>' : '')+
+      '<button class="btn danger" id="navxSupprimer" style="width:100%;">Supprimer la tuile</button></div>';
+}
+function navEdModifierTuile(id, f){
+  var d = navEdCopie();
+  var t = d.tuiles.filter(function(x){ return x.id === id; })[0];
+  if(!t) return;
+  if(f(t, d) === false){ navEdRendre(); return; }
+  navEdAppliquer(d);
+}
+document.addEventListener('change', function(ev){
+  var p = ev.target.getAttribute && ev.target.getAttribute('data-p');
+  if(!p || !ev.target.closest('#navxProps') || !navEd.sel) return;
+  var v = ev.target.value;
+  navEdModifierTuile(navEd.sel.id, function(t, d){
+    if(p === 'title') t.title = v.trim() || t.title;
+    if(p === 'icon') t.icon = v.trim();
+    if(p === 'compteur'){ if(v) t.compteur = v; else delete t.compteur; }
+    if(p === 'actif') t.actif = ev.target.checked;
+    if(p === 'role') t.roles = Array.prototype.slice.call(document.querySelectorAll('#navxProps [data-p="role"]:checked')).map(function(c){ return c.value; });
+    if(p === 'cible'){
+      var c = navEdCatalogue().filter(function(x){ return navCleCible(x.route_or_component) === v; })[0];
+      if(c) t.route_or_component = JSON.parse(JSON.stringify(c.route_or_component));
+    }
+    if(p === 'type'){
+      if(v === 'conteneur') t.route_or_component = { type: 'conteneur' };
+      else {
+        if(d.liens.some(function(l){ return l.parentId === t.id; })){ navEd.msg = '⚠ Vide d\'abord ce dossier'; return false; }
+        t.route_or_component = JSON.parse(JSON.stringify(navEdCatalogue()[0].route_or_component));
+      }
+    }
+  });
+});
+document.addEventListener('click', function(ev){
+  if(!ev.target.closest) return;
+  if(ev.target.closest('#btnNavEditer')){ navEdOuvrir(); return; }
+  if(ev.target.closest('#navxFermer')){ document.getElementById('navEditeur').style.display = 'none'; renderNavAdmin(); return; }
+  if(ev.target.closest('#navxDossier')){
+    var d = navEdCopie(), id = 'dossier-'+Date.now().toString(36);
+    d.tuiles.push({ id: id, title: 'Nouveau dossier', icon: '📁', route_or_component: { type: 'conteneur' }, roles: [], actif: true });
+    navEdAppliquer(d, { id: id, parent: '' });
+    return;
+  }
+  var ligne = ev.target.closest('#navEditeur .navx-ligne');
+  if(ligne && !ev.target.closest('.navx-poignee')){ navEd.sel = { id: ligne.getAttribute('data-id'), parent: ligne.getAttribute('data-parent') }; navEdRendre(); return; }
+  if(ev.target.closest('#navxAjouter') && navEd.sel){
+    var parent = document.getElementById('navxAjoutParent').value, d2 = navEdCopie(), sid = navEd.sel.id;
+    if(d2.liens.some(function(l){ return l.parentId === parent && l.childId === sid; })){ navEd.msg = '⚠ Déjà présente à cet endroit'; navEdRendre(); return; }
+    var n = d2.liens.filter(function(l){ return l.parentId === parent; }).length;
+    d2.liens.push({ parentId: parent, childId: sid, position: navEdPos(n) + 'z' });
+    navEdAppliquer(d2, { id: sid, parent: parent });
+    return;
+  }
+  if(ev.target.closest('#navxRetirer') && navEd.sel){
+    var s = navEd.sel, d3 = navEdCopie();
+    d3.liens = d3.liens.filter(function(l){ return !(l.parentId === s.parent && l.childId === s.id); });
+    navEdAppliquer(d3, { id: s.id, parent: '' });
+    return;
+  }
+  if(ev.target.closest('#navxSupprimer') && navEd.sel){
+    var s2 = navEd.sel, d4 = navEdCopie(), t4 = navEdIdx()[s2.id];
+    if(!confirm('Supprimer la tuile « '+((t4 && t4.title) || s2.id)+' » de tous ses emplacements ? Ses sous-tuiles retournent dans la palette.')) return;
+    d4.tuiles = d4.tuiles.filter(function(t){ return t.id !== s2.id; });
+    d4.liens = d4.liens.filter(function(l){ return l.childId !== s2.id && l.parentId !== s2.id; });
+    navEdAppliquer(d4, null);
+    return;
+  }
+  var rev = ev.target.closest('.navx-revenir');
+  if(rev){ navEdRevenir(rev.getAttribute('data-version')); return; }
+  if(ev.target.closest('#btnNavHistorique')){ navEdChargerVersions(); return; }
+});
+async function navEdOuvrir(){
+  if(!estManager()){ banner('Réservé aux managers'); return; }
+  if(!navAdmin.brouillon){ banner('Génère d\'abord le brouillon depuis les menus actuels'); return; }
+  try{ await navEdChargerSortable(); }
+  catch(e){ banner('Le glisser-déposer n\'a pas pu se charger : vérifie la connexion. Les propriétés restent modifiables.'); }
+  navEd.msg = ''; navEd.etat = '';
+  document.getElementById('navEditeur').style.display = 'block';
+  navEdRendre();
+}
+// ---- historique des versions publiées ----
+async function navEdChargerVersions(){
+  var el = document.getElementById('navHistorique');
+  if(!el) return;
+  el.innerHTML = '<div class="hint">Chargement…</div>';
+  var liste = [];
+  try{
+    var snap = await navDocRef('publiee').collection('versions').get();
+    snap.forEach(function(doc){ var v = doc.data() || {}; liste.push({ version: v.version || Number(doc.id), le: v.publieLe || '', par: v.publiePar || '', data: v }); });
+  }catch(e){ el.innerHTML = '<div class="hint">Lecture impossible ('+escapeHtml((e && e.code) || 'erreur')+')</div>'; return; }
+  if(navAdmin.publiee) liste.push({ version: navAdmin.publiee.version || 1, le: navAdmin.publiee.publieLe || '', par: navAdmin.publiee.publiePar || '', data: navAdmin.publiee, enLigne: true });
+  liste.sort(function(a, b){ return b.version - a.version; });
+  navEd.versions = liste;
+  el.innerHTML = liste.length ? liste.map(function(v){
+    return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px;">'+
+      '<span>Version '+v.version+(v.enLigne ? ' <strong>(en ligne)</strong>' : '')+' · '+escapeHtml(String(v.le).slice(0, 16).replace('T', ' '))+' · '+escapeHtml(v.par)+'</span>'+
+      '<button class="btn ghost navx-revenir" data-version="'+v.version+'" style="width:auto;padding:5px 10px;font-size:12.5px;">Copier dans le brouillon</button></div>';
+  }).join('') : '<div class="hint">Aucune version publiée.</div>';
+}
+async function navEdRevenir(version){
+  var v = (navEd.versions || []).filter(function(x){ return String(x.version) === String(version); })[0];
+  if(!v) return;
+  if(!confirm('Remplacer le brouillon par la version '+version+' ? Il faudra ensuite la publier pour qu\'elle s\'applique.')) return;
+  var d = navNormaliser(v.data);
+  try{ await navDocRef('brouillon').set({ tuiles: d.tuiles, liens: d.liens, modifieLe: new Date().toISOString(), modifiePar: currentIdentity() || '' }); }
+  catch(e){ banner('Enregistrement impossible ('+((e && e.code) || 'erreur')+')'); return; }
+  navAdmin.brouillon = d;
+  navAdmin.msg = '✓ Version '+version+' copiée dans le brouillon. Publie-la pour revenir en arrière.';
+  renderNavAdmin();
+}
+
 // interrupteur navigationTuiles de la configuration globale (éteint par défaut)
 function navLireInterrupteurIndex(d){ state.navigationTuiles = !!(d && d.navigationTuiles === true); if(nav.adaptateur) navDefinirInterrupteur(state.navigationTuiles); }
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0139';
+var APP_VERSION = '2026.0140';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
