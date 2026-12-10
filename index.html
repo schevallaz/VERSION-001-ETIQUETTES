@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>Gestion dépôt STLS</title>
-<meta name="app-version" content="2026.0134">
+<meta name="app-version" content="2026.0135">
 <script>
 // Diagnostic de démarrage : placé AVANT le code de l'application pour fonctionner même si celui-ci ne s'exécute pas.
 // Il affiche la version réellement chargée et la cause (erreur de script, SDK Firebase bloqué, démarrage qui n'aboutit pas).
@@ -5240,6 +5240,7 @@ function libelleEvenement(e){
     case 'liberation': return ['🔓', 'Libérée de son affectation'];
     case 'planif': return ['📅', 'Planifiée sur la tournée '+(d.tournee||'?')+' du '+dateCourte(d.date)+(d.avant ? ' (avant : '+d.avant+')' : '')];
     case 'planif_rdv': return ['📞', d.etat==='accepte' ? 'RDV accepté par le client'+(d.creneau ? ' ('+d.creneau+')' : '') : 'RDV proposé au client'];
+    case 'sortie_annulee': return ['↩️', 'Sortie annulée à la demande '+(d.demandeur==='client' ? 'du client' : 'du dépôt')+(d.bp ? ', retirée du bon '+d.bp : '')+(d.motif ? ' : '+d.motif : '')+' — remise en stock'];
     case 'planif_annulee': return ['↩️', 'Planification annulée ('+(d.tournee||'')+' '+dateCourte(d.date)+')'+(d.motif ? ' : '+d.motif : '')];
     case 'sortie': return ['🚚', 'Sortie validée'+(d.destination?' — '+d.destination:'')+(d.bp?' (BP '+d.bp+')':'')+(d.zone?' · zone : '+d.zone:'')+(d.facturable===false?' · non facturable':'')];
     case 'retour': return ['↩️', 'Retour au dépôt'+(d.depuis?' (depuis '+d.depuis.type.toUpperCase()+' '+d.depuis.id+')':'')+(d.motif?' — '+d.motif:'')];
@@ -7271,7 +7272,7 @@ async function genererBonPreparationPdf(numero){
   banner('Bon de Préparation '+numero+' téléchargé');
 }
 
-var BP_STATUT_LABEL = { brouillon: '📋 Créé', pret: '✅ Prêt', sorti: '🚚 Sortie validée', retourne: '↩️ Retourné au dépôt' };
+var BP_STATUT_LABEL = { brouillon: '📋 Créé', pret: '✅ Prêt', sorti: '🚚 Sortie validée', retourne: '↩️ Retourné au dépôt', annule: '✖ Annulé (sortie annulée)' };
 
 // ---------- panneau Bons de Préparation d'une fiche contremarque (même disposition que le panneau BL) ----------
 async function renderBPPanel(idx, contremarqueNom, forceOpen, cmId){
@@ -10888,7 +10889,7 @@ function planLigneStock(x, dansGroupe){
   if(dansGroupe===true && cm) cmLine = '';
   if(h.planif) cmLine += '<div class="sub" style="color:#212529;font-weight:600;">📅 Planifiée sur '+escapeHtml(h.planif.tourneeId)+' le '+fmtDate(h.planif.date)+' · '+escapeHtml((PLANIF_RDV[(h.planif.rdv||{}).etat]||['RDV à proposer'])[0])+'</div>';   // la fiche est déjà affichée en tête du groupe
   return '<div class="hist-item" data-id="'+h.id+'">'+planEnTete(x)+'<div class="sub">'+escapeHtml(statut)+'</div>'+cmLine+
-    '<div class="field" style="margin-top:8px;margin-bottom:0;"><label>Date de livraison prévue</label><input type="date" data-id="'+h.id+'" class="planning-date-input" value="'+(h.deliveryDate||'')+'"></div></div>';
+    '<div class="field" style="margin-top:8px;margin-bottom:0;"><label>Date de livraison prévue</label><input type="date" data-id="'+h.id+'" class="planning-date-input" value="'+(h.deliveryDate||'')+'"></div>'+annulSortieBoutonHtml(h)+'</div>';
 }
 function planLigneSuivi(x, genre){
   var h = x.h, l = [];
@@ -10976,7 +10977,7 @@ function planBlocPreparationHtml(b){
       if(x.st.motif) info.push('<span style="color:'+(x.st.anomalie ? 'var(--danger)' : '#9a6700')+';font-weight:600;">'+escapeHtml(x.st.motif)+'</span>');
       info.push(escapeHtml(h.fournisseur||'—')+' · '+escapeHtml(h.emplacement||'sans emplacement')+' · '+(h.itemsTotal||1)+' article(s)');
       info.push(h.deliveryDate ? 'Livraison prévue le '+fmtDate(h.deliveryDate) : '<span style="color:#9a6700;font-weight:600;">⚠ Date de livraison à fixer</span>');
-      return '<div class="hist-item" data-id="'+h.id+'">'+planEnTete(x)+info.map(function(t){ return '<div class="sub">'+t+'</div>'; }).join('')+'</div>';
+      return '<div class="hist-item" data-id="'+h.id+'">'+planEnTete(x)+info.map(function(t){ return '<div class="sub">'+t+'</div>'; }).join('')+annulSortieBoutonHtml(h)+'</div>';
     }).join('')+'</div>';
 }
 function planDateTri(x){ var af = x.bl && x.bl.affectation; return (x.st.code===30 && af && af.date) || x.date || ''; }
@@ -10986,6 +10987,7 @@ function renderPlanning(){
   var tri1 = function(a, b){ return (a.h.deliveryDate||'9999-99-99').localeCompare(b.h.deliveryDate||'9999-99-99') || String(a.h.labelNumber||'').localeCompare(String(b.h.labelNumber||'')); };
   var f1 = function(x){ return planFiltre(x, q1) && (!masquer || !!x.h.deliveryDate); };
   var princ = g.apreparer.concat(avenir ? g.avenir.concat(g.ramasser) : []).filter(f1).sort(tri1), sans = g.sansfiche.filter(f1).sort(tri1);
+  if(document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('annul-motif')) return;   // annulation en cours de saisie
   var el1 = document.getElementById('planningList'), html1 = princ.length ? planGroupesParFiche(princ).map(planGroupeFicheHtml).join('') : '<div class="empty">'+((g.apreparer.length || g.sansfiche.length) ? 'Aucun résultat' : 'Aucune commande à préparer')+'</div>';
   if(sans.length) html1 += '<div class="hint" style="font-weight:700;margin:14px 0 6px;color:#9a6700;">Sans fiche contremarque ('+sans.length+') — ne peuvent pas être préparées</div>'+sans.map(function(x){ return planLigneStock(x); }).join('');
   el1.innerHTML = html1;
@@ -11448,6 +11450,78 @@ document.getElementById('planList-rdv').addEventListener('click', async function
   var f = form.querySelector('input'); if(f) f.focus();
 });
 document.getElementById('planSearch-rdv').addEventListener('input', renderPlanifRdv);
+// ================= Annuler une sortie avant la préparation physique (client ou dépôt) =================
+// ST 15 avec date ou planification : on retire la date de livraison et la planification.
+// ST 20 (bon de préparation encore « Créé ») : la commande est retirée du bon et ses articles redeviennent disponibles.
+// La marchandise n'a pas bougé de son emplacement : elle est simplement de nouveau en stock, sans sortie prévue.
+function annulSortiePossible(h){
+  var st = statutCommande(h).code;
+  if(st===15) return !!(h.deliveryDate || h.planif);
+  if(st===20){ var n = (h.bonPreparationId && h.bonPreparationId!=='partiel') ? h.bonPreparationId : ''; var bp = n ? bpDetails[n] : null; return !!(bp && bp.statut==='brouillon'); }
+  return false;
+}
+function annulSortieBoutonHtml(h){
+  if(!annulSortiePossible(h)) return '';
+  return '<div class="annul-zone" data-id="'+escapeHtml(String(h.id))+'" style="margin-top:6px;"><button class="btn ghost annul-ouvrir" style="width:auto;padding:4px 10px;font-size:12.5px;color:#c0392b;border-color:#e3b4b4;">↩️ Annuler la sortie — remettre en stock</button><div class="annul-form" style="display:none;"></div></div>';
+}
+async function annulerSortie(id, demandeur, motif){
+  var h = state.historyIndex.find(function(x){ return x.id===id; }); if(!h){ banner('Commande introuvable'); return; }
+  var st = statutCommande(h).code, bpNum = (st===20 && h.bonPreparationId && h.bonPreparationId!=='partiel') ? h.bonPreparationId : '';
+  var par = currentIdentity(), le = new Date().toISOString();
+  if(bpNum){   // relu au dernier moment : la préparation a pu être validée entre-temps
+    var bp = await lireBP(bpNum);
+    if(!bp || bp.statut!=='brouillon'){ banner('⚠ Annulation impossible : le bon '+bpNum+' n\'est plus « Créé » (préparation déjà faite ou en cours de validation)'); renderPlanningList(); return; }
+  } else if(st!==15){ banner('⚠ Cette commande n\'est plus annulable ici'); return; }
+  var ok = false;
+  try{
+    await db.runTransaction(async function(tx){
+      var ref = receptionsColRef.doc(id), sn = await tx.get(ref); if(!sn.exists) throw new Error('commande introuvable');
+      var rec = sn.data(), d = rec.data || {}, aff = d.itemAffectation || {}, libres = [];
+      if(bpNum) Object.keys(aff).forEach(function(it){ var a = aff[it]; if(a && a.type==='bp' && a.id===bpNum){ delete aff[it]; libres.push(it); } });
+      d.itemAffectation = aff;
+      var ev = [evenement('sortie_annulee', { demandeur:demandeur, motif:motif, bp:bpNum, date:d.deliveryDate||'', tournee:d.planif ? d.planif.tourneeId : '' })];
+      if(libres.length) ev.push(evenement('liberation', { items:libres }));
+      ajouterEvenements(d, ev);
+      d.deliveryDate = ''; delete d.planif;
+      rec.data = d; tx.set(ref, rec);
+    });
+    ok = true;
+  }catch(e){ console.error('annulerSortie', e); banner('⚠ Annulation impossible ('+((e && e.code) || (e && e.message) || 'erreur')+')'); return; }
+  if(bpNum){   // le bon perd sa ligne ; vide, il est annulé
+    try{
+      var b2 = await lireBP(bpNum);
+      if(b2){
+        var lignes = (b2.lignes||[]).filter(function(l){ return l.commandeId!==id; });
+        var hist = (b2.historique||[]).concat([{ action:'retrait_commande', commande:h.labelNumber||id, demandeur:demandeur, motif:motif, par:par, parUid:currentUid(), le:le }]);
+        var patch = { lignes:lignes, historique:hist };
+        if(!lignes.length){ patch.statut = 'annule'; patch.annulation = { motif:'Sortie annulée ('+demandeur+') : '+motif, par:par, parUid:currentUid(), le:le }; }
+        await bpColRef.doc(bpNum).set(patch, { merge:true });
+      }
+    }catch(e){ console.error('annulerSortie → BP', e); banner('⚠ Commande remise en stock, mais le bon '+bpNum+' n\'a pas pu être mis à jour : retire la ligne depuis la fiche contremarque'); }
+  }
+  var rec2 = await getReceptionRecord(id); if(rec2){ var i = state.historyIndex.findIndex(function(x){ return x.id===id; }); if(i>=0) state.historyIndex[i] = recordToIndexEntry(rec2); }
+  renderPlanningList(); if(typeof renderHistory==='function') renderHistory();
+  banner('Sortie annulée ('+demandeur+') : '+(h.labelNumber||'')+' reste en stock'+(bpNum ? ', retirée du bon '+bpNum : '')+' — à son emplacement '+(h.emplacement||''));
+}
+document.getElementById('tab-planning').addEventListener('click', async function(ev){
+  var z = ev.target.closest('.annul-zone'); if(!z) return;
+  var form = z.querySelector('.annul-form'), id = z.getAttribute('data-id');
+  if(ev.target.closest('.annul-ouvrir')){
+    var champ = 'padding:7px 9px;border:1px solid var(--line-strong);border-radius:8px;font-size:14px;';
+    form.innerHTML = '<div style="margin-top:6px;padding:8px;border:1px solid #e3b4b4;border-radius:9px;background:#fdf6f4;">'+
+      '<div style="display:flex;gap:14px;font-size:13.5px;margin-bottom:6px;"><strong>Demandée par :</strong><label style="display:flex;align-items:center;gap:5px;font-weight:400;margin:0;"><input type="radio" name="annul-dem-'+escapeHtml(id)+'" value="client" checked style="width:16px;height:16px;"> le client</label><label style="display:flex;align-items:center;gap:5px;font-weight:400;margin:0;"><input type="radio" name="annul-dem-'+escapeHtml(id)+'" value="dépôt" style="width:16px;height:16px;"> le dépôt</label></div>'+
+      '<input type="text" class="annul-motif" placeholder="Motif (obligatoire)" style="'+champ+'width:100%;">'+
+      '<div style="display:flex;gap:6px;margin-top:6px;"><button class="btn danger annul-ok" style="width:auto;padding:5px 12px;font-size:13px;">Confirmer l\'annulation</button><button class="btn ghost annul-fermer" style="width:auto;padding:5px 12px;font-size:13px;">Retour</button></div></div>';
+    form.style.display = 'block'; form.querySelector('.annul-motif').focus(); return;
+  }
+  if(ev.target.closest('.annul-fermer')){ form.style.display = 'none'; form.innerHTML = ''; return; }
+  var ok = ev.target.closest('.annul-ok'); if(!ok) return;
+  var motif = form.querySelector('.annul-motif').value.trim(), dem = (form.querySelector('input[type="radio"]:checked')||{}).value || 'client';
+  if(motif.length < 3){ banner('Indique le motif (3 caractères minimum)'); return; }
+  ok.disabled = true; ok.textContent = 'Annulation…';
+  await annulerSortie(id, dem, motif);
+});
+
 
 // ---------- sélection sur la carte de « Commande à livrer » ----------
 planCarte.sel = {}; planCarte.modeSel = false;
@@ -13175,7 +13249,7 @@ document.getElementById('btnSaveEmailTemplates').addEventListener('click', async
   banner('Modèles d\'e-mail enregistrés');
 });
 
-var APP_VERSION = '2026.0134';
+var APP_VERSION = '2026.0135';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
