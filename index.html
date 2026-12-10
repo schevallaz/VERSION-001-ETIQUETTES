@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>Gestion dépôt STLS</title>
-<meta name="app-version" content="2026.0138">
+<meta name="app-version" content="2026.0139">
 <script>
 // Diagnostic de démarrage : placé AVANT le code de l'application pour fonctionner même si celui-ci ne s'exécute pas.
 // Il affiche la version réellement chargée et la cause (erreur de script, SDK Firebase bloqué, démarrage qui n'aboutit pas).
@@ -1162,6 +1162,11 @@
       <p class="hint" style="margin:0 0 12px;">Teste en direct ce qu'un <strong>visiteur non connecté</strong> peut voir ou faire, et si un compte de secours existe. Aucune donnée n'est modifiée.</p>
       <div class="btn-row" style="margin-top:0;"><button class="btn primary" id="btnSecCheck" style="width:100%;">Lancer le contrôle</button></div>
       <div id="secCheckResult" style="margin-top:12px;"></div>
+    </div>
+    <div class="card" id="navAdminCard">
+      <h2 style="font-size:15px;">🧭 Navigation par tuiles</h2>
+      <p class="hint" style="margin:0 0 12px;">Arbre des tuiles généré depuis les menus actuels. Vérifie-le rôle par rôle avec « Voir comme », puis publie. L'écran glisser-déposer arrive à l'étape suivante.</p>
+      <div id="navAdminCorps"></div>
     </div>
     </div>
     <div class="submodule-content" id="sub-parametres-deconnexion" style="display:none;">
@@ -13137,7 +13142,7 @@ Array.prototype.forEach.call(document.querySelectorAll('.submodule-tile'), funct
     if(btn.getAttribute('data-key')==='familles'){ renderFamillesProduits(); }
     if(btn.getAttribute('data-key')==='codesuppression'){ renderCodeSuppression(); }
     if(btn.getAttribute('data-key')==='journalsuppr'){ renderJournalSuppressions(); }
-    if(btn.getAttribute('data-key')==='securite'){ renderAccountsList(); populateNewAccountAgencySelect(); updateSecurityIdentityLine(); }
+    if(btn.getAttribute('data-key')==='securite'){ renderAccountsList(); populateNewAccountAgencySelect(); updateSecurityIdentityLine(); renderNavAdmin(); navAdminCharger(); }
     if(btn.getAttribute('data-key')==='liens'){ renderLiensClients(); }
     if(btn.getAttribute('data-key')==='modeles'){ renderModelesFiche(); }
   });
@@ -13753,6 +13758,7 @@ var navAdaptateurIndex = {
     return c;
   })(),
   ouvrir: function(r){
+    if(r.type === 'url' && r.url === '#deconnexion'){ if(confirm('Se déconnecter de ce compte ?')) document.getElementById('btnLogout').click(); return; }
     if(r.type === 'url'){ location.href = r.url; return; }
     if(NAV_ONGLETS_INDEX.indexOf(r.tab) < 0){ banner('Écran inconnu : '+r.tab); return; }
     if(r.tab === 'new') exitEditMode();
@@ -13778,11 +13784,192 @@ function navDemarrerIndex(){
     if(n && (n.tuile.route_or_component || {}).type === 'conteneur'){ switchTab('tms'); navAfficher(ch); navMajFilIndex(); }
   }
 }
+// ---------- navigation par tuiles : migration des menus actuels (étape 3) ----------
+// Construit l'arbre de départ à partir des menus existants. Chaque tuile pointe vers un écran qui existe déjà :
+// aucune logique métier n'est touchée. Le résultat va dans le brouillon ; « Publier » le rend visible.
+function migrerMenusVersTuiles(){
+  var tuiles = [], liens = [], vus = {}, restreints = [];
+  var acces = state.moduleAccess || {};
+  function T(id, title, icon, route, opts){
+    opts = opts || {};
+    if(vus[id]) return id; vus[id] = true;
+    var roles = opts.roles || [];
+    // reprise des droits actuels : un module « Administrateur uniquement » devient « manager »
+    if(opts.module && (acces[opts.module] || 'admin') === 'admin' && !(roles.length === 1 && roles[0] === 'manager')){
+      roles = ['manager']; restreints.push(title);
+    }
+    var t = { id: id, title: title, icon: icon, route_or_component: route, position: tuiles.length, roles: roles, actif: opts.actif !== false };
+    if(opts.compteur) t.compteur = opts.compteur;
+    tuiles.push(t);
+    return id;
+  }
+  function L(parentId, enfants){ enfants.forEach(function(c, i){ liens.push({ parentId: parentId, childId: c, position: 'a'+(i < 10 ? '0' : '')+i }); }); }
+  var C = { type: 'conteneur' };
+  function E(tab, sub){ var r = { type: 'ecran', tab: tab }; if(sub) r.sub = sub; return r; }
+  function U(url){ return { type: 'url', url: url }; }
+  function P(k, title, icon){ return T('planning.'+k, title, icon, E('planning', k), { compteur: 'planning.'+k }); }
+  function S(k, title, icon){ return T('parametres.'+k, title, icon, E('parametres', k)); }
+
+  // écrans partagés (multi-appartenance)
+  var ranger = T('depot.ranger', 'CDE à ranger', '📍', E('ranger'));
+  var aprep = P('apreparer', 'Commande à préparer', '🧰'), enprep = P('enprep', 'Commande en préparation', '📋'), retour = P('retour', 'Commande en retour de tournée', '↩️');
+  var activite = T('activite', 'Activité dépôt', '🏭', C);
+  L(activite, [aprep, enprep, retour, ranger]);
+  var suivi = T('suiviclients', 'Suivi clients', '🗂️', U('suivi-clients.html'), { roles: NAV_ROLES.slice() });
+
+  // Dépôt
+  var depot = T('depot', 'Dépôt', '📦', C, { roles: ['agent_depot', 'exploitant'], module: 'depot' });
+  L(depot, [
+    T('depot.new', 'News CDE', '📥', E('new')),
+    T('depot.attente', 'CDE en attente', '⏳', E('attente')),
+    ranger,
+    T('depot.hist', 'CDE en stock', '🏬', E('hist')),
+    T('depot.archive', 'CDE sortie', '📤', E('archive')),
+    T('inventaire', 'Inventaire', '📋', E('inventaire'), { module: 'inventaire' }),
+    activite,
+    suivi
+  ]);
+
+  // Exploitation
+  var planning = T('planning', 'Planning', '📅', C, { module: 'planning' });
+  L(planning, [aprep, enprep, P('alivrer', 'Commande à livrer', '🚚'), P('emporte', 'Commande en emporté', '🛍️'), P('souffrance', 'Commande en souffrance', '⚠️'), retour, P('rdv', 'RDV à proposer', '📞'), P('blencours', 'BL en cours', '🧾')]);
+  var clients = T('clients', 'Clients', '🏢', C, { module: 'clients' });
+  L(clients, [
+    T('clients.list', 'Clients', '🏢', E('clients', 'list')), T('clients.fiche', 'Fiche client détaillée', '📋', E('clients', 'fiche')),
+    T('clients.liens', 'Liens contremarques', '🔗', E('clients', 'liens')), T('clients.modeles', 'Modèles de fiche', '🧩', E('clients', 'modeles'))
+  ]);
+  var livraisons = T('livraisons', 'Livraisons', '🚛', C, { module: 'livraisons' });
+  L(livraisons, [
+    T('livraisons.alivrer', 'Commandes à livrer', '🚚', U('livraisons.html#tab=alivrer')), T('livraisons.emporte', 'Commandes emporté', '🛍️', U('livraisons.html#tab=emporte')),
+    T('livraisons.rdv', 'Prise de RDV', '📞', U('livraisons.html#tab=rdv')), T('livraisons.tournees', 'Tournées', '🗺️', U('livraisons.html#tab=tournees')),
+    T('livraisons.collecte', 'Collecte marchandise', '📦', U('livraisons.html#tab=collecte'))
+  ]);
+  var exploitation = T('exploitation', 'Exploitation', '🚚', C, { roles: ['exploitant'] });
+  L(exploitation, [planning, activite, T('contremarques', 'Contremarques', '🏠', E('contremarques'), { module: 'contremarques' }), clients, livraisons, suivi]);
+
+  // Économie
+  var economie = T('economie', 'Économie', '💶', C, { roles: ['manager'] });
+  L(economie, [
+    T('kpi', 'Tableau de bord', '📊', E('kpi'), { roles: ['manager'] }),
+    T('tarifs', 'Tarifs', '💶', U('tarifs.html'), { roles: ['manager'] }),
+    T('facturation', 'Facturation (à venir)', '🧾', U('facturation.html'), { actif: false })
+  ]);
+
+  // Paramètres
+  var referentiels = T('referentiels', 'Référentiels', '🗃️', C);
+  L(referentiels, [
+    T('base', 'Fournisseurs, transporteurs, emplacements', '🏭', E('base')),
+    S('familles', 'Familles et produits', '🛏️'), S('marchandises', 'Marchandises de la fiche', '📦'), S('livreurs', 'Livreurs', '🧑‍✈️'),
+    S('tournees', 'Tournées de livraisons', '🛣️'), S('destinations', 'Destinations de sortie', '🚪'), S('depots', 'Dépôts', '📦'), S('sieges', 'Sièges', '🏛️'),
+    S('parcagence', 'Parc agence', '🚐'), S('advalorem', 'Tarif ad valorem', '％'), S('ordreprelevement', 'Ordre de prélèvement', '🧭'),
+    S('etiquettestatuts', 'Étiquette des statuts', '🏷️'), S('emailtemplates', 'Modèles d\'e-mail', '✉️'), S('nomapp', 'Nom de l\'application', '🏷️')
+  ]);
+  var securite = T('securite', 'Sécurité', '🔒', C);
+  L(securite, [S('securite', 'Comptes et rôles', '👥'), S('codesuppression', 'Mon code de suppression', '🔐'), S('moduleaccess', 'Droits d\'accès aux modules', '🔐'), S('deconnexion', 'Déconnexion forcée', '🔌')]);
+  var maintenance = T('maintenance', 'Maintenance', '🧰', C);
+  L(maintenance, [S('corbeille', 'Corbeille', '🗑️'), S('journalsuppr', 'Journal des suppressions', '🗑'), S('nettoyagebl', 'Nettoyage des BL', '🧹'), S('integrite', 'Contrôle intégrité stock', '🔍'), S('transfert', 'Transfert entre appareils', '🔄')]);
+  var parametres = T('parametres', 'Paramètres', '⚙️', C, { roles: ['manager'] });
+  L(parametres, [referentiels, securite, maintenance]);
+
+  var sortie = T('sedeconnecter', 'Se déconnecter', '🚪', U('#deconnexion'), { roles: NAV_ROLES.slice() });
+  L(NAV_RACINE, [depot, exploitation, economie, parametres, sortie]);
+  return { tuiles: tuiles, liens: liens, restreints: restreints };
+}
+
+// ---- écran « Navigation par tuiles » (Paramètres › Sécurité, managers) ----
+var navAdmin = { brouillon: null, publiee: null, voirComme: 'agent_depot', msg: '' };
+function navDocRef(nom){ return db.collection('stls_navigation').doc(nom); }
+async function navAdminCharger(){
+  if(!fsReady() || !estManager()) return;
+  try{
+    var b = await navDocRef('brouillon').get(), p = await navDocRef('publiee').get();
+    navAdmin.brouillon = b.exists ? navNormaliser(b.data()) : null;
+    navAdmin.publiee = p.exists ? p.data() : null;
+  }catch(e){ console.error('Navigation : lecture', e); navAdmin.msg = '⚠ Lecture impossible ('+((e && e.code) || 'erreur')+'). Les règles Firestore v21 sont-elles déployées ?'; }
+  renderNavAdmin();
+}
+function navArbreHtml(arbre){
+  if(!arbre.length) return '<div class="hint">Aucune tuile pour ce rôle.</div>';
+  return '<ul style="margin:4px 0;padding-left:18px;">'+arbre.map(function(n){
+    var r = n.tuile.route_or_component || {};
+    var cible = r.type === 'ecran' ? r.tab+(r.sub ? ' › '+r.sub : '') : (r.type === 'url' ? r.url : '');
+    return '<li style="margin:2px 0;">'+escapeHtml((n.tuile.icon || '')+' '+(n.tuile.title || n.id))+
+      (cible ? ' <span class="hint" style="font-size:11.5px;">'+escapeHtml(cible)+'</span>' : '')+
+      (n.enfants.length ? navArbreHtml(n.enfants) : '')+'</li>';
+  }).join('')+'</ul>';
+}
+function renderNavAdmin(){
+  var el = document.getElementById('navAdminCorps');
+  if(!el) return;
+  if(!estManager()){ el.innerHTML = '<div class="hint">Réservé aux managers.</div>'; return; }
+  var b = navAdmin.brouillon, p = navAdmin.publiee;
+  var h = '';
+  if(navAdmin.msg) h += '<div style="margin-bottom:10px;font-size:12.5px;">'+navAdmin.msg+'</div>';
+  h += '<div class="hint" style="margin-bottom:10px;">Version publiée : '+(p ? 'n° '+(p.version || 1)+' du '+escapeHtml(String(p.publieLe || '').slice(0, 10))+' par '+escapeHtml(p.publiePar || '?') : 'aucune')+
+    ' · Brouillon : '+(b ? b.tuiles.length+' tuiles' : 'aucun')+' · Interrupteur : '+(state.navigationTuiles ? 'allumé' : 'éteint')+'</div>';
+  h += '<div class="btn-row" style="margin-top:0;"><button class="btn primary" id="btnNavGenerer" style="width:100%;">Générer depuis les menus actuels</button></div>';
+  if(b){
+    var err = navValider(b);
+    h += err.length ? '<div style="color:var(--danger);font-size:12.5px;margin:8px 0;">'+err.length+' anomalie(s) : '+escapeHtml(err.slice(0, 5).join(' ; '))+'</div>'
+                    : '<div style="color:var(--accent);font-size:12.5px;margin:8px 0;">✓ Arbre valide : 3 niveaux au plus, aucune boucle.</div>';
+    h += '<div class="field" style="margin-top:8px;"><label>Voir comme</label><select id="navVoirComme" style="width:100%;padding:10px 11px;border:1px solid var(--line-strong);border-radius:9px;font-size:15px;background:#fff;">'+
+      ROLES_COMPTE.map(function(r){ return '<option value="'+r[0]+'"'+(navAdmin.voirComme === r[0] ? ' selected' : '')+'>'+r[1]+'</option>'; }).join('')+'</select></div>';
+    h += '<div style="max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:9px;padding:6px 8px;font-size:13px;">'+navArbreHtml(navArbreVisible(b, navAdmin.voirComme))+'</div>';
+    h += '<div class="btn-row"><button class="btn accent" id="btnNavPublier" style="width:100%;"'+(err.length ? ' disabled' : '')+'>Publier ce brouillon</button></div>';
+    h += '<p class="hint" style="margin:6px 0 0;">Publier ne change rien pour les utilisateurs tant que l\'interrupteur est éteint. Pour essayer, ajoute ?tuiles=1 à l\'adresse de la page (aperçu manager, sur cet onglet seulement).</p>';
+  }
+  el.innerHTML = h;
+}
+async function navAdminGenerer(){
+  if(!estManager()){ banner('Réservé aux managers'); return; }
+  if(navAdmin.brouillon && !confirm('Remplacer le brouillon actuel par l\'arbre généré depuis les menus actuels ?')) return;
+  var m = migrerMenusVersTuiles();
+  var d = { tuiles: m.tuiles, liens: m.liens, modifieLe: new Date().toISOString(), modifiePar: currentIdentity() || '' };
+  try{ await navDocRef('brouillon').set(d); }
+  catch(e){ console.error('Navigation : brouillon', e); banner('Enregistrement impossible ('+((e && e.code) || 'erreur')+')'); return; }
+  navAdmin.brouillon = navNormaliser(d);
+  navAdmin.msg = '✓ Brouillon généré : '+m.tuiles.length+' tuiles, '+m.liens.length+' liens.'+
+    (m.restreints.length ? ' Réservés aux managers, comme aujourd\'hui dans « Droits d\'accès aux modules » : '+escapeHtml(m.restreints.join(', '))+'. Pour les ouvrir à d\'autres rôles, change ces droits puis régénère.' : '');
+  renderNavAdmin();
+}
+async function navAdminPublier(){
+  if(!estManager()){ banner('Réservé aux managers'); return; }
+  var b = navAdmin.brouillon;
+  if(!b){ banner('Aucun brouillon'); return; }
+  var err = navValider(b);
+  if(err.length){ banner('Publication refusée : '+err[0]); return; }
+  if(!confirm('Publier ce brouillon ? Il remplacera la navigation publiée (l\'ancienne version est archivée).')) return;
+  try{
+    var pRef = navDocRef('publiee'), snap = await pRef.get(), ancienne = snap.exists ? snap.data() : null;
+    var version = ancienne ? (ancienne.version || 1) + 1 : 1;
+    var lot = db.batch();
+    if(ancienne){
+      var arch = pRef.collection('versions').doc(String(ancienne.version || 1));
+      var existe = await arch.get();
+      if(!existe.exists) lot.set(arch, ancienne);
+    }
+    var nouvelle = { version: version, tuiles: b.tuiles, liens: b.liens, publieLe: new Date().toISOString(), publiePar: currentIdentity() || '' };
+    lot.set(pRef, nouvelle);
+    await lot.commit();
+    navAdmin.publiee = nouvelle;
+    navAdmin.msg = '✓ Version '+version+' publiée.';
+    banner('Navigation publiée (version '+version+')');
+  }catch(e){ console.error('Navigation : publication', e); banner('Publication impossible ('+((e && e.code) || 'erreur')+')'); }
+  renderNavAdmin();
+}
+document.addEventListener('click', function(ev){
+  if(ev.target.closest('#btnNavGenerer')) navAdminGenerer();
+  if(ev.target.closest('#btnNavPublier')) navAdminPublier();
+});
+document.addEventListener('change', function(ev){
+  if(ev.target.id === 'navVoirComme'){ navAdmin.voirComme = ev.target.value; renderNavAdmin(); }
+});
+
 // interrupteur navigationTuiles de la configuration globale (éteint par défaut)
 function navLireInterrupteurIndex(d){ state.navigationTuiles = !!(d && d.navigationTuiles === true); if(nav.adaptateur) navDefinirInterrupteur(state.navigationTuiles); }
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0138';
+var APP_VERSION = '2026.0139';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
