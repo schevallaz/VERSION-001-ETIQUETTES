@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>Gestion dépôt STLS</title>
-<meta name="app-version" content="2026.0141">
+<meta name="app-version" content="2026.0142">
 <script>
 // Diagnostic de démarrage : placé AVANT le code de l'application pour fonctionner même si celui-ci ne s'exécute pas.
 // Il affiche la version réellement chargée et la cause (erreur de script, SDK Firebase bloqué, démarrage qui n'aboutit pas).
@@ -4092,6 +4092,7 @@ function watchReceptions(){
     renderHistory();
     renderPendingList();
   renderToRangeList();
+    if(nav.adaptateur) navRafraichirCompteurs();
     renderArchiveList();
     renderPlanningList();
     renderEmplacementsList();
@@ -13786,6 +13787,8 @@ var navAdaptateurIndex = {
     ['apreparer','enprep','alivrer','emporte','souffrance','retour','rdv','blencours'].forEach(function(k){
       c['planning.'+k] = function(){ var el = document.getElementById('planCount-'+k); return el ? parseInt(el.textContent, 10) : null; };
     });
+    // commandes réceptionnées, pas encore totalement rangées (même règle que l'écran « CDE à ranger »)
+    c['depot.ranger'] = function(){ return (state.historyIndex || []).filter(isToRangeEntry).length; };
     return c;
   })(),
   ouvrir: function(r){
@@ -13842,7 +13845,7 @@ function migrerMenusVersTuiles(){
   function S(k, title, icon){ return T('parametres.'+k, title, icon, E('parametres', k)); }
 
   // écrans partagés (multi-appartenance)
-  var ranger = T('depot.ranger', 'CDE à ranger', '📍', E('ranger'));
+  var ranger = T('depot.ranger', 'CDE à ranger', '📍', E('ranger'), { compteur: 'depot.ranger' });
   var aprep = P('apreparer', 'Commande à préparer', '🧰'), enprep = P('enprep', 'Commande en préparation', '📋'), retour = P('retour', 'Commande en retour de tournée', '↩️');
   var activite = T('activite', 'Activité dépôt', '🏭', C);
   L(activite, [aprep, enprep, retour, ranger]);
@@ -14312,7 +14315,7 @@ document.addEventListener('click', function(ev){ if(ev.target.closest && ev.targ
 function navLireInterrupteurIndex(d){ state.navigationTuiles = !!(d && d.navigationTuiles === true); if(nav.adaptateur) navDefinirInterrupteur(navInterrupteurCompte(d && d.globalSecurity && d.globalSecurity.accounts)); }
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0141';
+var APP_VERSION = '2026.0142';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
