@@ -436,7 +436,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0039';
+var APP_VERSION = '2026.0040';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1532,8 +1532,10 @@ async function startForAgency(code){
   renderPartenairesList();
   renderCollecteList();
   document.getElementById('accessGateOverlay').style.display = 'none'; // seulement une fois toutes les données chargées
-  state.role = roleCompte(currentAccount());
-  nav.interrupteur = !!state.navigationTuiles;
+  var compteNav = currentAccount();
+  state.role = roleCompte(compteNav);
+  // tuiles actives pour tous (interrupteur global) ou pour ce compte seulement (essai)
+  nav.interrupteur = !!state.navigationTuiles || !!(compteNav && compteNav.navigationTuiles === true);
   navDemarrer(navAdaptateurLivr, fsReady() ? db : null);
   navOngletDepuisHashLivr();
   ouvrirBLDepuisUrl();

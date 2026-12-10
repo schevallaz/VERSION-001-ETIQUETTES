@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>Gestion dépôt STLS</title>
-<meta name="app-version" content="2026.0140">
+<meta name="app-version" content="2026.0141">
 <script>
 // Diagnostic de démarrage : placé AVANT le code de l'application pour fonctionner même si celui-ci ne s'exécute pas.
 // Il affiche la version réellement chargée et la cause (erreur de script, SDK Firebase bloqué, démarrage qui n'aboutit pas).
@@ -13806,7 +13806,7 @@ var navAdaptateurIndex = {
   changement: function(actif){ navBasculerIndex(actif); }
 };
 function navDemarrerIndex(){
-  nav.interrupteur = !!state.navigationTuiles;
+  nav.interrupteur = navInterrupteurCompte();
   navDemarrer(navAdaptateurIndex, fsReady() ? db : null);
   // retour depuis une autre page (fil d'Ariane de Livraisons) : index.html#nav=exploitation/livraisons
   var m = /#nav=([^&]+)/.exec(location.hash || '');
@@ -13937,7 +13937,7 @@ function renderNavAdmin(){
   var h = '';
   if(navAdmin.msg) h += '<div style="margin-bottom:10px;font-size:12.5px;">'+navAdmin.msg+'</div>';
   h += '<div class="hint" style="margin-bottom:10px;">Version publiée : '+(p ? 'n° '+(p.version || 1)+' du '+escapeHtml(String(p.publieLe || '').slice(0, 10))+' par '+escapeHtml(p.publiePar || '?') : 'aucune')+
-    ' · Brouillon : '+(b ? b.tuiles.length+' tuiles' : 'aucun')+' · Interrupteur : '+(state.navigationTuiles ? 'allumé' : 'éteint')+'</div>';
+    ' · Brouillon : '+(b ? b.tuiles.length+' tuiles' : 'aucun')+' · Tuiles : '+(state.navigationTuiles ? 'activées pour tous' : 'en essai seulement')+'</div>';
   h += '<div class="btn-row" style="margin-top:0;">'+(b ? '<button class="btn accent" id="btnNavEditer" style="width:100%;">Ouvrir l\'éditeur glisser-déposer</button>' : '')+'<button class="btn '+(b ? 'ghost' : 'primary')+'" id="btnNavGenerer" style="width:100%;">Générer depuis les menus actuels</button></div>';
   if(b){
     var err = navValider(b);
@@ -13948,8 +13948,9 @@ function renderNavAdmin(){
     h += '<div style="max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:9px;padding:6px 8px;font-size:13px;">'+navArbreHtml(navArbreVisible(b, navAdmin.voirComme))+'</div>';
     h += '<div class="btn-row"><button class="btn accent" id="btnNavPublier" style="width:100%;"'+(err.length ? ' disabled' : '')+'>Publier ce brouillon</button></div>';
     h += '<div style="margin-top:14px;"><div style="display:flex;justify-content:space-between;align-items:center;"><strong style="font-size:13.5px;">Historique des publications</strong><button class="btn ghost" id="btnNavHistorique" style="width:auto;padding:5px 10px;font-size:12.5px;">Afficher</button></div><div id="navHistorique"></div></div>';
-    h += '<p class="hint" style="margin:6px 0 0;">Publier ne change rien pour les utilisateurs tant que l\'interrupteur est éteint. Pour essayer, ajoute ?tuiles=1 à l\'adresse de la page (aperçu manager, sur cet onglet seulement).</p>';
+    h += '<p class="hint" style="margin:6px 0 0;">Publier change la navigation des seuls comptes passés aux tuiles (bascule ci-dessous). Aperçu manager sans rien activer : ajoute ?tuiles=1 à l\'adresse de la page.</p>';
   }
+  h += navBasculeHtml();
   el.innerHTML = h;
 }
 async function navAdminGenerer(){
@@ -14256,10 +14257,62 @@ async function navEdRevenir(version){
 }
 
 // interrupteur navigationTuiles de la configuration globale (éteint par défaut)
-function navLireInterrupteurIndex(d){ state.navigationTuiles = !!(d && d.navigationTuiles === true); if(nav.adaptateur) navDefinirInterrupteur(state.navigationTuiles); }
+// ---------- navigation par tuiles : bascule (étape 5) ----------
+// Deux niveaux : un essai par compte (accounts[uid].navigationTuiles), puis l'interrupteur global navigationTuiles.
+// Revenir en arrière = éteindre : l'ancienne navigation (onglets, grille des modules) est toujours là.
+function navInterrupteurCompte(comptes){
+  var uid = currentUid(), acc = comptes || (state.globalSecurity && state.globalSecurity.accounts) || {};
+  return !!state.navigationTuiles || !!(uid && acc[uid] && acc[uid].navigationTuiles === true);
+}
+function navBasculeHtml(){
+  var acc = (state.globalSecurity && state.globalSecurity.accounts) || {}, uids = Object.keys(acc), p = navAdmin.publiee;
+  var h = '<div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--line);"><strong style="font-size:13.5px;">Bascule</strong>';
+  if(!p){ return h+'<div class="hint" style="margin-top:6px;">Publie d\'abord une version : sans navigation publiée, la bascule n\'a aucun effet.</div></div>'; }
+  if(!state.isAdmin) h += '<div class="hint" style="margin:6px 0;">Seul un administrateur peut activer la navigation par tuiles.</div>';
+  h += '<p class="hint" style="margin:6px 0;">1. Essai : coche les comptes qui passent aux tuiles dès leur prochain chargement. Les autres gardent les onglets.</p>';
+  h += uids.map(function(uid){
+    var a = acc[uid];
+    return '<label style="display:flex;gap:8px;align-items:center;font-size:13.5px;margin:3px 0;"><input type="checkbox" data-navtest="'+escapeHtml(uid)+'"'+(a.navigationTuiles === true ? ' checked' : '')+(state.isAdmin ? '' : ' disabled')+'> '+
+      escapeHtml(a.name || a.email || uid)+' <span class="hint" style="font-size:11.5px;">'+escapeHtml(libelleRole(roleCompte(a)))+'</span></label>';
+  }).join('');
+  h += '<p class="hint" style="margin:10px 0 6px;">2. Tout le monde : '+(state.navigationTuiles ? '<strong>activée</strong> pour tous les comptes.' : 'désactivée (seuls les comptes cochés ci-dessus voient les tuiles).')+'</p>';
+  h += '<div class="btn-row" style="margin-top:0;"><button class="btn '+(state.navigationTuiles ? 'ghost' : 'accent')+'" id="btnNavInterrupteur" style="width:100%;"'+(state.isAdmin ? '' : ' disabled')+'>'+
+    (state.navigationTuiles ? 'Revenir à l\'ancienne navigation pour tous' : 'Activer les tuiles pour tout le monde')+'</button></div></div>';
+  return h;
+}
+async function navBasculerCompte(uid, v, caseACocher){
+  var a = state.globalSecurity.accounts[uid];
+  if(!a) return;
+  if(!state.isAdmin){ banner('Réservé aux administrateurs'); caseACocher.checked = !v; return; }
+  var avant = a.navigationTuiles;
+  if(v) a.navigationTuiles = true; else delete a.navigationTuiles;
+  try{ await globalDocRef.set({ globalSecurity: state.globalSecurity }, { merge: true }); cacheGlobalConfig(); }
+  catch(e){ if(avant === true) a.navigationTuiles = true; else delete a.navigationTuiles; caseACocher.checked = !v; banner('⚠ Enregistrement impossible ('+((e && e.code) || 'erreur')+')'); return; }
+  if(uid === currentUid()) navDefinirInterrupteur(navInterrupteurCompte());
+  banner((a.name || a.email)+' : tuiles '+(v ? 'activées (essai)' : 'désactivées'));
+}
+async function navBasculerTous(){
+  if(!state.isAdmin){ banner('Réservé aux administrateurs'); return; }
+  var v = !state.navigationTuiles;
+  if(v && !navAdmin.publiee){ banner('Publie d\'abord une version'); return; }
+  if(!confirm(v ? 'Activer la navigation par tuiles pour TOUS les comptes ? Les onglets disparaissent au prochain chargement. Tu pourras revenir en arrière ici.' : 'Revenir à l\'ancienne navigation (onglets) pour tous les comptes ?')) return;
+  try{ await globalDocRef.set({ navigationTuiles: v, navigationTuilesLe: new Date().toISOString(), navigationTuilesPar: currentIdentity() || '' }, { merge: true }); }
+  catch(e){ banner('⚠ Enregistrement impossible ('+((e && e.code) || 'erreur')+')'); return; }
+  state.navigationTuiles = v;
+  navDefinirInterrupteur(navInterrupteurCompte());
+  banner(v ? 'Navigation par tuiles activée pour tous' : 'Ancienne navigation rétablie pour tous');
+  renderNavAdmin();
+}
+document.addEventListener('change', function(ev){
+  var uid = ev.target.getAttribute && ev.target.getAttribute('data-navtest');
+  if(uid) navBasculerCompte(uid, ev.target.checked, ev.target);
+});
+document.addEventListener('click', function(ev){ if(ev.target.closest && ev.target.closest('#btnNavInterrupteur')) navBasculerTous(); });
+
+function navLireInterrupteurIndex(d){ state.navigationTuiles = !!(d && d.navigationTuiles === true); if(nav.adaptateur) navDefinirInterrupteur(navInterrupteurCompte(d && d.globalSecurity && d.globalSecurity.accounts)); }
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0140';
+var APP_VERSION = '2026.0141';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
