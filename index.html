@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>Gestion dépôt STLS</title>
-<meta name="app-version" content="2026.0136">
+<meta name="app-version" content="2026.0137">
 <script>
 // Diagnostic de démarrage : placé AVANT le code de l'application pour fonctionner même si celui-ci ne s'exécute pas.
 // Il affiche la version réellement chargée et la cause (erreur de script, SDK Firebase bloqué, démarrage qui n'aboutit pas).
@@ -1148,7 +1148,9 @@
       <div class="field"><label for="newAccountEmail">Email</label><input type="email" id="newAccountEmail" placeholder="email@exemple.fr"></div>
       <div class="field"><label for="newAccountPassword">Mot de passe provisoire</label><input type="text" id="newAccountPassword" placeholder="6 caractères minimum"></div>
       <div class="field"><label for="newAccountAgency">Agence</label><select id="newAccountAgency" style="width:100%;padding:10px 11px;border:1px solid var(--line-strong);border-radius:9px;font-size:15px;background:#fff;"></select></div>
+      <div class="field"><label for="newAccountRole">Rôle</label><select id="newAccountRole" style="width:100%;padding:10px 11px;border:1px solid var(--line-strong);border-radius:9px;font-size:15px;background:#fff;"><option value="agent_depot">Agent de dépôt</option><option value="exploitant">Exploitant</option><option value="manager">Manager</option></select></div>
       <label style="display:flex;align-items:center;gap:6px;font-weight:400;margin-bottom:6px;"><input type="checkbox" id="newAccountIsAdmin" style="width:17px;height:17px;">Administrateur</label>
+      <p class="hint" style="margin:0 0 6px;">Le rôle décide des tuiles que la personne verra (agent de dépôt : dépôt ; exploitant : dépôt et exploitation ; manager : tout). « Administrateur » reste réservé aux actions sensibles : comptes, suppressions, codes.</p>
       <p class="hint" style="margin:0 0 10px;">Compte de secours : crée un second administrateur avec une adresse e-mail distincte et un mot de passe long, noté hors de l'application (coffre ou enveloppe fermée).</p>
       <div class="btn-row"><button class="btn accent" id="btnCreateAccount" style="width:100%;">Créer le compte</button></div>
       <div id="newAccountMsg" style="margin-top:8px;font-size:12.5px;"></div>
@@ -8591,6 +8593,13 @@ document.getElementById('btnSaveParcVehicule').addEventListener('click', async f
 });
 
 // ================= Comptes (Firebase Authentication, Paramètres → Sécurité) =================
+// ---------- rôles métier (étape 1 de la navigation par tuiles) ----------
+// agent_depot : tuiles du dépôt · exploitant : dépôt + exploitation · manager : tout (tuiles économiques comprises).
+// Indépendant de isAdmin, qui reste réservé aux actions sensibles. Sans rôle enregistré : administrateur → manager, sinon agent de dépôt.
+var ROLES_COMPTE = [['agent_depot','Agent de dépôt'],['exploitant','Exploitant'],['manager','Manager']];
+function roleCompte(a){ if(!a) return 'agent_depot'; if(ROLES_COMPTE.some(function(r){ return r[0]===a.role; })) return a.role; return a.isAdmin ? 'manager' : 'agent_depot'; }
+function libelleRole(r){ var x = ROLES_COMPTE.find(function(y){ return y[0]===r; }); return x ? x[1] : r; }
+function estManager(){ return state.isAdmin || state.role==='manager'; }
 function nbAdministrateurs(){ var acc = state.globalSecurity.accounts || {}; return Object.keys(acc).filter(function(u){ return acc[u].isAdmin; }).length; }
 function renderAccountsList(){
   var el = document.getElementById('listAccounts');
@@ -8601,11 +8610,25 @@ function renderAccountsList(){
   var alerte = nbAdmins<=1 ? '<div class="hint" style="background:#fdf2f0;border:1px solid #f0c9c3;color:#8a2c20;border-radius:10px;padding:8px 10px;margin-bottom:10px;">⚠ <strong>Un seul administrateur.</strong> Si ce compte est perdu, plus personne ne peut modifier la configuration ni créer de comptes. Crée un <strong>compte de secours</strong> (case « Administrateur » ci-dessous).</div>' : '';
   el.innerHTML = alerte + uids.map(function(uid){
     var a = accounts[uid];
-    return '<div class="base-row"><span>'+escapeHtml(a.name)+' — '+escapeHtml(a.email)+(a.isAdmin?' <strong>(admin)</strong>':'')+(uid===moi?' <em>(toi)</em>':'')+'</span>'+
-      '<span><button data-toggleadmin="'+uid+'">'+(a.isAdmin?'Retirer admin':'Passer admin')+'</button> <button data-revoke="'+uid+'">Révoquer</button></span></div>';
+    var r = roleCompte(a);
+    return '<div class="base-row" style="flex-wrap:wrap;gap:6px;"><span>'+escapeHtml(a.name)+' — '+escapeHtml(a.email)+(a.isAdmin?' <strong>(admin)</strong>':'')+(uid===moi?' <em>(toi)</em>':'')+'</span>'+
+      '<span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"><select data-role="'+uid+'" title="Rôle : décide des tuiles visibles" style="padding:5px 8px;border:1px solid var(--line-strong);border-radius:8px;font-size:13px;background:#fff;">'+
+        ROLES_COMPTE.map(function(x){ return '<option value="'+x[0]+'"'+(x[0]===r ? ' selected' : '')+'>'+x[1]+'</option>'; }).join('')+'</select>'+
+      '<button data-toggleadmin="'+uid+'">'+(a.isAdmin?'Retirer admin':'Passer admin')+'</button> <button data-revoke="'+uid+'">Révoquer</button></span></div>';
   }).join('');
   // garde-fous : on ne peut ni retirer le dernier administrateur, ni retirer son propre accès
   function dernierAdmin(uid){ var a = accounts[uid]; return !!(a && a.isAdmin) && nbAdministrateurs()<=1; }
+  Array.prototype.forEach.call(el.querySelectorAll('[data-role]'), function(sel){
+    sel.addEventListener('change', async function(){
+      var uid = sel.getAttribute('data-role'), a = state.globalSecurity.accounts[uid]; if(!a) return;
+      if(!state.isAdmin){ banner('Réservé aux administrateurs'); sel.value = roleCompte(a); return; }
+      var avant = a.role;
+      a.role = sel.value; a.modifieLe = new Date().toISOString(); a.modifiePar = currentIdentity();
+      try{ await saveGlobalConfig(); }catch(e){ a.role = avant; sel.value = roleCompte(a); banner('⚠ Enregistrement impossible'); return; }
+      if(uid===moi) state.role = roleCompte(a);
+      banner(a.name+' : rôle « '+libelleRole(a.role)+' »');
+    });
+  });
   Array.prototype.forEach.call(el.querySelectorAll('[data-toggleadmin]'), function(btn){
     btn.addEventListener('click', async function(){
       var uid = btn.getAttribute('data-toggleadmin'), a = state.globalSecurity.accounts[uid]; if(!a) return;
@@ -8722,12 +8745,12 @@ document.getElementById('btnCreateAccount').addEventListener('click', async func
     var uid = cred.user.uid;
     await secondaryApp.auth().signOut();
     if(!state.globalSecurity.accounts) state.globalSecurity.accounts = {};
-    state.globalSecurity.accounts[uid] = { name: name, email: email, isAdmin: !!isAdmin, agencyCode: agencyCode, createdAt: new Date().toISOString(), createdBy: currentIdentity() };
+    state.globalSecurity.accounts[uid] = { name: name, email: email, isAdmin: !!isAdmin, role: document.getElementById('newAccountRole').value || 'agent_depot', agencyCode: agencyCode, createdAt: new Date().toISOString(), createdBy: currentIdentity() };
     await saveGlobalConfig();
     document.getElementById('newAccountName').value = '';
     document.getElementById('newAccountEmail').value = '';
     document.getElementById('newAccountPassword').value = '';
-    document.getElementById('newAccountIsAdmin').checked = false;
+    document.getElementById('newAccountIsAdmin').checked = false; document.getElementById('newAccountRole').value = 'agent_depot';
     renderAccountsList();
     msg.textContent = 'Compte créé pour '+name;
     msg.style.color = 'var(--accent)';
@@ -13418,7 +13441,7 @@ document.getElementById('btnSaveEmailTemplates').addEventListener('click', async
   banner('Modèles d\'e-mail enregistrés');
 });
 
-var APP_VERSION = '2026.0136';
+var APP_VERSION = '2026.0137';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
@@ -14192,6 +14215,7 @@ async function resumeSession(user){
   }
   lsSet('session-version', String(liveSessionVersion));
   state.isAdmin = !!account.isAdmin; // vient du compte vérifié, plus du stockage du navigateur
+  state.role = roleCompte(account);   // rôle métier : décide des tuiles visibles (navigation par tuiles)
   lsSet('access-identity', account.name);
   lsSet('access-is-admin', state.isAdmin ? '1' : '');
   watchGlobalConfig();
