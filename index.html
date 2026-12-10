@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>Gestion dépôt STLS</title>
-<meta name="app-version" content="2026.0137">
+<meta name="app-version" content="2026.0138">
 <script>
 // Diagnostic de démarrage : placé AVANT le code de l'application pour fonctionner même si celui-ci ne s'exécute pas.
 // Il affiche la version réellement chargée et la cause (erreur de script, SDK Firebase bloqué, démarrage qui n'aboutit pas).
@@ -283,6 +283,7 @@
     <button class="tab-btn" data-tab="planning">Planning</button>
     <button class="tab-btn" data-tab="base">Base</button>
   </nav>
+  <div id="navFil" class="card" style="display:none;padding:10px 14px;font-size:13px;position:sticky;top:0;z-index:5;"></div>
 
   <!-- ===== TAB: NOUVELLE RECEPTION ===== -->
   <section id="tab-new" style="display:none;">
@@ -763,7 +764,8 @@
 
   <!-- ===== TAB: TMS STLS (modules) ===== -->
   <section id="tab-tms">
-    <div class="card">
+    <div class="card" id="navAccueil" style="display:none;"></div>
+    <div class="card" id="modulesCard">
       <h2>TMS STLS — Modules</h2>
       <p class="hint" style="margin:0 0 14px;">Suite d'outils reliés entre eux, connectés aux mêmes données.</p>
       <div id="modulesGrid" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;"></div>
@@ -1639,6 +1641,7 @@
     </div>
     </div>
   </section>
+  <div id="navMoteurVersion" class="hint" style="text-align:center;margin:18px 0 8px;font-size:11px;"></div>
 </div>
 
 <div id="autOverlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:62;align-items:flex-end;justify-content:center;">
@@ -1826,6 +1829,7 @@ async function loadGlobalConfig(){
       state.siegesList = d.siegesList || [];
       state.brandName = d.brandName || 'STLS';
       state.moduleAccess = Object.assign({}, state.moduleAccess, d.moduleAccess || {});
+      navLireInterrupteurIndex(d);
       state.destinationsSortie = d.destinationsSortie || null; state.motifsService = d.motifsService || null; state.zonesSortie = d.zonesSortie || null;
       cacheGlobalConfig();
       return;
@@ -1869,6 +1873,7 @@ function watchGlobalConfig(){
     state.siegesList = d.siegesList || [];
     state.brandName = d.brandName || 'STLS';
     state.moduleAccess = Object.assign({}, state.moduleAccess, d.moduleAccess || {});
+    navLireInterrupteurIndex(d);
       state.destinationsSortie = d.destinationsSortie || null; state.motifsService = d.motifsService || null; state.zonesSortie = d.zonesSortie || null;
     cacheGlobalConfig();
     renderSiegesList();
@@ -11096,6 +11101,7 @@ function renderPlanning(){
   var nbBP = planBlocsPreparation(g.enprep).length; document.getElementById('planSub-enprep').textContent = nbBP ? nbBP+' bon'+(nbBP>1 ? 's' : '')+' de préparation' : '';
   document.getElementById('planSub-retour').textContent = g.ramasser.length ? 'dont '+g.ramasser.length+' enlèvement'+(g.ramasser.length>1 ? 's' : '')+' à ramasser' : '';
   var t4 = document.getElementById('planTile-souffrance'); t4.style.borderColor = n.souffrance ? 'var(--danger)' : 'var(--line-strong)'; document.getElementById('planCount-souffrance').style.color = n.souffrance ? 'var(--danger)' : 'var(--accent)';
+  if(nav.adaptateur) navRafraichirCompteurs();
 }
 // les appels existants (écoute des réceptions, ouverture de l'onglet) restent valables ; une saisie en cours n'est jamais interrompue par un rafraîchissement automatique
 function renderPlanningList(ev){
@@ -13178,6 +13184,7 @@ function switchTab(name){
   if(name==='inventaire'){ invOuvrir(); }
   if(name==='parametres'){ renderSiegesList(); renderDepotsList(); renderTrashList(); showSubmoduleGrid('parametres'); }
   if(name==='base'){ renderEmplacementsList(); }
+  if(nav.adaptateur) navMajFilIndex();
 }
 Array.prototype.forEach.call(document.querySelectorAll('.tab-btn'), function(btn){
   btn.addEventListener('click', function(){
@@ -13441,7 +13448,341 @@ document.getElementById('btnSaveEmailTemplates').addEventListener('click', async
   banner('Modèles d\'e-mail enregistrés');
 });
 
-var APP_VERSION = '2026.0137';
+// ==== MOTEUR TUILES — début ====
+// Copie IDENTIQUE dans index.html et livraisons.html (pas de fichier partagé : chaque page reste autonome).
+// Pour vérifier que les deux copies sont à jour, comparer NAV_MOTEUR_VERSION (affichée en bas de chaque page).
+// Le moteur ne contient aucune logique métier : il lit la navigation publiée, calcule l'arbre visible pour le
+// rôle du compte, dessine les tuiles et confie l'ouverture d'un écran à l'adaptateur de la page.
+var NAV_MOTEUR_VERSION = '1.0.0';
+var NAV_RACINE = 'racine';
+var NAV_PROFONDEUR_MAX = 3;
+var NAV_ROLES = ['agent_depot', 'exploitant', 'manager'];
+var NAV_CACHE_CLE = 'stls-nav-publiee';
+var NAV_APERCU_CLE = 'stls-nav-apercu';
+var nav = { donnees: null, arbre: [], cibles: {}, chemin: [], adaptateur: null, desabo: null, interrupteur: false };
+
+function navEsc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
+
+function navNormaliser(d){
+  d = d || {};
+  return {
+    version: d.version || 0,
+    tuiles: Array.isArray(d.tuiles) ? d.tuiles.filter(function(t){ return t && t.id; }) : [],
+    liens: Array.isArray(d.liens) ? d.liens.filter(function(l){ return l && l.parentId && l.childId; }) : [],
+    publieLe: d.publieLe || '', publiePar: d.publiePar || ''
+  };
+}
+function navIndexTuiles(d){ var m = {}; d.tuiles.forEach(function(t){ m[t.id] = t; }); return m; }
+// rang entre frères : la position du lien (texte « a0, a1, a1m… », ordre alphabétique), sinon celle de la tuile
+function navComparer(a, b){
+  var pa = a.lien.position, pb = b.lien.position;
+  if(pa != null && pb != null && String(pa) !== String(pb)) return String(pa) < String(pb) ? -1 : 1;
+  var ta = (a.tuile && a.tuile.position) || 0, tb = (b.tuile && b.tuile.position) || 0;
+  if(ta !== tb) return ta - tb;
+  return String((a.tuile && a.tuile.title) || '').localeCompare(String((b.tuile && b.tuile.title) || ''), 'fr');
+}
+function navEnfants(d, idx, parentId){
+  return d.liens.filter(function(l){ return l.parentId === parentId && idx[l.childId]; })
+    .map(function(l){ return { lien: l, tuile: idx[l.childId] }; })
+    .sort(navComparer);
+}
+
+// contrôles de l'arbre (utilisés au chargement, et plus tard à l'enregistrement du brouillon et à la publication)
+function navValider(donnees){
+  var d = navNormaliser(donnees), idx = navIndexTuiles(d), erreurs = [], vus = {};
+  d.liens.forEach(function(l){
+    var cle = l.parentId+'>'+l.childId;
+    if(vus[cle]) erreurs.push('Lien en double : '+cle); vus[cle] = true;
+    if(!idx[l.childId]) erreurs.push('Lien vers une tuile inconnue : '+l.childId);
+    if(l.parentId !== NAV_RACINE && !idx[l.parentId]) erreurs.push('Lien depuis une tuile inconnue : '+l.parentId);
+  });
+  d.tuiles.forEach(function(t){
+    var r = t.route_or_component || {};
+    if(['conteneur', 'ecran', 'url'].indexOf(r.type) < 0) erreurs.push('Tuile '+t.id+' : cible absente ou inconnue');
+    if(r.type === 'ecran' && !r.tab) erreurs.push('Tuile '+t.id+' : écran sans onglet');
+    if(r.type === 'url' && !r.url) erreurs.push('Tuile '+t.id+' : lien sans adresse');
+    (t.roles || []).forEach(function(x){ if(NAV_ROLES.indexOf(x) < 0) erreurs.push('Tuile '+t.id+' : rôle inconnu '+x); });
+  });
+  // boucles : une tuile ne peut pas être sa propre descendante
+  var enfantsDe = {};
+  d.liens.forEach(function(l){ (enfantsDe[l.parentId] = enfantsDe[l.parentId] || []).push(l.childId); });
+  var boucles = {};
+  d.tuiles.forEach(function(t){
+    var pile = [[t.id, [t.id]]];
+    while(pile.length){
+      var e = pile.pop();
+      (enfantsDe[e[0]] || []).forEach(function(c){
+        if(c === t.id){ if(!boucles[t.id]){ boucles[t.id] = true; erreurs.push('Boucle : '+e[1].concat(c).join(' › ')); } return; }
+        if(e[1].indexOf(c) < 0 && e[1].length < 50) pile.push([c, e[1].concat(c)]);
+      });
+    }
+  });
+  // profondeur : mesurée sur chaque chemin depuis la racine
+  (function parcourir(id, niveau, chemin){
+    (enfantsDe[id] || []).forEach(function(c){
+      if(chemin.indexOf(c) >= 0) return;
+      if(niveau + 1 > NAV_PROFONDEUR_MAX){ erreurs.push('Niveau '+(niveau + 1)+' interdit : '+chemin.concat(c).join(' › ')); return; }
+      parcourir(c, niveau + 1, chemin.concat(c));
+    });
+  })(NAV_RACINE, 0, []);
+  return erreurs;
+}
+
+// rôles effectifs par chemin : ceux de la tuile s'ils sont renseignés, sinon ceux du parent ; manager toujours inclus
+function navRolesEffectifs(tuile, rolesParent){
+  var r = (tuile.roles && tuile.roles.length) ? tuile.roles.slice() : rolesParent.slice();
+  if(r.indexOf('manager') < 0) r.push('manager');
+  return r;
+}
+// arbre visible pour un rôle : [{ id, tuile, roles, chemin:[ids], enfants:[…] }] ; un conteneur sans enfant visible est masqué
+function navArbreVisible(donnees, role){
+  var d = navNormaliser(donnees), idx = navIndexTuiles(d);
+  function niveau(parentId, rolesParent, chemin){
+    if(chemin.length >= NAV_PROFONDEUR_MAX) return [];
+    return navEnfants(d, idx, parentId).reduce(function(acc, e){
+      var t = e.tuile;
+      if(t.actif === false || chemin.indexOf(t.id) >= 0) return acc;
+      var roles = navRolesEffectifs(t, rolesParent);
+      if(role !== 'manager' && roles.indexOf(role) < 0) return acc;
+      var ch = chemin.concat(t.id);
+      var n = { id: t.id, tuile: t, roles: roles, chemin: ch, enfants: [] };
+      if((t.route_or_component || {}).type === 'conteneur'){
+        n.enfants = niveau(t.id, roles, ch);
+        if(!n.enfants.length) return acc;
+      }
+      acc.push(n);
+      return acc;
+    }, []);
+  }
+  return niveau(NAV_RACINE, NAV_ROLES.slice(), []);
+}
+// clé d'une cible, pour la garde d'accès : « ecran:planning/apreparer », « url:livraisons.html#tab=tournees »
+function navCleCible(r){
+  r = r || {};
+  if(r.type === 'ecran') return 'ecran:'+r.tab+'/'+(r.sub || '');
+  if(r.type === 'url') return 'url:'+String(r.url || '').replace(/^\.\//, '');
+  return null;
+}
+function navIndexerCibles(arbre){
+  var m = {};
+  (function parcourir(liste){
+    liste.forEach(function(n){
+      var cle = navCleCible(n.tuile.route_or_component);
+      if(cle && !m[cle]) m[cle] = n;
+      parcourir(n.enfants);
+    });
+  })(arbre);
+  return m;
+}
+function navTrouver(chemin){
+  var liste = nav.arbre, n = null;
+  for(var i = 0; i < chemin.length; i++){
+    n = liste.filter(function(x){ return x.id === chemin[i]; })[0];
+    if(!n) return null;
+    liste = n.enfants;
+  }
+  return n;
+}
+
+// ---- état : interrupteur, rôle, données publiées ----
+function navRole(){ return (nav.adaptateur && nav.adaptateur.role && nav.adaptateur.role()) || 'agent_depot'; }
+function navApercu(){ try{ return sessionStorage.getItem(NAV_APERCU_CLE) === '1'; }catch(e){ return false; } }
+// la navigation par tuiles ne remplace l'ancienne que si l'interrupteur est allumé (ou l'aperçu d'un manager)
+// ET qu'une navigation publiée existe : sans elle, personne n'est jamais bloqué
+function navActive(){
+  var allume = nav.interrupteur || (navApercu() && navRole() === 'manager');
+  return !!(allume && nav.donnees && nav.donnees.tuiles.length && nav.arbre.length);
+}
+// garde d'accès : une cible ne s'ouvre que si elle figure dans l'arbre visible du rôle
+function navPeutOuvrir(route){
+  if(!navActive() || navRole() === 'manager') return true;
+  var cle = navCleCible(route);
+  return !!(cle && nav.cibles[cle]);
+}
+function navAppliquer(donnees){
+  nav.donnees = donnees ? navNormaliser(donnees) : null;
+  var erreurs = nav.donnees ? navValider(nav.donnees) : [];
+  if(erreurs.length) console.warn('Navigation par tuiles : '+erreurs.length+' anomalie(s)', erreurs);
+  nav.arbre = nav.donnees ? navArbreVisible(nav.donnees, navRole()) : [];
+  nav.cibles = navIndexerCibles(nav.arbre);
+  if(nav.chemin.length && !navTrouver(nav.chemin)) nav.chemin = [];
+  if(nav.adaptateur && nav.adaptateur.changement) nav.adaptateur.changement(navActive());
+}
+function navDefinirInterrupteur(v){
+  var avant = navActive();
+  nav.interrupteur = !!v;
+  if(avant !== navActive() && nav.adaptateur && nav.adaptateur.changement) nav.adaptateur.changement(navActive());
+}
+// démarrage : cache du navigateur d'abord (affichage immédiat), puis écoute en direct de la version publiée
+function navDemarrer(adaptateur, db){
+  nav.adaptateur = adaptateur;
+  // aperçu réservé aux managers, sur cet onglet du navigateur seulement : ?tuiles=1 pour l'allumer, ?tuiles=0 pour l'éteindre
+  try{
+    var q = new URLSearchParams(location.search).get('tuiles');
+    if(q === '1') sessionStorage.setItem(NAV_APERCU_CLE, '1');
+    if(q === '0') sessionStorage.removeItem(NAV_APERCU_CLE);
+  }catch(e){}
+  try{ var c = localStorage.getItem(NAV_CACHE_CLE); if(c) navAppliquer(JSON.parse(c)); else navAppliquer(null); }catch(e){ navAppliquer(null); }
+  if(nav.desabo){ try{ nav.desabo(); }catch(e){} nav.desabo = null; }
+  if(!db) return;
+  try{
+    nav.desabo = db.collection('stls_navigation').doc('publiee').onSnapshot(function(snap){
+      var d = snap.exists ? snap.data() : null;
+      try{ if(d) localStorage.setItem(NAV_CACHE_CLE, JSON.stringify(navNormaliser(d))); else localStorage.removeItem(NAV_CACHE_CLE); }catch(e){}
+      navAppliquer(d);
+    }, function(e){ console.warn('Navigation par tuiles : lecture impossible', e && e.code); });
+  }catch(e){ console.warn('Navigation par tuiles : écoute impossible', e); }
+}
+function navArreter(){ if(nav.desabo){ try{ nav.desabo(); }catch(e){} nav.desabo = null; } }
+
+// ---- rendu ----
+function navCompteur(nom){
+  var f = nom && nav.adaptateur && nav.adaptateur.compteurs && nav.adaptateur.compteurs[nom];
+  if(!f) return null;
+  try{ var v = f(); return (v == null || v === '' || isNaN(v)) ? null : Number(v); }catch(e){ return null; }
+}
+function navHtmlTuile(n){
+  var t = n.tuile, r = t.route_or_component || {}, v = navCompteur(t.compteur);
+  return '<button type="button" class="nav-tuile" data-nav-id="'+navEsc(n.id)+'" data-nav-chemin="'+navEsc(n.chemin.join('/'))+'" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;">'+
+    '<div style="font-size:28px;margin-bottom:6px;">'+navEsc(t.icon || (r.type === 'conteneur' ? '📁' : '▫️'))+'</div>'+
+    '<div style="font-weight:700;color:var(--ink);">'+navEsc(t.title || n.id)+'</div>'+
+    (t.compteur ? '<div class="nav-compteur" data-nav-compteur="'+navEsc(t.compteur)+'" style="font-size:26px;font-weight:800;margin-top:4px;color:var(--accent);">'+(v == null ? '–' : v)+'</div>' : '')+
+    (r.type === 'conteneur' ? '<div style="font-size:12px;color:var(--ink-soft);margin-top:4px;">'+n.enfants.length+' élément'+(n.enfants.length > 1 ? 's' : '')+'</div>' : '')+
+    '</button>';
+}
+function navHtmlFil(chemin, cliquable){
+  var parts = ['<a href="#" class="nav-fil-lien" data-nav-chemin="" style="color:var(--accent);text-decoration:none;font-weight:600;">🏠 Accueil</a>'];
+  for(var i = 0; i < chemin.length; i++){
+    var n = navTrouver(chemin.slice(0, i + 1));
+    if(!n) break;
+    var dernier = i === chemin.length - 1;
+    parts.push((dernier && !cliquable)
+      ? '<span style="font-weight:600;color:var(--ink);">'+navEsc(n.tuile.title || n.id)+'</span>'
+      : '<a href="#" class="nav-fil-lien" data-nav-chemin="'+navEsc(chemin.slice(0, i + 1).join('/'))+'" style="color:var(--accent);text-decoration:none;font-weight:600;">'+navEsc(n.tuile.title || n.id)+'</a>');
+  }
+  return parts.join(' <span style="color:var(--ink-soft);">›</span> ');
+}
+// dessine un niveau (racine si chemin vide) dans le conteneur fourni par l'adaptateur
+function navAfficher(chemin){
+  nav.chemin = chemin || [];
+  var el = nav.adaptateur && nav.adaptateur.conteneur && nav.adaptateur.conteneur();
+  if(!el) return;
+  var n = nav.chemin.length ? navTrouver(nav.chemin) : null;
+  var liste = n ? n.enfants : nav.arbre;
+  el.innerHTML =
+    '<div class="nav-fil" style="font-size:13px;margin-bottom:12px;">'+navHtmlFil(nav.chemin, false)+'</div>'+
+    (liste.length
+      ? '<div class="nav-grille" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;">'+liste.map(navHtmlTuile).join('')+'</div>'
+      : '<div class="hint">Aucune tuile disponible pour ton rôle.</div>');
+}
+function navRafraichirCompteurs(){
+  Array.prototype.forEach.call(document.querySelectorAll('.nav-compteur[data-nav-compteur]'), function(el){
+    var v = navCompteur(el.getAttribute('data-nav-compteur'));
+    el.textContent = v == null ? '–' : v;
+  });
+}
+// ouvre une tuile : un conteneur affiche ses enfants, un écran ou un lien passe par la garde puis par l'adaptateur
+function navOuvrir(chemin){
+  var n = navTrouver(chemin);
+  if(!n) return false;
+  var r = n.tuile.route_or_component || {};
+  if(r.type === 'conteneur'){ navAfficher(chemin); return true; }
+  if(!navPeutOuvrir(r)){ if(nav.adaptateur && nav.adaptateur.refus) nav.adaptateur.refus(n); return false; }
+  nav.chemin = chemin;
+  if(nav.adaptateur && nav.adaptateur.ouvrir) nav.adaptateur.ouvrir(r, n);
+  return true;
+}
+// délégation des clics (tuiles et fil d'Ariane) : installée une seule fois par page
+document.addEventListener('click', function(ev){
+  var t = ev.target.closest && ev.target.closest('.nav-tuile[data-nav-id]');
+  if(t){
+    ev.preventDefault();
+    navOuvrir(t.getAttribute('data-nav-chemin').split('/'));
+    return;
+  }
+  var f = ev.target.closest && ev.target.closest('.nav-fil-lien');
+  if(f){
+    ev.preventDefault();
+    var ch = f.getAttribute('data-nav-chemin');
+    if(nav.adaptateur && nav.adaptateur.accueil) nav.adaptateur.accueil(ch ? ch.split('/') : []);
+  }
+});
+// ==== MOTEUR TUILES — fin ====
+
+// ---------- navigation par tuiles : adaptateur propre à Gestion Dépôt ----------
+// Relie le moteur aux écrans existants : une tuile « écran » appelle switchTab puis clique la tuile de sous-module
+// existante, exactement comme un utilisateur ; aucune logique métier n'est réécrite.
+var NAV_ONGLETS_INDEX = ['new','attente','ranger','hist','archive','planning','tms','base','clients','contremarques','parametres','kpi','inventaire'];
+function navOngletCourant(){
+  for(var i = 0; i < NAV_ONGLETS_INDEX.length; i++){ var el = document.getElementById('tab-'+NAV_ONGLETS_INDEX[i]); if(el && el.style.display !== 'none') return NAV_ONGLETS_INDEX[i]; }
+  return '';
+}
+function navMajFilIndex(){
+  var fil = document.getElementById('navFil');
+  if(!fil) return;
+  var onglet = navOngletCourant();
+  if(!navActive() || onglet === 'tms'){ fil.style.display = 'none'; return; }
+  var feuille = nav.chemin.length ? navTrouver(nav.chemin) : null;
+  var r = feuille ? (feuille.tuile.route_or_component || {}) : {};
+  fil.innerHTML = navHtmlFil((r.type === 'ecran' && r.tab === onglet) ? nav.chemin : [], false);
+  fil.style.display = 'block';
+}
+// masque, dans les grilles de sous-modules existantes, les tuiles que le rôle ne doit pas ouvrir
+function navFiltrerGrillesIndex(){
+  Array.prototype.forEach.call(document.querySelectorAll('.submodule-tile[data-prefix][data-key]'), function(b){
+    b.style.display = navPeutOuvrir({ type: 'ecran', tab: b.getAttribute('data-prefix'), sub: b.getAttribute('data-key') }) ? '' : 'none';
+  });
+}
+function navBasculerIndex(actif){
+  var onglets = document.querySelector('nav.tabs'), accueil = document.getElementById('navAccueil'), cartes = document.getElementById('modulesCard');
+  if(onglets) onglets.style.display = actif ? 'none' : '';
+  if(accueil) accueil.style.display = actif ? 'block' : 'none';
+  if(cartes) cartes.style.display = actif ? 'none' : '';
+  navFiltrerGrillesIndex();
+  if(actif) navAfficher(nav.chemin.length && navTrouver(nav.chemin) && (navTrouver(nav.chemin).tuile.route_or_component || {}).type === 'conteneur' ? nav.chemin : []);
+  navMajFilIndex();
+}
+var navAdaptateurIndex = {
+  role: function(){ return state.role || (state.isAdmin ? 'manager' : 'agent_depot'); },
+  conteneur: function(){ return document.getElementById('navAccueil'); },
+  compteurs: (function(){
+    var c = {};
+    ['apreparer','enprep','alivrer','emporte','souffrance','retour','rdv','blencours'].forEach(function(k){
+      c['planning.'+k] = function(){ var el = document.getElementById('planCount-'+k); return el ? parseInt(el.textContent, 10) : null; };
+    });
+    return c;
+  })(),
+  ouvrir: function(r){
+    if(r.type === 'url'){ location.href = r.url; return; }
+    if(NAV_ONGLETS_INDEX.indexOf(r.tab) < 0){ banner('Écran inconnu : '+r.tab); return; }
+    if(r.tab === 'new') exitEditMode();
+    switchTab(r.tab);
+    if(r.sub){
+      var prefix = r.prefix || r.tab;
+      var b = document.querySelector('.submodule-tile[data-prefix="'+prefix+'"][data-key="'+r.sub+'"]');
+      if(b) b.click(); else showSubmodule(prefix, r.sub);
+    }
+    navMajFilIndex();
+  },
+  refus: function(n){ banner('Accès non prévu pour ton rôle : '+(n.tuile.title || n.id)); },
+  accueil: function(chemin){ switchTab('tms'); navAfficher(chemin); navMajFilIndex(); },
+  changement: function(actif){ navBasculerIndex(actif); }
+};
+function navDemarrerIndex(){
+  nav.interrupteur = !!state.navigationTuiles;
+  navDemarrer(navAdaptateurIndex, fsReady() ? db : null);
+  // retour depuis une autre page (fil d'Ariane de Livraisons) : index.html#nav=exploitation/livraisons
+  var m = /#nav=([^&]+)/.exec(location.hash || '');
+  if(m && navActive()){
+    var ch = decodeURIComponent(m[1]).split('/').filter(Boolean), n = navTrouver(ch);
+    if(n && (n.tuile.route_or_component || {}).type === 'conteneur'){ switchTab('tms'); navAfficher(ch); navMajFilIndex(); }
+  }
+}
+// interrupteur navigationTuiles de la configuration globale (éteint par défaut)
+function navLireInterrupteurIndex(d){ state.navigationTuiles = !!(d && d.navigationTuiles === true); if(nav.adaptateur) navDefinirInterrupteur(state.navigationTuiles); }
+(function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
+
+var APP_VERSION = '2026.0138';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
@@ -13801,6 +14142,9 @@ async function finalizeLogin(name, isAdmin, agencyCode){
   lsSet('current-agency', agencyCode);
   lsSet('session-version', String(state.globalSecurity.sessionVersion || 1));
   state.isAdmin = !!isAdmin;
+  var uidLogin = currentUid(), accLogin = uidLogin && state.globalSecurity.accounts && state.globalSecurity.accounts[uidLogin];
+  state.role = accLogin ? roleCompte(accLogin) : (state.isAdmin ? 'manager' : 'agent_depot');
+  navDemarrerIndex();
   watchGlobalConfig();
   await migrateAgencyDataIfNeeded(agencyCode);
   setActiveAgency(agencyCode);
@@ -13925,6 +14269,7 @@ async function refreshGlobalConfigFromServer(){
       state.siegesList = d.siegesList || state.siegesList;
       state.brandName = d.brandName || state.brandName;
       state.moduleAccess = Object.assign({}, state.moduleAccess, d.moduleAccess || {});
+      navLireInterrupteurIndex(d);
       state.destinationsSortie = d.destinationsSortie || null; state.motifsService = d.motifsService || null; state.zonesSortie = d.zonesSortie || null;
       cacheGlobalConfig();
       return true;
@@ -14216,6 +14561,7 @@ async function resumeSession(user){
   lsSet('session-version', String(liveSessionVersion));
   state.isAdmin = !!account.isAdmin; // vient du compte vérifié, plus du stockage du navigateur
   state.role = roleCompte(account);   // rôle métier : décide des tuiles visibles (navigation par tuiles)
+  navDemarrerIndex();
   lsSet('access-identity', account.name);
   lsSet('access-is-admin', state.isAdmin ? '1' : '');
   watchGlobalConfig();

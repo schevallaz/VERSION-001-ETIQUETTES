@@ -169,6 +169,8 @@
     <button class="tab-btn" data-tab="tournees">Tournées</button>
     <button class="tab-btn" data-tab="collecte">Collecte marchandise</button>
   </nav>
+  <div id="navFil" class="card" style="display:none;padding:10px 14px;font-size:13px;"></div>
+  <div id="navRefusLivr" class="card" style="display:none;"><h2>Accès non prévu</h2><p class="hint" style="margin:0 0 12px;">La navigation publiée ne donne accès à aucun écran de Livraisons pour ton rôle.</p><a href="index.html" class="btn ghost" style="width:auto;text-decoration:none;">← Accueil</a></div>
 
   <!-- ===== TAB: PRISE DE RDV ===== -->
   <section id="tab-rdv" style="display:none;">
@@ -339,6 +341,7 @@
       <div id="emporteList"></div>
     </div>
   </section>
+  <div id="navMoteurVersion" class="hint" style="text-align:center;margin:18px 0 8px;font-size:11px;"></div>
 
 </div>
 <div class="save-banner" id="saveBanner"></div>
@@ -433,7 +436,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0038';
+var APP_VERSION = '2026.0039';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -817,6 +820,7 @@ async function loadGlobalSecurity(){
     if(snap.exists){
       var d = snap.data();
       globalSecurity = d.globalSecurity || globalSecurity;
+      state.navigationTuiles = d.navigationTuiles === true;   // interrupteur de la navigation par tuiles (éteint par défaut)
       state.agenciesList = d.agenciesList || [];
       state.siegesList = d.siegesList || [];
       return true;
@@ -1528,6 +1532,10 @@ async function startForAgency(code){
   renderPartenairesList();
   renderCollecteList();
   document.getElementById('accessGateOverlay').style.display = 'none'; // seulement une fois toutes les données chargées
+  state.role = roleCompte(currentAccount());
+  nav.interrupteur = !!state.navigationTuiles;
+  navDemarrer(navAdaptateurLivr, fsReady() ? db : null);
+  navOngletDepuisHashLivr();
   ouvrirBLDepuisUrl();
 }
 
@@ -1545,6 +1553,347 @@ function ouvrirBLDepuisUrl(){
     if(btn){ btn.click(); btn.scrollIntoView({ behavior:'smooth', block:'center' }); }
   }, 150);
 }
+
+// ==== MOTEUR TUILES — début ====
+// Copie IDENTIQUE dans index.html et livraisons.html (pas de fichier partagé : chaque page reste autonome).
+// Pour vérifier que les deux copies sont à jour, comparer NAV_MOTEUR_VERSION (affichée en bas de chaque page).
+// Le moteur ne contient aucune logique métier : il lit la navigation publiée, calcule l'arbre visible pour le
+// rôle du compte, dessine les tuiles et confie l'ouverture d'un écran à l'adaptateur de la page.
+var NAV_MOTEUR_VERSION = '1.0.0';
+var NAV_RACINE = 'racine';
+var NAV_PROFONDEUR_MAX = 3;
+var NAV_ROLES = ['agent_depot', 'exploitant', 'manager'];
+var NAV_CACHE_CLE = 'stls-nav-publiee';
+var NAV_APERCU_CLE = 'stls-nav-apercu';
+var nav = { donnees: null, arbre: [], cibles: {}, chemin: [], adaptateur: null, desabo: null, interrupteur: false };
+
+function navEsc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
+
+function navNormaliser(d){
+  d = d || {};
+  return {
+    version: d.version || 0,
+    tuiles: Array.isArray(d.tuiles) ? d.tuiles.filter(function(t){ return t && t.id; }) : [],
+    liens: Array.isArray(d.liens) ? d.liens.filter(function(l){ return l && l.parentId && l.childId; }) : [],
+    publieLe: d.publieLe || '', publiePar: d.publiePar || ''
+  };
+}
+function navIndexTuiles(d){ var m = {}; d.tuiles.forEach(function(t){ m[t.id] = t; }); return m; }
+// rang entre frères : la position du lien (texte « a0, a1, a1m… », ordre alphabétique), sinon celle de la tuile
+function navComparer(a, b){
+  var pa = a.lien.position, pb = b.lien.position;
+  if(pa != null && pb != null && String(pa) !== String(pb)) return String(pa) < String(pb) ? -1 : 1;
+  var ta = (a.tuile && a.tuile.position) || 0, tb = (b.tuile && b.tuile.position) || 0;
+  if(ta !== tb) return ta - tb;
+  return String((a.tuile && a.tuile.title) || '').localeCompare(String((b.tuile && b.tuile.title) || ''), 'fr');
+}
+function navEnfants(d, idx, parentId){
+  return d.liens.filter(function(l){ return l.parentId === parentId && idx[l.childId]; })
+    .map(function(l){ return { lien: l, tuile: idx[l.childId] }; })
+    .sort(navComparer);
+}
+
+// contrôles de l'arbre (utilisés au chargement, et plus tard à l'enregistrement du brouillon et à la publication)
+function navValider(donnees){
+  var d = navNormaliser(donnees), idx = navIndexTuiles(d), erreurs = [], vus = {};
+  d.liens.forEach(function(l){
+    var cle = l.parentId+'>'+l.childId;
+    if(vus[cle]) erreurs.push('Lien en double : '+cle); vus[cle] = true;
+    if(!idx[l.childId]) erreurs.push('Lien vers une tuile inconnue : '+l.childId);
+    if(l.parentId !== NAV_RACINE && !idx[l.parentId]) erreurs.push('Lien depuis une tuile inconnue : '+l.parentId);
+  });
+  d.tuiles.forEach(function(t){
+    var r = t.route_or_component || {};
+    if(['conteneur', 'ecran', 'url'].indexOf(r.type) < 0) erreurs.push('Tuile '+t.id+' : cible absente ou inconnue');
+    if(r.type === 'ecran' && !r.tab) erreurs.push('Tuile '+t.id+' : écran sans onglet');
+    if(r.type === 'url' && !r.url) erreurs.push('Tuile '+t.id+' : lien sans adresse');
+    (t.roles || []).forEach(function(x){ if(NAV_ROLES.indexOf(x) < 0) erreurs.push('Tuile '+t.id+' : rôle inconnu '+x); });
+  });
+  // boucles : une tuile ne peut pas être sa propre descendante
+  var enfantsDe = {};
+  d.liens.forEach(function(l){ (enfantsDe[l.parentId] = enfantsDe[l.parentId] || []).push(l.childId); });
+  var boucles = {};
+  d.tuiles.forEach(function(t){
+    var pile = [[t.id, [t.id]]];
+    while(pile.length){
+      var e = pile.pop();
+      (enfantsDe[e[0]] || []).forEach(function(c){
+        if(c === t.id){ if(!boucles[t.id]){ boucles[t.id] = true; erreurs.push('Boucle : '+e[1].concat(c).join(' › ')); } return; }
+        if(e[1].indexOf(c) < 0 && e[1].length < 50) pile.push([c, e[1].concat(c)]);
+      });
+    }
+  });
+  // profondeur : mesurée sur chaque chemin depuis la racine
+  (function parcourir(id, niveau, chemin){
+    (enfantsDe[id] || []).forEach(function(c){
+      if(chemin.indexOf(c) >= 0) return;
+      if(niveau + 1 > NAV_PROFONDEUR_MAX){ erreurs.push('Niveau '+(niveau + 1)+' interdit : '+chemin.concat(c).join(' › ')); return; }
+      parcourir(c, niveau + 1, chemin.concat(c));
+    });
+  })(NAV_RACINE, 0, []);
+  return erreurs;
+}
+
+// rôles effectifs par chemin : ceux de la tuile s'ils sont renseignés, sinon ceux du parent ; manager toujours inclus
+function navRolesEffectifs(tuile, rolesParent){
+  var r = (tuile.roles && tuile.roles.length) ? tuile.roles.slice() : rolesParent.slice();
+  if(r.indexOf('manager') < 0) r.push('manager');
+  return r;
+}
+// arbre visible pour un rôle : [{ id, tuile, roles, chemin:[ids], enfants:[…] }] ; un conteneur sans enfant visible est masqué
+function navArbreVisible(donnees, role){
+  var d = navNormaliser(donnees), idx = navIndexTuiles(d);
+  function niveau(parentId, rolesParent, chemin){
+    if(chemin.length >= NAV_PROFONDEUR_MAX) return [];
+    return navEnfants(d, idx, parentId).reduce(function(acc, e){
+      var t = e.tuile;
+      if(t.actif === false || chemin.indexOf(t.id) >= 0) return acc;
+      var roles = navRolesEffectifs(t, rolesParent);
+      if(role !== 'manager' && roles.indexOf(role) < 0) return acc;
+      var ch = chemin.concat(t.id);
+      var n = { id: t.id, tuile: t, roles: roles, chemin: ch, enfants: [] };
+      if((t.route_or_component || {}).type === 'conteneur'){
+        n.enfants = niveau(t.id, roles, ch);
+        if(!n.enfants.length) return acc;
+      }
+      acc.push(n);
+      return acc;
+    }, []);
+  }
+  return niveau(NAV_RACINE, NAV_ROLES.slice(), []);
+}
+// clé d'une cible, pour la garde d'accès : « ecran:planning/apreparer », « url:livraisons.html#tab=tournees »
+function navCleCible(r){
+  r = r || {};
+  if(r.type === 'ecran') return 'ecran:'+r.tab+'/'+(r.sub || '');
+  if(r.type === 'url') return 'url:'+String(r.url || '').replace(/^\.\//, '');
+  return null;
+}
+function navIndexerCibles(arbre){
+  var m = {};
+  (function parcourir(liste){
+    liste.forEach(function(n){
+      var cle = navCleCible(n.tuile.route_or_component);
+      if(cle && !m[cle]) m[cle] = n;
+      parcourir(n.enfants);
+    });
+  })(arbre);
+  return m;
+}
+function navTrouver(chemin){
+  var liste = nav.arbre, n = null;
+  for(var i = 0; i < chemin.length; i++){
+    n = liste.filter(function(x){ return x.id === chemin[i]; })[0];
+    if(!n) return null;
+    liste = n.enfants;
+  }
+  return n;
+}
+
+// ---- état : interrupteur, rôle, données publiées ----
+function navRole(){ return (nav.adaptateur && nav.adaptateur.role && nav.adaptateur.role()) || 'agent_depot'; }
+function navApercu(){ try{ return sessionStorage.getItem(NAV_APERCU_CLE) === '1'; }catch(e){ return false; } }
+// la navigation par tuiles ne remplace l'ancienne que si l'interrupteur est allumé (ou l'aperçu d'un manager)
+// ET qu'une navigation publiée existe : sans elle, personne n'est jamais bloqué
+function navActive(){
+  var allume = nav.interrupteur || (navApercu() && navRole() === 'manager');
+  return !!(allume && nav.donnees && nav.donnees.tuiles.length && nav.arbre.length);
+}
+// garde d'accès : une cible ne s'ouvre que si elle figure dans l'arbre visible du rôle
+function navPeutOuvrir(route){
+  if(!navActive() || navRole() === 'manager') return true;
+  var cle = navCleCible(route);
+  return !!(cle && nav.cibles[cle]);
+}
+function navAppliquer(donnees){
+  nav.donnees = donnees ? navNormaliser(donnees) : null;
+  var erreurs = nav.donnees ? navValider(nav.donnees) : [];
+  if(erreurs.length) console.warn('Navigation par tuiles : '+erreurs.length+' anomalie(s)', erreurs);
+  nav.arbre = nav.donnees ? navArbreVisible(nav.donnees, navRole()) : [];
+  nav.cibles = navIndexerCibles(nav.arbre);
+  if(nav.chemin.length && !navTrouver(nav.chemin)) nav.chemin = [];
+  if(nav.adaptateur && nav.adaptateur.changement) nav.adaptateur.changement(navActive());
+}
+function navDefinirInterrupteur(v){
+  var avant = navActive();
+  nav.interrupteur = !!v;
+  if(avant !== navActive() && nav.adaptateur && nav.adaptateur.changement) nav.adaptateur.changement(navActive());
+}
+// démarrage : cache du navigateur d'abord (affichage immédiat), puis écoute en direct de la version publiée
+function navDemarrer(adaptateur, db){
+  nav.adaptateur = adaptateur;
+  // aperçu réservé aux managers, sur cet onglet du navigateur seulement : ?tuiles=1 pour l'allumer, ?tuiles=0 pour l'éteindre
+  try{
+    var q = new URLSearchParams(location.search).get('tuiles');
+    if(q === '1') sessionStorage.setItem(NAV_APERCU_CLE, '1');
+    if(q === '0') sessionStorage.removeItem(NAV_APERCU_CLE);
+  }catch(e){}
+  try{ var c = localStorage.getItem(NAV_CACHE_CLE); if(c) navAppliquer(JSON.parse(c)); else navAppliquer(null); }catch(e){ navAppliquer(null); }
+  if(nav.desabo){ try{ nav.desabo(); }catch(e){} nav.desabo = null; }
+  if(!db) return;
+  try{
+    nav.desabo = db.collection('stls_navigation').doc('publiee').onSnapshot(function(snap){
+      var d = snap.exists ? snap.data() : null;
+      try{ if(d) localStorage.setItem(NAV_CACHE_CLE, JSON.stringify(navNormaliser(d))); else localStorage.removeItem(NAV_CACHE_CLE); }catch(e){}
+      navAppliquer(d);
+    }, function(e){ console.warn('Navigation par tuiles : lecture impossible', e && e.code); });
+  }catch(e){ console.warn('Navigation par tuiles : écoute impossible', e); }
+}
+function navArreter(){ if(nav.desabo){ try{ nav.desabo(); }catch(e){} nav.desabo = null; } }
+
+// ---- rendu ----
+function navCompteur(nom){
+  var f = nom && nav.adaptateur && nav.adaptateur.compteurs && nav.adaptateur.compteurs[nom];
+  if(!f) return null;
+  try{ var v = f(); return (v == null || v === '' || isNaN(v)) ? null : Number(v); }catch(e){ return null; }
+}
+function navHtmlTuile(n){
+  var t = n.tuile, r = t.route_or_component || {}, v = navCompteur(t.compteur);
+  return '<button type="button" class="nav-tuile" data-nav-id="'+navEsc(n.id)+'" data-nav-chemin="'+navEsc(n.chemin.join('/'))+'" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;">'+
+    '<div style="font-size:28px;margin-bottom:6px;">'+navEsc(t.icon || (r.type === 'conteneur' ? '📁' : '▫️'))+'</div>'+
+    '<div style="font-weight:700;color:var(--ink);">'+navEsc(t.title || n.id)+'</div>'+
+    (t.compteur ? '<div class="nav-compteur" data-nav-compteur="'+navEsc(t.compteur)+'" style="font-size:26px;font-weight:800;margin-top:4px;color:var(--accent);">'+(v == null ? '–' : v)+'</div>' : '')+
+    (r.type === 'conteneur' ? '<div style="font-size:12px;color:var(--ink-soft);margin-top:4px;">'+n.enfants.length+' élément'+(n.enfants.length > 1 ? 's' : '')+'</div>' : '')+
+    '</button>';
+}
+function navHtmlFil(chemin, cliquable){
+  var parts = ['<a href="#" class="nav-fil-lien" data-nav-chemin="" style="color:var(--accent);text-decoration:none;font-weight:600;">🏠 Accueil</a>'];
+  for(var i = 0; i < chemin.length; i++){
+    var n = navTrouver(chemin.slice(0, i + 1));
+    if(!n) break;
+    var dernier = i === chemin.length - 1;
+    parts.push((dernier && !cliquable)
+      ? '<span style="font-weight:600;color:var(--ink);">'+navEsc(n.tuile.title || n.id)+'</span>'
+      : '<a href="#" class="nav-fil-lien" data-nav-chemin="'+navEsc(chemin.slice(0, i + 1).join('/'))+'" style="color:var(--accent);text-decoration:none;font-weight:600;">'+navEsc(n.tuile.title || n.id)+'</a>');
+  }
+  return parts.join(' <span style="color:var(--ink-soft);">›</span> ');
+}
+// dessine un niveau (racine si chemin vide) dans le conteneur fourni par l'adaptateur
+function navAfficher(chemin){
+  nav.chemin = chemin || [];
+  var el = nav.adaptateur && nav.adaptateur.conteneur && nav.adaptateur.conteneur();
+  if(!el) return;
+  var n = nav.chemin.length ? navTrouver(nav.chemin) : null;
+  var liste = n ? n.enfants : nav.arbre;
+  el.innerHTML =
+    '<div class="nav-fil" style="font-size:13px;margin-bottom:12px;">'+navHtmlFil(nav.chemin, false)+'</div>'+
+    (liste.length
+      ? '<div class="nav-grille" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;">'+liste.map(navHtmlTuile).join('')+'</div>'
+      : '<div class="hint">Aucune tuile disponible pour ton rôle.</div>');
+}
+function navRafraichirCompteurs(){
+  Array.prototype.forEach.call(document.querySelectorAll('.nav-compteur[data-nav-compteur]'), function(el){
+    var v = navCompteur(el.getAttribute('data-nav-compteur'));
+    el.textContent = v == null ? '–' : v;
+  });
+}
+// ouvre une tuile : un conteneur affiche ses enfants, un écran ou un lien passe par la garde puis par l'adaptateur
+function navOuvrir(chemin){
+  var n = navTrouver(chemin);
+  if(!n) return false;
+  var r = n.tuile.route_or_component || {};
+  if(r.type === 'conteneur'){ navAfficher(chemin); return true; }
+  if(!navPeutOuvrir(r)){ if(nav.adaptateur && nav.adaptateur.refus) nav.adaptateur.refus(n); return false; }
+  nav.chemin = chemin;
+  if(nav.adaptateur && nav.adaptateur.ouvrir) nav.adaptateur.ouvrir(r, n);
+  return true;
+}
+// délégation des clics (tuiles et fil d'Ariane) : installée une seule fois par page
+document.addEventListener('click', function(ev){
+  var t = ev.target.closest && ev.target.closest('.nav-tuile[data-nav-id]');
+  if(t){
+    ev.preventDefault();
+    navOuvrir(t.getAttribute('data-nav-chemin').split('/'));
+    return;
+  }
+  var f = ev.target.closest && ev.target.closest('.nav-fil-lien');
+  if(f){
+    ev.preventDefault();
+    var ch = f.getAttribute('data-nav-chemin');
+    if(nav.adaptateur && nav.adaptateur.accueil) nav.adaptateur.accueil(ch ? ch.split('/') : []);
+  }
+});
+// ==== MOTEUR TUILES — fin ====
+
+// ---------- rôles des comptes (copie de Gestion Dépôt : fichiers autonomes, à garder identiques) ----------
+var ROLES_COMPTE = [['agent_depot','Agent de dépôt'],['exploitant','Exploitant'],['manager','Manager']];
+function roleCompte(a){ if(!a) return 'agent_depot'; if(ROLES_COMPTE.some(function(r){ return r[0]===a.role; })) return a.role; return a.isAdmin ? 'manager' : 'agent_depot'; }
+
+// ---------- navigation par tuiles : adaptateur propre à Livraisons ----------
+// Une tuile vise un onglet par livraisons.html#tab=… ; l'accueil en tuiles vit dans Gestion Dépôt (index.html).
+var NAV_ONGLETS_LIVR = ['alivrer','emporte','rdv','tournees','collecte'];
+function navOngletAutoriseLivr(t){
+  if(!navActive() || navRole() === 'manager') return true;
+  return !!(nav.cibles['url:livraisons.html#tab='+t] || nav.cibles['url:livraisons.html']);
+}
+function navOngletCourantLivr(){
+  for(var i = 0; i < NAV_ONGLETS_LIVR.length; i++){ var el = document.getElementById('tab-'+NAV_ONGLETS_LIVR[i]); if(el && el.style.display !== 'none') return NAV_ONGLETS_LIVR[i]; }
+  return '';
+}
+function navOuvrirOngletLivr(t){
+  var b = document.querySelector('.tab-btn[data-tab="'+t+'"]');
+  if(b) b.click();
+}
+// lien profond livraisons.html#tab=tournees : ouvre l'onglet s'il existe et si le rôle y a droit
+function navOngletDepuisHashLivr(){
+  var m = /(?:^#|&)tab=([a-z]+)/.exec(location.hash || '');
+  if(!m || NAV_ONGLETS_LIVR.indexOf(m[1]) < 0) return false;
+  if(!navOngletAutoriseLivr(m[1])){ banner('Accès non prévu pour ton rôle : onglet '+m[1]); return false; }
+  navOuvrirOngletLivr(m[1]);
+  return true;
+}
+function navMajLivr(){
+  var actif = navActive();
+  var autorises = NAV_ONGLETS_LIVR.filter(navOngletAutoriseLivr);
+  NAV_ONGLETS_LIVR.forEach(function(t){
+    var b = document.querySelector('.tab-btn[data-tab="'+t+'"]');
+    if(b) b.style.display = autorises.indexOf(t) >= 0 ? '' : 'none';
+  });
+  var refus = document.getElementById('navRefusLivr'), onglets = document.querySelector('nav.tabs');
+  if(refus) refus.style.display = (actif && !autorises.length) ? 'block' : 'none';
+  if(onglets) onglets.style.display = (actif && !autorises.length) ? 'none' : '';
+  if(actif && !autorises.length){
+    NAV_ONGLETS_LIVR.forEach(function(t){ var el = document.getElementById('tab-'+t); if(el) el.style.display = 'none'; });
+  } else {
+    var courant = navOngletCourantLivr();
+    if(courant && autorises.indexOf(courant) < 0) navOuvrirOngletLivr(autorises[0]);
+  }
+  var fil = document.getElementById('navFil'), retour = document.getElementById('btnRetourTms');
+  if(fil){
+    if(actif){
+      var n = nav.cibles['url:livraisons.html#tab='+navOngletCourantLivr()] || nav.cibles['url:livraisons.html'];
+      if(n) nav.chemin = n.chemin;
+      fil.innerHTML = navHtmlFil(n ? n.chemin : [], true);
+      fil.style.display = 'block';
+    } else fil.style.display = 'none';
+  }
+  if(retour) retour.style.display = actif ? 'none' : '';
+}
+var navAdaptateurLivr = {
+  role: function(){ return state.role || 'agent_depot'; },
+  conteneur: function(){ return null; },   // pas d'accueil ici : il est dans Gestion Dépôt
+  compteurs: {},
+  ouvrir: function(r){
+    var m = r.type === 'url' && /^(?:\.\/)?livraisons\.html#tab=([a-z]+)$/.exec(r.url || '');
+    if(m){ navOuvrirOngletLivr(m[1]); return; }
+    if(r.type === 'url') location.href = r.url;
+    else location.href = 'index.html';
+  },
+  refus: function(n){ banner('Accès non prévu pour ton rôle : '+(n.tuile.title || n.id)); },
+  accueil: function(chemin){ location.href = 'index.html'+(chemin.length ? '#nav='+encodeURIComponent(chemin.join('/')) : ''); },
+  changement: function(){ navMajLivr(); }
+};
+// garde sur les boutons d'onglet (phase de capture : passe avant le gestionnaire existant) + mise à jour du #tab=
+document.addEventListener('click', function(ev){
+  var b = ev.target.closest && ev.target.closest('.tab-btn[data-tab]');
+  if(!b) return;
+  var t = b.getAttribute('data-tab');
+  if(!navOngletAutoriseLivr(t)){ ev.stopImmediatePropagation(); ev.preventDefault(); banner('Accès non prévu pour ton rôle'); return; }
+  try{ history.replaceState(null, '', location.pathname + location.search + '#tab=' + t); }catch(e){}
+  setTimeout(function(){ if(nav.adaptateur) navMajLivr(); }, 0);
+}, true);
+window.addEventListener('hashchange', function(){ if(state.currentAgencyCode) navOngletDepuisHashLivr(); });
+(function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
 function showAccessGate(){
   document.getElementById('accessGateOverlay').style.display = 'flex';
