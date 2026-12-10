@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>Gestion dépôt STLS</title>
-<meta name="app-version" content="2026.0135">
+<meta name="app-version" content="2026.0136">
 <script>
 // Diagnostic de démarrage : placé AVANT le code de l'application pour fonctionner même si celui-ci ne s'exécute pas.
 // Il affiche la version réellement chargée et la cause (erreur de script, SDK Firebase bloqué, démarrage qui n'aboutit pas).
@@ -657,6 +657,7 @@
   <!-- ===== TAB: PLANNING (livraison) ===== -->
   <section id="tab-planning" style="display:none;">
     <div class="card" id="planningTileGrid">
+      <div id="planAlerte0kg" style="display:none;border:1px solid #e3b4b4;background:#fdf6f4;border-radius:12px;padding:10px 12px;margin-bottom:12px;"></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
         <button type="button" class="submodule-tile" data-prefix="planning" data-key="apreparer" id="planTile-apreparer" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🧰</div><div style="font-weight:700;color:var(--ink);">Commande à préparer</div><div id="planCount-apreparer" style="font-size:26px;font-weight:800;margin-top:4px;color:var(--accent);">0</div><div id="planSub-apreparer" style="font-size:12px;color:var(--ink-soft);min-height:15px;"></div></button>
         <button type="button" class="submodule-tile" data-prefix="planning" data-key="enprep" id="planTile-enprep" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">📋</div><div style="font-weight:700;color:var(--ink);">Commande en préparation</div><div id="planCount-enprep" style="font-size:26px;font-weight:800;margin-top:4px;color:var(--accent);">0</div><div id="planSub-enprep" style="font-size:12px;color:var(--ink-soft);min-height:15px;"></div></button>
@@ -665,6 +666,7 @@
         <button type="button" class="submodule-tile" data-prefix="planning" data-key="souffrance" id="planTile-souffrance" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">⚠️</div><div style="font-weight:700;color:var(--ink);">Commande en souffrance</div><div id="planCount-souffrance" style="font-size:26px;font-weight:800;margin-top:4px;color:var(--accent);">0</div><div id="planSub-souffrance" style="font-size:12px;color:var(--ink-soft);min-height:15px;"></div></button>
         <button type="button" class="submodule-tile" data-prefix="planning" data-key="retour" id="planTile-retour" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">↩️</div><div style="font-weight:700;color:var(--ink);">Commande en retour de tournée</div><div id="planCount-retour" style="font-size:26px;font-weight:800;margin-top:4px;color:var(--accent);">0</div><div id="planSub-retour" style="font-size:12px;color:var(--ink-soft);min-height:15px;"></div></button>
         <button type="button" class="submodule-tile" data-prefix="planning" data-key="rdv" id="planTile-rdv" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">📞</div><div style="font-weight:700;color:var(--ink);">RDV à proposer</div><div id="planCount-rdv" style="font-size:26px;font-weight:800;margin-top:4px;color:var(--accent);">0</div><div id="planSub-rdv" style="font-size:12px;color:var(--ink-soft);min-height:15px;"></div></button>
+        <button type="button" class="submodule-tile" data-prefix="planning" data-key="blencours" id="planTile-blencours" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🧾</div><div style="font-weight:700;color:var(--ink);">BL en cours</div><div id="planCount-blencours" style="font-size:26px;font-weight:800;margin-top:4px;color:var(--accent);">0</div><div id="planSub-blencours" style="font-size:12px;color:var(--ink-soft);min-height:15px;"></div></button>
       </div>
     </div>
     <div class="btn-row submodule-back-row" data-prefix="planning" style="display:none;"><button class="btn ghost submodule-back" data-prefix="planning" style="width:100%;">← Retour au Planning</button></div>
@@ -684,6 +686,14 @@
       <p class="hint" style="margin:0 0 12px;">Commandes prises par un bon de préparation, pas encore prêtes à partir. Regroupées par bon : prépare sur smartphone, imprime le bon ou valide la fin de préparation ici.</p>
       <div class="field" style="margin-bottom:12px;"><input type="text" id="planSearch-enprep" placeholder="Rechercher : n° étiquette, client, contremarque, fournisseur, BP…"></div>
       <div id="planList-enprep"></div>
+    </div>
+    </div>
+    <div class="submodule-content" id="sub-planning-blencours" style="display:none;">
+    <div class="card">
+      <h2>🧾 BL en cours</h2>
+      <p class="hint" style="margin:0 0 12px;">Bons de livraison non livrés, non retournés et non annulés. Un administrateur peut les modifier : dates, adresse, téléphones, colis, instructions, et le poids de chaque commande (étiquette). Une commande ne sort jamais du dépôt à 0 kg.</p>
+      <div class="field" style="margin-bottom:12px;"><input type="text" id="planSearch-blencours" placeholder="Rechercher : n° BL, client, étiquette, tournée, ville…"></div>
+      <div id="planList-blencours"></div>
     </div>
     </div>
     <div class="submodule-content" id="sub-planning-rdv" style="display:none;">
@@ -5240,6 +5250,7 @@ function libelleEvenement(e){
     case 'liberation': return ['🔓', 'Libérée de son affectation'];
     case 'planif': return ['📅', 'Planifiée sur la tournée '+(d.tournee||'?')+' du '+dateCourte(d.date)+(d.avant ? ' (avant : '+d.avant+')' : '')];
     case 'planif_rdv': return ['📞', d.etat==='accepte' ? 'RDV accepté par le client'+(d.creneau ? ' ('+d.creneau+')' : '') : 'RDV proposé au client'];
+    case 'poids_modifie': return ['⚖️', 'Poids modifié : '+(d.avant||0)+' kg → '+(d.apres||0)+' kg'+(d.contexte ? ' ('+d.contexte+')' : '')];
     case 'sortie_annulee': return ['↩️', 'Sortie annulée à la demande '+(d.demandeur==='client' ? 'du client' : 'du dépôt')+(d.bp ? ', retirée du bon '+d.bp : '')+(d.motif ? ' : '+d.motif : '')+' — remise en stock'];
     case 'planif_annulee': return ['↩️', 'Planification annulée ('+(d.tournee||'')+' '+dateCourte(d.date)+')'+(d.motif ? ' : '+d.motif : '')];
     case 'sortie': return ['🚚', 'Sortie validée'+(d.destination?' — '+d.destination:'')+(d.bp?' (BP '+d.bp+')':'')+(d.zone?' · zone : '+d.zone:'')+(d.facturable===false?' · non facturable':'')];
@@ -6836,6 +6847,10 @@ async function validerSortieBP(numero, zone){
   if(sortieExigeAdmin(bp) && !state.isAdmin) return { ok:false, motif:'Cette sortie (« '+(bp.destinationLibelle||libelleDestination(bp.destination))+' ») doit être validée par un administrateur.' };
   var zoneUtilisee = sortieDemandeZone(bp) ? (zone || '') : '';
   if(sortieDemandeZone(bp) && !zoneUtilisee) return { ok:false, motif:'Choisis la zone où la marchandise est déposée' };
+  // règle : une commande ne sort jamais du dépôt à 0 kg (poids relu sur la commande elle-même)
+  var aZero = [];
+  for(var z = 0; z < (bp.lignes||[]).length; z++){ var rz = await getReceptionRecord(bp.lignes[z].commandeId); if(rz && !((parseFloat(String(rz.data.poids||'').replace(',', '.'))||0) > 0)) aZero.push(rz.data.labelNumber || bp.lignes[z].commandeId); }
+  if(aZero.length) return { ok:false, motif:'⚠ Sortie bloquée : commande(s) à 0 kg ('+aZero.join(', ')+'). Saisis le poids réel (Planning › alerte 0 kg, ou BL en cours) avant de faire sortir la marchandise.' };
 
   for(var i=0;i<bp.lignes.length;i++){
     var ligne = bp.lignes[i];
@@ -7033,6 +7048,8 @@ async function createBonPreparation(cmId, cmNom, selection, destination, extra){
       if(rec0) entrees[p].itemIds = computeLabels(rec0.data).map(function(m){ return m.itemId; });
     }
   }
+  var zeroKg = entrees.map(function(e){ return state.historyIndex.find(function(x){ return x.id===e.commandeId; }); }).filter(function(h){ return h && poidsNum(h) <= 0; });
+  if(zeroKg.length) banner('⚠ Commande(s) à 0 kg : '+zeroKg.map(function(h){ return h.labelNumber||h.id; }).join(', ')+' — saisis le poids avant la sortie, elle sera bloquée sinon');
   var numero = await nextBPNumero();
   var verrou = await reclamerArticles(entrees.map(function(e){ return { commandeId:e.commandeId, itemIds:e.itemIds }; }), { type:'bp', id:numero });
   if(!verrou.ok) return { erreur:true, conflits: verrou.conflits||[], motif: verrou.erreur||'' };
@@ -10880,7 +10897,7 @@ function planLienBL(num){ return '<a href="livraisons.html?bl='+encodeURICompone
 function planFiltre(x, q){ return !q || ((x.h.labelNumber||'')+' '+(x.h.client||'')+' '+(x.h.contremarque||'')+' '+(x.h.fournisseur||'')+' '+(x.num||'')).toLowerCase().indexOf(q) >= 0; }
 function planEnTete(x){
   var h = x.h, numBadge = h.labelNumber ? '<span style="color:var(--accent);font-weight:700;margin-right:6px;">'+escapeHtml(h.labelNumber)+'</span>' : '';
-  return '<div class="hd" style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;"><span class="nom">'+numBadge+escapeHtml(h.client||'—')+(h.contremarque ? ' - '+escapeHtml(h.contremarque) : '')+badgeStatut(h)+'</span></div>';
+  return '<div class="hd" style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;"><span class="nom">'+numBadge+escapeHtml(h.client||'—')+(h.contremarque ? ' - '+escapeHtml(h.contremarque) : '')+badgeStatut(h)+(x.st && [15,20,25,30].indexOf(x.st.code) >= 0 ? badgeZeroKg(h) : '')+'</span></div>';
 }
 function planLigneStock(x, dansGroupe){
   var h = x.h, cm = planFicheDe(h);
@@ -11030,6 +11047,7 @@ function renderPlanning(){
     }
     document.getElementById('planList-'+k).innerHTML = htmlK || '<div class="empty">'+(nbTotal ? 'Aucun résultat' : 'Aucune commande')+'</div>';
     if(k==='alivrer' && typeof renderPlanifRdv==='function') try{ renderPlanifRdv(); }catch(e){ console.error('RDV à proposer', e); }
+    if(k==='alivrer' && typeof renderBLEnCours==='function') try{ renderBLEnCours(); renderAlerteZeroKg(); }catch(e){ console.error('BL en cours', e); }
     if(k==='alivrer') planCarteMaj(g.apreparer.concat(g.enprep, g.alivrer, g.souffrance).filter(function(x){ return (x.st.code===15 || x.st.code===20 || x.st.code===25) && planFiltre(x, qk); }));
     Array.prototype.forEach.call(document.querySelectorAll('#planList-'+k+' .plan-vers-ranger'), function(b){ b.addEventListener('click', function(){ switchTab('ranger'); }); });
     Array.prototype.forEach.call(document.querySelectorAll('#planList-'+k+' .plan-vers-attente'), function(b){ b.addEventListener('click', function(){ switchTab('attente'); }); });
@@ -11450,6 +11468,157 @@ document.getElementById('planList-rdv').addEventListener('click', async function
   var f = form.querySelector('input'); if(f) f.focus();
 });
 document.getElementById('planSearch-rdv').addEventListener('input', renderPlanifRdv);
+// ================= Planning › BL en cours, et alerte « jamais de sortie à 0 kg » =================
+var BL_FINIS = ['livre','retourne','annule'];
+function blEnCoursListe(){ return Object.keys(blDetails).map(function(k){ return blDetails[k]; }).filter(function(b){ return b && BL_FINIS.indexOf(b.statut) < 0; }); }
+// commandes du flux de sortie (ST 15 avec sortie prévue, 20, 25, 30) dont le poids est à 0 kg
+function commandesZeroKg(){
+  return (state.historyIndex||[]).filter(function(h){
+    if(h.deletedAt || poidsNum(h) > 0) return false;
+    var c = statutCommande(h).code;
+    return c===20 || c===25 || c===30 || (c===15 && !!(h.deliveryDate || h.planif));
+  });
+}
+function badgeZeroKg(h){ return (h && poidsNum(h) <= 0) ? ' <span title="Une commande ne doit jamais sortir du dépôt à 0 kg" style="background:#c0392b;color:#fff;border-radius:6px;padding:0 6px;font-size:11.5px;font-weight:700;">⚠ 0 kg</span>' : ''; }
+// change le poids total d'une commande et le reporte sur ses bons en cours (BP « Créé / Prêt », BL non livrés)
+async function majPoidsCommande(id, kg, contexte){
+  var rec = await getReceptionRecord(id); if(!rec) return { ok:false, motif:'commande introuvable' };
+  var d = rec.data, avant = parseFloat(String(d.poids||'').replace(',', '.')) || 0;
+  if(Math.abs(avant - kg) < 0.001) return { ok:true, inchange:true };
+  d.poids = String(kg);
+  ajouterEvenements(d, [evenement('poids_modifie', { avant:avant, apres:kg, contexte:contexte||'' })]);
+  if(!(await saveReceptionRecord(id, rec))) return { ok:false, motif:'enregistrement impossible' };
+  var i = state.historyIndex.findIndex(function(x){ return x.id===id; }); if(i>=0) state.historyIndex[i] = recordToIndexEntry(rec);
+  var tous = computeLabels(d).length || 1, aff = d.itemAffectation || {}, par = currentIdentity(), le = new Date().toISOString();
+  var part = function(type, num){ var n = Object.keys(aff).filter(function(it){ var a = aff[it]; return a && a.type===type && a.id===num; }).length; return n ? n/tous : 1; };
+  for(var n in blDetails){
+    var b = blDetails[n]; if(!b || BL_FINIS.indexOf(b.statut) >= 0 || (b.commandeIds||[]).indexOf(id) < 0) continue;
+    var cmds = (b.commandes||[]).map(function(c){ return c.id===id ? Object.assign({}, c, { poids:Math.round(kg*part('bl', n)*10)/10 }) : c; });
+    var total = Math.round(cmds.reduce(function(s, c){ return s + (parseFloat(c.poids)||0); }, 0)*10)/10;
+    var patch = { commandes:cmds, poidsTotal:total, modifications:(b.modifications||[]).concat([{ champ:'poids', commande:d.labelNumber||id, avant:avant, apres:kg, par:par, le:le }]) };
+    if(b.statut==='complet' || b.statut==='incomplet') patch.statut = controlerBL(Object.assign({}, b, patch)).complet ? 'complet' : 'incomplet';
+    try{ await blColRef.doc(n).set(patch, { merge:true }); blDetails[n] = Object.assign({}, b, patch); }catch(e){ console.error('poids → BL', n, e); }
+  }
+  for(var m in bpDetails){
+    var p = bpDetails[m]; if(!p || (p.statut!=='brouillon' && p.statut!=='pret') || !(p.lignes||[]).some(function(l){ return l.commandeId===id; })) continue;
+    var lignes = p.lignes.map(function(l){ return l.commandeId===id ? Object.assign({}, l, { poids:Math.round(kg*part('bp', m)*10)/10 }) : l; });
+    try{ await bpColRef.doc(m).set({ lignes:lignes }, { merge:true }); }catch(e){ console.error('poids → BP', m, e); }
+  }
+  return { ok:true };
+}
+// ---------- alerte dans le Planning ----------
+function renderAlerteZeroKg(){
+  var el = document.getElementById('planAlerte0kg'); if(!el) return;
+  if(el.contains(document.activeElement) && document.activeElement.tagName==='INPUT') return;
+  var l = commandesZeroKg();
+  if(!l.length){ el.style.display = 'none'; el.innerHTML = ''; return; }
+  el.style.display = '';
+  el.innerHTML = '<details><summary style="cursor:pointer;font-weight:700;color:#c0392b;">⚠ '+l.length+' commande'+(l.length > 1 ? 's' : '')+' à 0 kg dans le flux de sortie — aucune commande ne doit sortir du dépôt sans poids</summary>'+
+    '<div class="hint" style="margin:6px 0;">La sortie d\'un bon de préparation est bloquée tant qu\'une de ses commandes est à 0 kg. Saisis le poids réel de la commande (en kg) :</div>'+
+    l.map(function(h){
+      var st = statutCommande(h);
+      return '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:5px 0;border-top:1px solid #f0c9c3;font-size:13px;" data-id="'+escapeHtml(String(h.id))+'">'+
+        '<span style="flex:1;min-width:200px;"><strong>'+escapeHtml(h.labelNumber||'')+'</strong> · '+escapeHtml(h.contremarque||h.client||'—')+' · '+escapeHtml(h.fournisseur||'—')+' <span style="color:var(--ink-soft);">ST '+('0'+st.code).slice(-2)+((h.bonLivraisonId && h.bonLivraisonId!=='partiel') ? ' · BL '+escapeHtml(h.bonLivraisonId) : ((h.bonPreparationId && h.bonPreparationId!=='partiel') ? ' · BP '+escapeHtml(h.bonPreparationId) : ''))+'</span></span>'+
+        '<input type="number" min="0.1" step="0.1" class="z0-kg" placeholder="kg" style="width:90px;padding:6px 8px;border:1px solid var(--line-strong);border-radius:8px;">'+
+        '<button class="btn primary z0-ok" style="width:auto;padding:5px 10px;font-size:12.5px;">Enregistrer</button></div>';
+    }).join('')+'</details>';
+}
+document.getElementById('planAlerte0kg').addEventListener('click', async function(ev){
+  var b = ev.target.closest('.z0-ok'); if(!b) return;
+  var row = b.closest('[data-id]'), kg = parseFloat(String(row.querySelector('.z0-kg').value).replace(',', '.'));
+  if(!(kg > 0)){ banner('Saisis un poids supérieur à 0 kg'); return; }
+  b.disabled = true;
+  var r = await majPoidsCommande(row.getAttribute('data-id'), kg, 'alerte 0 kg (Planning)');
+  if(!r.ok){ b.disabled = false; banner('⚠ '+r.motif); return; }
+  banner('Poids enregistré : '+kg+' kg'); document.activeElement.blur && document.activeElement.blur(); renderPlanningList();
+});
+
+// ---------- tuile « BL en cours » ----------
+var blEditNum = null;
+function renderBLEnCours(){
+  var el = document.getElementById('planList-blencours'); if(!el) return;
+  var liste = blEnCoursListe(), nbZero = liste.filter(function(b){ return (b.commandes||[]).some(function(c){ var h = state.historyIndex.find(function(x){ return x.id===c.id; }); return (h ? poidsNum(h) : (parseFloat(c.poids)||0)) <= 0; }) || !(b.poidsTotal > 0); }).length;
+  document.getElementById('planCount-blencours').textContent = liste.length;
+  document.getElementById('planSub-blencours').innerHTML = nbZero ? '<span style="color:#c0392b;font-weight:700;">⚠ '+nbZero+' à 0 kg</span>' : '';
+  if(el.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;   // modification en cours
+  var q = (document.getElementById('planSearch-blencours').value||'').trim().toLowerCase();
+  liste = liste.filter(function(b){ return !q || [b.numero, b.contremarque, b.tourneeId, (b.contremarqueAdresse||{}).ville].concat((b.commandes||[]).map(function(c){ return c.labelNumber; })).join(' ').toLowerCase().indexOf(q) >= 0; })
+    .sort(function(a, b){ return String(a.dateSouhaitee||a.dateImperative||'9999').localeCompare(String(b.dateSouhaitee||b.dateImperative||'9999')) || String(a.numero).localeCompare(String(b.numero)); });
+  if(!liste.length){ el.innerHTML = '<div class="empty">'+(q ? 'Aucun résultat' : 'Aucun BL en cours')+'</div>'; return; }
+  el.innerHTML = liste.map(function(b){ return blEditNum===b.numero ? blEditeurHtml(b) : blCarteHtml(b); }).join('');
+}
+function blCarteHtml(b){
+  var adr = b.contremarqueAdresse || {}, zero = !(b.poidsTotal > 0), d = b.dateImperative && b.estImperative ? b.dateImperative : b.dateSouhaitee;
+  return '<div class="hist-item" data-bl="'+escapeHtml(b.numero)+'">'+
+    '<div class="hd"><span class="nom" style="color:var(--accent);font-weight:700;">BL '+escapeHtml(b.numero)+' — '+escapeHtml(b.contremarque||'—')+'</span><span style="font-size:12.5px;font-weight:600;">'+escapeHtml(STATUT_BL_LIBELLE[b.statut]||b.statut||'')+'</span></div>'+
+    '<div class="sub">'+escapeHtml([adr.adresse1, adr.cp, adr.ville].filter(Boolean).join(' ') || 'adresse à compléter')+(adr.tel1 ? ' · 📞 '+escapeHtml(adr.tel1) : '')+'</div>'+
+    '<div class="sub">'+(d ? 'Livraison '+(b.estImperative ? 'impérative' : 'souhaitée')+' le '+fmtDate(d) : '<span style="color:#9a6700;">date à fixer</span>')+(b.tourneeId ? ' · 🚛 '+escapeHtml(b.tourneeId) : '')+' · <strong'+(zero ? ' style="color:#c0392b;"' : '')+'>'+(Math.round((b.poidsTotal||0)*10)/10)+' kg</strong> · '+(b.nbColisTotal||0)+' colis</div>'+
+    (b.commandes||[]).map(function(c){ var h = state.historyIndex.find(function(x){ return x.id===c.id; }); return '<div class="sub">• <strong>'+escapeHtml(c.labelNumber||'')+'</strong> · '+escapeHtml(c.fournisseur||'—')+' · '+(Math.round((parseFloat(c.poids)||0)*10)/10)+' kg'+badgeZeroKg(h || { poids:c.poids })+'</div>'; }).join('')+
+    (state.isAdmin ? '<div style="margin-top:6px;"><button class="btn ghost bl-edit" data-num="'+escapeHtml(b.numero)+'" style="width:auto;padding:5px 12px;font-size:13px;">✏️ Modifier</button></div>' : '<div class="hint" style="margin:4px 0 0;">Modification réservée aux administrateurs.</div>')+
+  '</div>';
+}
+function blEditeurHtml(b){
+  var adr = b.contremarqueAdresse || {}, ch = 'width:100%;padding:8px 10px;border:1px solid var(--line-strong);border-radius:8px;font-size:14px;background:#fff;';
+  var f = function(lbl, cls, val, type){ return '<label style="display:block;font-size:12.5px;font-weight:600;margin:6px 0 2px;">'+lbl+'</label><input type="'+(type||'text')+'" class="'+cls+'" value="'+escapeHtml(val||'')+'" style="'+ch+'">'; };
+  return '<div class="hist-item" data-bl="'+escapeHtml(b.numero)+'" style="background:#f6faf8;">'+
+    '<div class="hd"><span class="nom" style="color:var(--accent);font-weight:700;">✏️ BL '+escapeHtml(b.numero)+' — '+escapeHtml(b.contremarque||'—')+'</span><span style="font-size:12.5px;">'+escapeHtml(STATUT_BL_LIBELLE[b.statut]||b.statut||'')+'</span></div>'+
+    '<div style="font-weight:700;margin-top:6px;">Poids par commande (étiquette)</div>'+
+    (b.commandes||[]).map(function(c){
+      var h = state.historyIndex.find(function(x){ return x.id===c.id; }), total = h ? poidsNum(h) : (parseFloat(c.poids)||0);
+      return '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:4px 0;border-top:1px solid var(--line);font-size:13px;"><span style="flex:1;min-width:180px;"><strong>'+escapeHtml(c.labelNumber||'')+'</strong> · '+escapeHtml(c.fournisseur||'—')+(c.partiel ? ' <em>(partielle sur ce BL)</em>' : '')+badgeZeroKg(h || { poids:c.poids })+'</span>'+
+        '<label style="display:flex;align-items:center;gap:5px;font-weight:400;margin:0;">Poids de la commande <input type="number" min="0" step="0.1" class="ble-kg" data-id="'+escapeHtml(c.id)+'" data-avant="'+total+'" value="'+total+'" style="width:95px;padding:6px 8px;border:1px solid var(--line-strong);border-radius:8px;"> kg</label></div>';
+    }).join('')+
+    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:0 10px;margin-top:6px;">'+
+      '<div>'+f('Date souhaitée', 'ble-ds', b.dateSouhaitee, 'date')+'</div><div>'+f('Date impérative', 'ble-di', b.dateImperative, 'date')+'</div>'+
+      '<div style="grid-column:1/-1;">'+f('Adresse', 'ble-a1', adr.adresse1)+f('Complément d\'adresse', 'ble-a2', adr.adresse2)+'</div>'+
+      '<div>'+f('Code postal', 'ble-cp', adr.cp)+'</div><div>'+f('Ville', 'ble-ville', adr.ville)+'</div>'+
+      '<div>'+f('Téléphone 1', 'ble-t1', adr.tel1, 'tel')+'</div><div>'+f('Téléphone 2', 'ble-t2', adr.tel2, 'tel')+'</div>'+
+      '<div>'+f('Nombre de colis', 'ble-colis', b.nbColisTotal, 'number')+'</div><div></div>'+
+    '</div>'+
+    '<label style="display:flex;align-items:center;gap:6px;font-weight:400;margin:8px 0 0;font-size:13.5px;"><input type="checkbox" class="ble-imp"'+(b.estImperative ? ' checked' : '')+' style="width:17px;height:17px;"> Date impérative</label>'+
+    '<div style="display:flex;gap:14px;font-size:13.5px;margin-top:4px;"><label style="display:flex;align-items:center;gap:6px;font-weight:400;margin:0;"><input type="checkbox" class="ble-rep"'+(b.reprise ? ' checked' : '')+' style="width:17px;height:17px;"> Reprise</label><label style="display:flex;align-items:center;gap:6px;font-weight:400;margin:0;"><input type="checkbox" class="ble-mont"'+(b.montage ? ' checked' : '')+' style="width:17px;height:17px;"> Montage</label></div>'+
+    '<label style="display:block;font-size:12.5px;font-weight:600;margin:8px 0 2px;">Instructions</label><textarea class="ble-instr" rows="2" style="'+ch+'">'+escapeHtml(b.instructions||'')+'</textarea>'+
+    (b.tourneeId ? '<div class="hint" style="margin:6px 0 0;">Ce BL est sur la tournée '+escapeHtml(b.tourneeId)+' : si un lien livreur a déjà été envoyé, republie la tournée depuis Livraisons.</div>' : '')+
+    '<div style="display:flex;gap:8px;margin-top:10px;"><button class="btn primary ble-save" data-num="'+escapeHtml(b.numero)+'" style="width:auto;padding:7px 14px;">Enregistrer</button><button class="btn ghost ble-cancel" style="width:auto;padding:7px 14px;">Annuler</button></div>'+
+  '</div>';
+}
+async function blEnregistrer(num, card){
+  if(!state.isAdmin){ banner('Réservé aux administrateurs'); return; }
+  var b = blDetails[num]; if(!b){ banner('BL introuvable'); return; }
+  var v = function(c){ var e = card.querySelector('.'+c); return e ? e.value.trim() : ''; }, par = currentIdentity(), le = new Date().toISOString();
+  // 1) poids des commandes (la commande elle-même, puis ce BL et ses autres bons en cours)
+  var kgs = Array.prototype.map.call(card.querySelectorAll('.ble-kg'), function(i){ return { id:i.getAttribute('data-id'), avant:parseFloat(i.getAttribute('data-avant'))||0, kg:parseFloat(String(i.value).replace(',', '.')) }; });
+  var zero = kgs.filter(function(k){ return !(k.kg > 0); });
+  if(zero.length && !confirm('⚠ '+zero.length+' commande(s) resteront à 0 kg : ce BL ne pourra pas sortir du dépôt tant que le poids n\'est pas saisi.\n\nEnregistrer quand même les autres modifications ?')) return;
+  for(var i = 0; i < kgs.length; i++){
+    var k = kgs[i]; if(!(k.kg >= 0) || Math.abs(k.kg - k.avant) < 0.001) continue;
+    var r = await majPoidsCommande(k.id, k.kg, 'modification du BL '+num);
+    if(!r.ok){ banner('⚠ Poids non enregistré ('+r.motif+')'); return; }
+  }
+  b = blDetails[num];
+  // 2) champs du BL
+  var avant = { dateSouhaitee:b.dateSouhaitee||'', dateImperative:b.dateImperative||'', estImperative:!!b.estImperative, adresse:JSON.stringify(b.contremarqueAdresse||{}), instructions:b.instructions||'', reprise:!!b.reprise, montage:!!b.montage, nbColisTotal:b.nbColisTotal||0 };
+  var adr = Object.assign({}, b.contremarqueAdresse||{}, { adresse1:v('ble-a1'), adresse2:v('ble-a2'), cp:v('ble-cp'), ville:v('ble-ville'), tel1:v('ble-t1'), tel2:v('ble-t2') });
+  var patch = { dateSouhaitee:v('ble-ds'), dateImperative:v('ble-di'), estImperative:card.querySelector('.ble-imp').checked && !!v('ble-di'), contremarqueAdresse:adr,
+    instructions:card.querySelector('.ble-instr').value.trim(), reprise:card.querySelector('.ble-rep').checked, montage:card.querySelector('.ble-mont').checked, nbColisTotal:parseFloat(v('ble-colis'))||0 };
+  patch.dateLivraisonPrevue = patch.estImperative ? patch.dateImperative : (patch.dateSouhaitee || patch.dateImperative || '');
+  var changes = Object.keys(avant).filter(function(c){ return c==='adresse' ? JSON.stringify(adr)!==avant.adresse : String(patch[c])!==String(avant[c]); });
+  if(changes.length){
+    patch.modifications = (b.modifications||[]).concat([{ champs:changes, par:par, le:le, parAdministrateur:true }]);
+    if(b.statut==='complet' || b.statut==='incomplet') patch.statut = controlerBL(Object.assign({}, b, patch)).complet ? 'complet' : 'incomplet';
+    try{ await blColRef.doc(num).set(patch, { merge:true }); blDetails[num] = Object.assign({}, b, patch); }
+    catch(e){ console.error('BL modifié', e); banner('⚠ Enregistrement du BL impossible ('+((e && e.code)||'erreur')+')'); return; }
+  }
+  blEditNum = null; renderPlanningList();
+  banner('BL '+num+' enregistré'+(changes.length ? ' ('+changes.length+' champ(s) modifié(s))' : ''));
+}
+document.getElementById('planList-blencours').addEventListener('click', async function(ev){
+  var e = ev.target.closest('.bl-edit'); if(e){ if(!state.isAdmin){ banner('Réservé aux administrateurs'); return; } blEditNum = e.getAttribute('data-num'); renderBLEnCours(); return; }
+  if(ev.target.closest('.ble-cancel')){ blEditNum = null; document.activeElement.blur && document.activeElement.blur(); renderBLEnCours(); return; }
+  var s = ev.target.closest('.ble-save'); if(s){ s.disabled = true; await blEnregistrer(s.getAttribute('data-num'), s.closest('.hist-item')); s.disabled = false; }
+});
+document.getElementById('planSearch-blencours').addEventListener('input', renderBLEnCours);
+
 // ================= Annuler une sortie avant la préparation physique (client ou dépôt) =================
 // ST 15 avec date ou planification : on retire la date de livraison et la planification.
 // ST 20 (bon de préparation encore « Créé ») : la commande est retirée du bon et ses articles redeviennent disponibles.
@@ -13249,7 +13418,7 @@ document.getElementById('btnSaveEmailTemplates').addEventListener('click', async
   banner('Modèles d\'e-mail enregistrés');
 });
 
-var APP_VERSION = '2026.0135';
+var APP_VERSION = '2026.0136';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
