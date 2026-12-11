@@ -164,6 +164,7 @@
     <button class="tab-btn" data-tab="params">Paramètres</button>
     <button class="tab-btn" data-tab="zones">Zones kilométriques</button>
     <button class="tab-btn" data-tab="fiche">Fiche de préparation</button>
+    <button class="tab-btn" data-tab="lapeyre">Grille Lapeyre</button>
   </nav>
 
   <!-- ===== TAB: CALCULATEUR ===== -->
@@ -281,6 +282,32 @@
         <button class="btn accent" id="btnSaveParams" style="width:100%;">Enregistrer les paramètres</button>
       </div>
       <div id="paramsMsg" style="margin-top:8px;font-size:12.5px;"></div>
+    </div>
+  </section>
+
+  <!-- ===== TAB: GRILLE LAPEYRE ===== -->
+  <section id="tab-lapeyre" style="display:none;">
+    <div class="card">
+      <h2>Grille de facturation LAPEYRE</h2>
+      <p class="hint" style="margin:0 0 6px;">Appliquée à chaque position importée depuis un agenda Lapeyre (Gestion Livraisons › Collecte). Valable pour le dépôt actif.</p>
+      <p class="hint" id="lapGrilleEtat" style="margin:0 0 12px;font-weight:600;"></p>
+      <div id="lapGrilleForm"></div>
+      <div class="btn-row" style="margin-top:14px;"><button class="btn accent" id="btnLapSave" style="width:100%;">Enregistrer la grille</button></div>
+      <div class="btn-row"><button class="btn ghost" id="btnLapDefaut" style="width:100%;">Revenir à la grille 2026 d'origine</button></div>
+      <div id="lapGrilleMsg" style="margin-top:8px;font-size:12.5px;"></div>
+    </div>
+    <div class="card" id="lapSim">
+      <h2>Simulateur</h2>
+      <div class="row2">
+        <div class="field"><label for="lapSimValeur">Valeur marchandise (€)</label><input type="number" id="lapSimValeur" min="0" value="2000"></div>
+        <div class="field"><label for="lapSimKm">Distance magasin → client (km)</label><input type="number" id="lapSimKm" min="0" step="0.1" value="35"></div>
+      </div>
+      <div class="row2">
+        <div class="field"><label for="lapSimEtages">Étages</label><input type="number" id="lapSimEtages" min="0" value="0"></div>
+        <div class="field"><label for="lapSimBoites">Boîtes de carrelage</label><input type="number" id="lapSimBoites" min="0" value="0"></div>
+      </div>
+      <label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:0 0 10px;"><input type="checkbox" id="lapSimCamion" style="width:18px;height:18px;"> Option « petit camion sup »</label>
+      <div id="lapSimResult"></div>
     </div>
   </section>
 
@@ -467,7 +494,7 @@ var globalDocRef = null;
 function agencyDocRef(code){ return fsReady() ? db.collection('stls_depot').doc('agency_'+code) : null; }
 var fichesColRef = null;
 
-var APP_VERSION = '2026.0017';
+var APP_VERSION = '2026.0018';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1103,6 +1130,7 @@ async function startForAgency(code){
   renderPaliersList();
   renderComplementsList();
   renderZonesList();
+  await lapChargerGrilleTarifs();   // grille de facturation Lapeyre
   fichesColRef = agencyDocRef(code).collection('fiches');
   await loadFiches();
   renderFichesList();
@@ -1256,11 +1284,183 @@ async function saveTarifData(){
   }catch(e){ console.error('Firestore saveTarifData error', e); }
 }
 
+// ================= Grille de facturation LAPEYRE (même code dans tarifs.html et livraisons.html) =================
+// Prix de la grille saisis en TTC (prix payé par le client au magasin) ; STLS facture HT moins la marge du magasin.
+// Tranches : { de, a, ttc } — « a » vide = sans limite ; au-delà de la dernière tranche bornée = hors grille (sur devis).
+function lapGrilleDefaut(){
+  return {
+    tauxTva:20, margeMagasinPct:15,
+    forfaits:[ { de:0, a:999.99, ttc:89 }, { de:1000, a:2000, ttc:129 }, { de:2001, a:4000, ttc:179 }, { de:4000.01, a:null, ttc:279 } ],
+    kmFranchise:29, kmMode:'tranche', kmArrondi:'proche',
+    kmTranches:[ { de:30, a:49, ttc:2 }, { de:50, a:99, ttc:3 }, { de:100, a:150, ttc:4 } ],
+    etageTtc:15,
+    carrelage:[ { de:10, a:19, ttc:30 }, { de:20, a:29, ttc:40 }, { de:30, a:39, ttc:60 } ],
+    petitCamionNetHt:70
+  };
+}
+function lapNum(v){ if(v===null || v===undefined || v==='') return null; var n = parseFloat(String(v).replace(/\s/g,'').replace(',', '.').replace(/[^\d.\-]/g,'')); return isNaN(n) ? null : n; }
+function lapArr2(n){ return Math.round(n*100)/100; }
+function lapTranche(rows, v){
+  return (rows||[]).filter(function(r){ return v >= (lapNum(r.de)||0) && (lapNum(r.a)===null || v <= lapNum(r.a)); })[0] || null;
+}
+// entree : { valeur, km (distance réelle magasin → client), etages, boites, petitCamion }
+function lapCalculerTarif(g, e){
+  g = g || lapGrilleDefaut();
+  var tva = (lapNum(g.tauxTva)||0)/100, marge = (lapNum(g.margeMagasinPct)||0)/100, lignes = [], horsGrille = [], manque = [];
+  function ajout(lib, ttc){ if(ttc) lignes.push({ lib:lib, ttc:lapArr2(ttc) }); }
+  // 1. forfait selon la valeur de la marchandise
+  var valeur = lapNum(e.valeur);
+  if(valeur===null) manque.push('valeur marchandise');
+  else { var f = lapTranche(g.forfaits, valeur); if(f) ajout('Forfait livraison (marchandise '+valeur+' €)', lapNum(f.ttc)); else horsGrille.push('valeur marchandise '+valeur+' € hors grille'); }
+  // 2. kilomètres au-delà de la franchise (itinéraire magasin → client)
+  var kmReel = lapNum(e.km), kmFact = null, kmSup = 0;
+  if(kmReel===null) manque.push('distance');
+  else {
+    kmFact = g.kmArrondi==='superieur' ? Math.ceil(kmReel-1e-9) : Math.round(kmReel);
+    var fr = lapNum(g.kmFranchise)||0;
+    if(kmFact > fr){
+      kmSup = kmFact - fr;
+      var rows = (g.kmTranches||[]).slice().sort(function(a, b){ return (lapNum(a.de)||0)-(lapNum(b.de)||0); }), t = lapTranche(rows, kmFact);
+      if(!t) horsGrille.push(kmFact+' km : au-delà de la grille kilométrique');
+      else if(g.kmMode==='progressif'){   // chaque km facturé au taux de sa propre tranche
+        var tot = 0;
+        for(var k = fr+1; k <= kmFact; k++){ var tk = lapTranche(rows, k); tot += tk ? (lapNum(tk.ttc)||0) : (lapNum(rows[0] && rows[0].ttc)||0); }
+        ajout('Supplément '+kmSup+' km au-delà de '+fr+' km (progressif)', tot);
+      } else ajout('Supplément '+kmSup+' km × '+lapNum(t.ttc)+' € (trajet '+kmFact+' km)', kmSup*(lapNum(t.ttc)||0));
+    }
+  }
+  // 3. étages
+  var etages = Math.max(0, parseInt(e.etages,10)||0);
+  if(etages) ajout('Supplément étage × '+etages, etages*(lapNum(g.etageTtc)||0));
+  // 4. boîtes de carrelage
+  var boites = Math.max(0, parseInt(e.boites,10)||0);
+  if(boites){
+    var mini = Math.min.apply(null, (g.carrelage||[]).map(function(r){ return lapNum(r.de)||0; }).concat([Infinity]));
+    var tc = lapTranche(g.carrelage, boites);
+    if(tc) ajout('Carrelage '+boites+' boîte(s)', lapNum(tc.ttc));
+    else if(boites >= mini) horsGrille.push(boites+' boîtes de carrelage : au-delà de la grille');
+  }
+  var totalTtc = lignes.reduce(function(s, l){ return s+l.ttc; }, 0), totalHt = totalTtc/(1+tva), margeMag = totalHt*marge;
+  var petit = e.petitCamion ? (lapNum(g.petitCamionNetHt)||0) : 0;
+  return {
+    lignes:lignes, valeur:valeur, kmReel:kmReel, kmFactures:kmFact, kmSupplement:kmSup, etages:etages, boites:boites, petitCamion:!!e.petitCamion,
+    totalTtc:lapArr2(totalTtc), totalHt:lapArr2(totalHt), margeMagasin:lapArr2(margeMag), petitCamionNetHt:lapArr2(petit),
+    aFacturerHt:lapArr2(totalHt-margeMag+petit), horsGrille:horsGrille, manque:manque,
+    statut: horsGrille.length ? 'sur_devis' : (manque.length ? 'incomplet' : 'ok')
+  };
+}
+
+// ---------- onglet « Grille Lapeyre » : grille de facturation des enlèvements Lapeyre (paramétrable, enregistrée sur le dépôt) ----------
+var LAP_TABLES = {
+  forfaits:{ titre:'Forfait selon la valeur de la marchandise', unite:'€ de marchandise', prix:'Prix TTC' },
+  kmTranches:{ titre:'Supplément kilométrique (prix par km au-delà de la franchise)', unite:'km de trajet', prix:'€ TTC / km' },
+  carrelage:{ titre:'Boîtes de carrelage', unite:'boîtes', prix:'Prix TTC' }
+};
+function lapNet(ttc){ var g = state.lapGrille, ht = (lapNum(ttc)||0)/(1+(lapNum(g.tauxTva)||0)/100); return { ht:ht, net:ht*(1-(lapNum(g.margeMagasinPct)||0)/100) }; }
+function lapFmt(n){ return (Math.round(n*100)/100).toFixed(2).replace('.', ',')+' €'; }
+function lapTableHtml(key){
+  var d = LAP_TABLES[key], rows = state.lapGrille[key]||[];
+  return '<h2 style="font-size:14.5px;margin-top:16px;">'+d.titre+'</h2>'+
+    '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:13px;">'+
+    '<tr style="color:var(--ink-soft);text-align:left;"><th style="padding:4px;">De</th><th style="padding:4px;">À <span style="font-weight:400;">(vide = sans limite)</span></th><th style="padding:4px;">'+d.prix+'</th><th style="padding:4px;">HT</th><th style="padding:4px;">À facturer</th><th></th></tr>'+
+    rows.map(function(r, i){
+      var n = lapNet(r.ttc), inp = function(k, v){ return '<input type="number" step="0.01" class="lap-g" data-t="'+key+'" data-i="'+i+'" data-k="'+k+'" value="'+(v===null||v===undefined?'':v)+'" style="width:100%;min-width:70px;padding:6px;">'; };
+      return '<tr><td style="padding:3px;">'+inp('de', r.de)+'</td><td style="padding:3px;">'+inp('a', r.a)+'</td><td style="padding:3px;">'+inp('ttc', r.ttc)+'</td>'+
+        '<td style="padding:3px;white-space:nowrap;color:var(--ink-soft);">'+lapFmt(n.ht)+'</td><td style="padding:3px;white-space:nowrap;font-weight:600;">'+lapFmt(n.net)+'</td>'+
+        '<td style="padding:3px;"><button class="btn ghost lap-suppr" data-t="'+key+'" data-i="'+i+'" style="width:auto;padding:4px 8px;color:#c0392b;">✕</button></td></tr>';
+    }).join('')+'</table></div>'+
+    '<p class="hint" style="margin:4px 0 0;">Unité des bornes : '+d.unite+'. Au-delà de la dernière tranche bornée : hors grille (sur devis).</p>'+
+    '<div class="btn-row"><button class="btn ghost lap-ajout" data-t="'+key+'" style="width:auto;padding:6px 10px;font-size:12.5px;">+ Ajouter une tranche</button></div>';
+}
+function lapRendreGrille(){
+  var g = state.lapGrille, el = document.getElementById('lapGrilleForm'); if(!el || !g) return;
+  var champ = function(id, lib, v, extra){ return '<div class="field"><label for="'+id+'">'+lib+'</label><input type="number" step="0.01" id="'+id+'" class="lap-s" value="'+(v===null||v===undefined?'':v)+'" '+(extra||'')+'></div>'; };
+  var sel = function(id, lib, v, opts){ return '<div class="field"><label for="'+id+'">'+lib+'</label><select id="'+id+'" class="lap-s" style="width:100%;padding:10px 11px;border:1px solid var(--line-strong);border-radius:9px;font-size:15px;background:#fff;">'+opts.map(function(o){ return '<option value="'+o[0]+'"'+(o[0]===v?' selected':'')+'>'+o[1]+'</option>'; }).join('')+'</select></div>'; };
+  el.innerHTML =
+    '<div class="row2">'+champ('lap-tauxTva', 'Taux de TVA (%)', g.tauxTva)+champ('lap-margeMagasinPct', 'Marge du magasin (% du HT)', g.margeMagasinPct)+'</div>'+
+    '<p class="hint" style="margin:0 0 6px;">Les prix de la grille sont TTC (prix payé par le client au magasin). STLS facture : TTC ÷ (1 + TVA), moins la marge du magasin.</p>'+
+    lapTableHtml('forfaits')+
+    '<h2 style="font-size:14.5px;margin-top:16px;">Kilomètres</h2>'+
+    '<div class="row2">'+champ('lap-kmFranchise', 'Km inclus (franchise)', g.kmFranchise)+
+      sel('lap-kmArrondi', 'Arrondi de la distance', g.kmArrondi, [['proche','Au km le plus proche'],['superieur','Au km supérieur']])+'</div>'+
+    sel('lap-kmMode', 'Calcul du supplément', g.kmMode, [['tranche','Tous les km au-delà de la franchise au taux de la tranche du trajet'],['progressif','Chaque km au taux de sa propre tranche']])+
+    '<p class="hint" style="margin:-4px 0 0;">Distance = itinéraire le plus rapide du magasin au client final, même si la marchandise repasse par le dépôt.</p>'+
+    lapTableHtml('kmTranches')+
+    '<h2 style="font-size:14.5px;margin-top:16px;">Étages et options</h2>'+
+    '<div class="row2">'+champ('lap-etageTtc', 'Supplément par étage (€ TTC)', g.etageTtc)+champ('lap-petitCamionNetHt', 'Option « petit camion sup » (€ HT facturé, sans marge)', g.petitCamionNetHt)+'</div>'+
+    lapTableHtml('carrelage');
+  lapSimuler();
+}
+function lapLireChamps(){
+  var g = state.lapGrille;
+  ['tauxTva','margeMagasinPct','kmFranchise','etageTtc','petitCamionNetHt'].forEach(function(k){ var x = document.getElementById('lap-'+k); if(x) g[k] = lapNum(x.value); });
+  ['kmArrondi','kmMode'].forEach(function(k){ var x = document.getElementById('lap-'+k); if(x) g[k] = x.value; });
+}
+function lapSimuler(){
+  var el = document.getElementById('lapSimResult'); if(!el || !state.lapGrille) return;
+  var v = function(id){ return document.getElementById(id).value; };
+  var r = lapCalculerTarif(state.lapGrille, { valeur:v('lapSimValeur'), km:v('lapSimKm'), etages:v('lapSimEtages'), boites:v('lapSimBoites'), petitCamion:document.getElementById('lapSimCamion').checked });
+  el.innerHTML = r.lignes.map(function(l){ return '<div class="sub">'+escapeHtml(l.lib)+' : <strong>'+lapFmt(l.ttc)+' TTC</strong></div>'; }).join('')+
+    '<div class="sub" style="margin-top:6px;">Total client : <strong>'+lapFmt(r.totalTtc)+' TTC</strong> · '+lapFmt(r.totalHt)+' HT · marge magasin '+lapFmt(r.margeMagasin)+'</div>'+
+    (r.petitCamion ? '<div class="sub">Petit camion : + '+lapFmt(r.petitCamionNetHt)+' HT</div>' : '')+
+    '<div style="margin-top:6px;font-size:15px;">À facturer par STLS : <strong>'+lapFmt(r.aFacturerHt)+' HT</strong></div>'+
+    (r.horsGrille.length ? '<div class="sub" style="color:#c0392b;font-weight:600;">⚠ Sur devis : '+escapeHtml(r.horsGrille.join(' · '))+'</div>' : '')+
+    (r.manque.length ? '<div class="sub" style="color:#9a6700;">Manque : '+escapeHtml(r.manque.join(', '))+'</div>' : '');
+}
+async function lapChargerGrilleTarifs(){
+  state.lapGrille = lapGrilleDefaut(); state.lapGrilleEnregistree = false;
+  if(fsReady()){
+    try{ var sn = await agencyDocRef(state.currentAgencyCode).get(); var t = sn.exists && sn.data().tarifLapeyre; if(t){ state.lapGrille = Object.assign(lapGrilleDefaut(), t); state.lapGrilleEnregistree = true; } }
+    catch(e){ console.error('grille Lapeyre', e); }
+  }
+  document.getElementById('lapGrilleEtat').textContent = state.lapGrilleEnregistree
+    ? 'Grille enregistrée pour ce dépôt'+(state.lapGrille.majLe ? ' — modifiée le '+new Date(state.lapGrille.majLe).toLocaleString('fr-FR')+(state.lapGrille.majPar ? ' par '+state.lapGrille.majPar : '') : '')+'.'
+    : 'Grille 2026 par défaut (pas encore enregistrée pour ce dépôt) : clique sur « Enregistrer » pour la valider.';
+  lapRendreGrille();
+}
+document.getElementById('tab-lapeyre').addEventListener('input', function(ev){
+  var t = ev.target;
+  if(t.classList.contains('lap-g')){ state.lapGrille[t.getAttribute('data-t')][parseInt(t.getAttribute('data-i'),10)][t.getAttribute('data-k')] = lapNum(t.value); lapSimuler(); return; }
+  if(t.classList.contains('lap-s')){ lapLireChamps(); lapSimuler(); return; }
+  if(t.closest('#lapSim')) lapSimuler();
+});
+document.getElementById('tab-lapeyre').addEventListener('change', function(ev){
+  var t = ev.target;
+  if(t.classList.contains('lap-g') || t.classList.contains('lap-s')){ lapLireChamps(); lapRendreGrille(); }   // met à jour les colonnes HT / à facturer
+  else if(t.closest('#lapSim')) lapSimuler();
+});
+document.getElementById('tab-lapeyre').addEventListener('click', async function(ev){
+  var t = ev.target, msg = document.getElementById('lapGrilleMsg');
+  if(t.classList.contains('lap-ajout')){ lapLireChamps(); var rows = state.lapGrille[t.getAttribute('data-t')], der = rows[rows.length-1]; rows.push({ de:der && lapNum(der.a)!==null ? lapNum(der.a)+1 : null, a:null, ttc:null }); lapRendreGrille(); return; }
+  if(t.classList.contains('lap-suppr')){ lapLireChamps(); state.lapGrille[t.getAttribute('data-t')].splice(parseInt(t.getAttribute('data-i'),10), 1); lapRendreGrille(); return; }
+  if(t.id==='btnLapDefaut'){ if(!confirm('Revenir à la grille 2026 d\'origine (tableau Excel) ? Les modifications non enregistrées seront perdues.')) return; state.lapGrille = lapGrilleDefaut(); lapRendreGrille(); msg.textContent = 'Grille d\'origine rechargée : enregistre pour l\'appliquer.'; msg.style.color = ''; return; }
+  if(t.id==='btnLapSave'){
+    lapLireChamps();
+    var g = state.lapGrille, err = [];
+    Object.keys(LAP_TABLES).forEach(function(k){
+      g[k] = (g[k]||[]).filter(function(r){ return lapNum(r.de)!==null || lapNum(r.a)!==null || lapNum(r.ttc)!==null; }).sort(function(a, b){ return (lapNum(a.de)||0)-(lapNum(b.de)||0); });
+      g[k].forEach(function(r, i){
+        if(lapNum(r.ttc)===null) err.push(LAP_TABLES[k].titre+' : prix manquant (ligne '+(i+1)+')');
+        if(lapNum(r.a)!==null && lapNum(r.a) < (lapNum(r.de)||0)) err.push(LAP_TABLES[k].titre+' : « à » inférieur à « de » (ligne '+(i+1)+')');
+        var s = g[k][i+1]; if(s && (lapNum(r.a)===null || lapNum(s.de)<=lapNum(r.a))) err.push(LAP_TABLES[k].titre+' : tranches qui se chevauchent (lignes '+(i+1)+' et '+(i+2)+')');
+      });
+    });
+    if(err.length){ msg.textContent = '⚠ '+err.join(' · '); msg.style.color = 'var(--danger)'; lapRendreGrille(); return; }
+    if(!fsReady()){ msg.textContent = '⚠ Base indisponible'; msg.style.color = 'var(--danger)'; return; }
+    var qui = ''; try{ var u = firebase.auth().currentUser; qui = (u && (u.displayName || u.email)) || ''; }catch(e){}
+    g.majLe = new Date().toISOString(); g.majPar = qui;
+    try{ await agencyDocRef(state.currentAgencyCode).set({ tarifLapeyre:JSON.parse(JSON.stringify(g)) }, { merge:true }); }
+    catch(e){ console.error('grille Lapeyre', e); msg.textContent = '⚠ Enregistrement refusé ('+((e && e.code)||'erreur')+')'; msg.style.color = 'var(--danger)'; return; }
+    state.lapGrilleEnregistree = true; msg.textContent = '✓ Grille enregistrée : elle s\'applique aux prochains imports d\'agenda Lapeyre (Gestion Livraisons).'; msg.style.color = 'var(--accent)';
+    banner('Grille Lapeyre enregistrée'); await lapChargerGrilleTarifs();
+  }
+});
+
 // ---------- navigation ----------
 Array.prototype.forEach.call(document.querySelectorAll('.tab-btn'), function(btn){
   btn.addEventListener('click', function(){
     var name = btn.getAttribute('data-tab');
-    ['calc','params','zones','fiche'].forEach(function(t){
+    ['calc','params','zones','fiche','lapeyre'].forEach(function(t){
       document.getElementById('tab-'+t).style.display = (t===name)?'block':'none';
     });
     Array.prototype.forEach.call(document.querySelectorAll('.tab-btn'), function(b){
