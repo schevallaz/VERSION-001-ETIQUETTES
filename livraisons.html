@@ -439,7 +439,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0042';
+var APP_VERSION = '2026.0043';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -897,6 +897,7 @@ function renderBonList(opts){
       '<div class="sub">'+escapeHtml(b.contremarque||'—')+badgeStatutBL(b)+'</div>'+
       impBanner+dispoBanner+
       '<div class="sub">'+(b.commandeIds?b.commandeIds.length:0)+' commande(s) · '+(b.poidsTotal||0).toFixed(1)+' kg · '+(b.nbColisTotal||0)+' colis</div>'+
+      (b.tarifLapeyre ? lapResumeTarif(b.tarifLapeyre) : '')+
       '<div class="field" style="margin-top:8px;margin-bottom:0;">'+
         '<label>Date de livraison prévue</label>'+
         '<input type="date" data-numero="'+b.numero+'" class="liv-date-input-'+opts.elId+'" value="'+(b.dateLivraisonPrevue||'')+'"'+(b.disponibleLe ? ' min="'+b.disponibleLe+'"' : '')+'>'+
@@ -4015,8 +4016,10 @@ function renderCollecteList(){
   var el = document.getElementById('collecteList');
   var items = state.collectes.slice().sort(function(a,b){ return (b.createdAt||'').localeCompare(a.createdAt||''); });
   if(!items.length){ el.innerHTML = '<div class="empty">Aucune collecte pour le moment</div>'; return; }
+  var totLap = items.filter(function(c){ return c.tarifLapeyre; });
+  var enteteLap = totLap.length ? '<div class="sub" style="margin-bottom:8px;font-size:13.5px;">💶 Enlèvements Lapeyre : <strong>'+lapEur(totLap.reduce(function(s, c){ return s+(c.tarifLapeyre.aFacturerHt||0); }, 0))+' HT à facturer</strong> ('+totLap.length+' position(s)'+(totLap.some(function(c){ return c.tarifLapeyre.statut!=='ok'; }) ? ', dont '+totLap.filter(function(c){ return c.tarifLapeyre.statut!=='ok'; }).length+' à compléter ou sur devis' : '')+')</div>' : '';
   var destLabels = { livraison_directe:'Livraison directe', retour_depot:'Retour au dépôt', regroupement:'Regroupement avec commande' };
-  el.innerHTML = items.map(function(c){
+  el.innerHTML = enteteLap+items.map(function(c){
     return '<div class="hist-item">'+
       '<div class="hd"><span class="nom" style="color:var(--accent);font-weight:700;">'+escapeHtml(c.numero)+'</span></div>'+
       '<div class="sub">Chez '+escapeHtml(c.sourceNom||'—')+' → '+(destLabels[c.destination]||c.destination)+'</div>'+
@@ -4025,6 +4028,7 @@ function renderCollecteList(){
       (c.autorisation && c.autorisation.docId?'<div class="actions"><button class="btn ghost col-aut" data-num="'+escapeHtml(c.numero)+'" data-doc="'+escapeHtml(c.autorisation.docId)+'" style="width:auto;padding:6px 10px;font-size:12.5px;">📄 Autorisation d\'enlèvement</button>'+(c.autorisation.envoyeLe?'<span class="hint" style="align-self:center;">envoyée au client le '+fmtDate(String(c.autorisation.envoyeLe).slice(0,10))+'</span>':'<span class="hint" style="align-self:center;">archivée</span>')+'</div>'+
         '<div class="sub">'+(c.autorisation.conducteur ? '🪪 Conducteur : <strong>'+escapeHtml(c.autorisation.conducteur)+'</strong> · version '+(c.autorisation.version||2)+(c.autorisation.aRenvoyer ? ' · <span style="color:#9a6700;font-weight:600;">⚠ à renvoyer au client</span>' : '') : '🪪 Conducteur non désigné')+'</div>'+
         '<div class="actions"><button class="btn ghost col-cond" data-num="'+escapeHtml(c.numero)+'" style="width:auto;padding:6px 10px;font-size:12.5px;">🪪 '+(c.autorisation.conducteur ? 'Changer le conducteur' : 'Désigner le conducteur')+'</button></div>':'')+
+      (c.tarifLapeyre ? lapResumeTarif(c.tarifLapeyre)+'<div class="actions"><button class="btn ghost col-tarif" data-num="'+escapeHtml(c.numero)+'" style="width:auto;padding:6px 10px;font-size:12.5px;">💶 Modifier le tarif</button></div><div id="col-tarif-'+escapeHtml(c.numero)+'"></div>' : '')+
       (c.resultBlNumero?'<div class="sub" style="color:var(--accent);">→ BL '+escapeHtml(c.resultBlNumero)+'</div>':'')+
       (c.resultReceptionLabel?'<div class="sub" style="color:var(--accent);">→ Étiquette '+escapeHtml(c.resultReceptionLabel)+' (CDE en attente)</div>':'')+
       '<div class="actions"><button class="btn ghost col-suppr" data-num="'+escapeHtml(c.numero)+'" style="width:auto;padding:6px 10px;font-size:12.5px;color:#c0392b;">🗑 Supprimer</button></div>'+
@@ -4438,12 +4442,70 @@ function lapTarifHtml(l){
   if(r.manque.length) h += '<div class="sub" style="color:#9a6700;">Manque : '+escapeHtml(r.manque.join(', '))+'</div>';
   return h;
 }
+// total des positions cochées, affiché au-dessus du bouton « Créer »
+function lapTotalHtml(){
+  if(!lapImport) return '';
+  var L = lapImport.lignes.filter(function(l){ return l.coche && !l.ignorer; }), tot = 0, ttc = 0, aVoir = 0;
+  L.forEach(function(l){ var r = lapTarifLigne(l); tot += r.aFacturerHt; ttc += r.totalTtc; if(r.statut!=='ok') aVoir++; });
+  if(!L.length) return '';
+  return '💶 Total des '+L.length+' position(s) : <strong>'+lapEur(tot)+' HT à facturer</strong> <span style="color:var(--ink-soft);font-size:12.5px;">(clients '+lapEur(ttc)+' TTC)</span>'+
+    (aVoir ? '<div class="sub" style="color:#9a6700;">⚠ '+aVoir+' position(s) à compléter ou sur devis : non comprises en totalité</div>' : '');
+}
+// résumé du tarif enregistré sur une collecte ou un BL
+function lapResumeTarif(t){
+  if(!t) return '';
+  var etat = t.statut==='sur_devis' ? ' <span style="color:#c0392b;font-weight:600;">· sur devis</span>' : (t.statut==='incomplet' ? ' <span style="color:#9a6700;font-weight:600;">· à compléter ('+escapeHtml((t.manque||[]).join(', '))+')</span>' : '');
+  return '<div class="sub">💶 Lapeyre : client '+lapEur(t.totalTtc)+' TTC → <strong>à facturer '+lapEur(t.aFacturerHt)+' HT</strong>'+(t.kmReel!==null && t.kmReel!==undefined ? ' · '+t.kmReel+' km' : '')+etat+'</div>';
+}
 function lapMajTarifLigne(i){
   var l = lapImport && lapImport.lignes[i], el = document.getElementById('lap-tarif-'+i); if(!l || !el) return;
   el.innerHTML = lapTarifHtml(l);
+  var tot = document.getElementById('lap-total'); if(tot) tot.innerHTML = lapTotalHtml();
   var km = document.querySelector('input.lap-f[data-i="'+i+'"][data-k="km"]');
   if(km && document.activeElement!==km) km.value = l.km || '';
 }
+
+
+// ---------- tarif Lapeyre d'une collecte déjà créée : modification + recalcul ----------
+document.getElementById('collecteList').addEventListener('click', async function(ev){
+  var b = ev.target.closest('.col-tarif'), ok = ev.target.closest('.col-tarif-ok'), ko = ev.target.closest('.col-tarif-ko');
+  if(ko){ document.getElementById('col-tarif-'+ko.getAttribute('data-num')).innerHTML = ''; return; }
+  if(b){
+    var num = b.getAttribute('data-num'), c = state.collectes.find(function(x){ return x.numero===num; }), box = document.getElementById('col-tarif-'+num);
+    if(!c || !box) return;
+    if(box.innerHTML){ box.innerHTML = ''; return; }
+    var t = c.tarifLapeyre || {};
+    var ch = function(k, lib, v, mode){ return '<div class="field" style="margin-bottom:6px;"><label style="font-size:11.5px;">'+lib+'</label><input type="text" id="ct-'+k+'-'+num+'" value="'+escapeHtml(v===null||v===undefined?'':String(v))+'" inputmode="'+mode+'" style="padding:7px 8px;font-size:14px;"></div>'; };
+    box.innerHTML = '<div style="margin-top:8px;padding:8px;border:2px solid var(--accent);border-radius:9px;background:#f6fbf8;">'+
+      '<div class="row2">'+ch('valeur', 'Valeur marchandise (€)', t.valeur, 'decimal')+ch('km', 'Distance magasin → client (km)', t.kmReel, 'decimal')+'</div>'+
+      '<div class="row2">'+ch('etages', 'Étages', t.etages, 'numeric')+ch('boites', 'Boîtes de carrelage', t.boites, 'numeric')+'</div>'+
+      '<label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:0 0 8px;font-size:13px;"><input type="checkbox" id="ct-pc-'+num+'"'+(t.petitCamion?' checked':'')+' style="width:18px;height:18px;"> Petit camion sup</label>'+
+      '<p class="hint" style="margin:0 0 6px;">Recalculé avec la grille Lapeyre actuelle (Tarifs), puis reporté sur le BL ou la commande en attente.</p>'+
+      '<div class="btn-row" style="gap:6px;"><button class="btn accent col-tarif-ok" data-num="'+escapeHtml(num)+'" style="width:auto;padding:6px 12px;">Recalculer et enregistrer</button><button class="btn ghost col-tarif-ko" data-num="'+escapeHtml(num)+'" style="width:auto;padding:6px 12px;">Annuler</button></div></div>';
+    return;
+  }
+  if(!ok) return;
+  var n = ok.getAttribute('data-num'), col = state.collectes.find(function(x){ return x.numero===n; }); if(!col) return;
+  var v = function(k){ var x = document.getElementById('ct-'+k+'-'+n); return x ? x.value : ''; };
+  ok.disabled = true;
+  try{
+    await lapChargerGrille();
+    var ancien = col.tarifLapeyre || {}, now = new Date().toISOString();
+    var r = lapCalculerTarif(lapGrille, { valeur:v('valeur'), km:v('km'), etages:v('etages'), boites:v('boites'), petitCamion:document.getElementById('ct-pc-'+n).checked });
+    var kmChange = lapNum(v('km'))!==ancien.kmReel;
+    var tarif = Object.assign({}, ancien, r, { grilleMajLe:lapGrille.majLe||'', grilleParDefaut:!lapGrilleEnregistree, calculeLe:now, modifieLe:now, modifiePar:currentIdentity(),
+      distance:kmChange ? { km:lapNum(v('km')), source:'manuel', calculeLe:now } : (ancien.distance||null) });
+    if(fsReady() && collectesColRef) await collectesColRef.doc(n).set({ tarifLapeyre:tarif }, { merge:true });
+    col.tarifLapeyre = tarif;
+    if(col.resultBlNumero && state.bons.some(function(x){ return x.numero===col.resultBlNumero; })) await saveBonPatch(col.resultBlNumero, { tarifLapeyre:tarif });
+    if(col.resultReceptionLabel && fsReady() && configDocRef){   // commande en attente (retour au dépôt)
+      var qs = await configDocRef.collection('receptions').where('data.origineCollecte', '==', n).get();
+      var maj = []; qs.forEach(function(d){ maj.push(d.ref.set({ data:{ tarifLapeyre:tarif } }, { merge:true })); }); await Promise.all(maj);
+    }
+    renderCollecteList(); renderLivList();
+    banner('Tarif '+n+' : '+lapEur(tarif.aFacturerHt)+' HT à facturer'+(tarif.statut==='ok' ? '' : (tarif.statut==='sur_devis' ? ' (sur devis)' : ' (à compléter)')));
+  }catch(e){ console.error('tarif collecte', e); ok.disabled = false; banner('⚠ Tarif non enregistré ('+((e && e.code)||'erreur')+')'); }
+});
 
 // ---------- import d'un agenda Lapeyre (PDF) → un enlèvement par livraison (livraison directe ou retour au dépôt) ----------
 // Le client prépare lui-même sa marchandise : chaque ligne de l'agenda devient une collecte chez le magasin Lapeyre.
@@ -4528,6 +4590,13 @@ function lapRendre(){
     if(l.alertes.length) h += '<div class="sub" style="color:#9a6700;">⚠ '+l.alertes.map(escapeHtml).join(' · ')+'</div>';
     if(l.coche){
       h += '<div style="margin-top:8px;">'+
+        '<div style="margin-bottom:8px;padding:8px;border:2px solid var(--accent);border-radius:9px;background:#f6fbf8;">'+
+          '<div style="font-weight:700;font-size:13.5px;margin-bottom:4px;">💶 Tarification Lapeyre</div>'+
+          '<div class="row2">'+lapChamp(i, 'valeurSaisie', 'Valeur marchandise (€)', l.valeurSaisie, 'inputmode="decimal"')+lapChamp(i, 'km', 'Distance magasin → client (km)', l.km, 'inputmode="decimal"')+'</div>'+
+          '<div class="row2">'+lapChamp(i, 'boites', 'Boîtes de carrelage', l.boites, 'inputmode="numeric"')+
+            '<div class="field" style="margin-bottom:6px;display:flex;align-items:flex-end;"><label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:0 0 8px;font-size:13px;"><input type="checkbox" class="lap-pc" data-i="'+i+'"'+(l.petitCamion?' checked':'')+' style="width:18px;height:18px;"> Petit camion sup</label></div></div>'+
+          '<div id="lap-tarif-'+i+'">'+lapTarifHtml(l)+'</div>'+
+        '</div>'+
         '<div class="field" style="margin-bottom:6px;"><label style="font-size:11.5px;">Destination</label><select class="lap-f" data-i="'+i+'" data-k="destination" style="width:100%;padding:8px;border:1px solid var(--line-strong);border-radius:8px;font-size:14px;background:#fff;">'+
           '<option value="livraison_directe"'+(l.destination==='livraison_directe'?' selected':'')+'>🚚 Livraison directe le jour même</option>'+
           '<option value="retour_depot"'+(l.destination==='retour_depot'?' selected':'')+'>↩️ Retour au dépôt (livraison un autre jour)</option></select></div>'+
@@ -4538,17 +4607,11 @@ function lapRendre(){
         '<div class="row2">'+lapChamp(i, 'poids', 'Poids estimé (kg)', l.poids, 'inputmode="decimal"')+lapChamp(i, 'colis', 'Colis', l.colis, 'inputmode="numeric"')+'</div>'+
         '<div class="row2">'+lapChamp(i, 'etage', 'Étage', l.etage, 'maxlength="2" inputmode="numeric"')+'<div class="field" style="margin-bottom:6px;"><label style="font-size:11.5px;">Date</label><input type="date" class="lap-f" data-i="'+i+'" data-k="date" value="'+escapeHtml(l.date)+'" style="padding:7px 8px;font-size:14px;"></div></div>'+
         lapChamp(i, 'observations', 'Observations (reprises sur le BL)', l.observations)+
-        '<div style="margin-top:8px;padding:8px;border:1px dashed var(--line-strong);border-radius:9px;">'+
-          '<div style="font-weight:600;font-size:13px;margin-bottom:4px;">💶 Tarification Lapeyre</div>'+
-          '<div class="row2">'+lapChamp(i, 'valeurSaisie', 'Valeur marchandise (€)', l.valeurSaisie, 'inputmode="decimal"')+lapChamp(i, 'km', 'Distance magasin → client (km)', l.km, 'inputmode="decimal"')+'</div>'+
-          '<div class="row2">'+lapChamp(i, 'boites', 'Boîtes de carrelage', l.boites, 'inputmode="numeric"')+
-            '<div class="field" style="margin-bottom:6px;display:flex;align-items:flex-end;"><label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:0 0 8px;font-size:13px;"><input type="checkbox" class="lap-pc" data-i="'+i+'"'+(l.petitCamion?' checked':'')+' style="width:18px;height:18px;"> Petit camion sup</label></div></div>'+
-          '<div id="lap-tarif-'+i+'">'+lapTarifHtml(l)+'</div>'+
-        '</div>'+
       '</div>';
     }
     h += '</div>';
   });
+  h += '<div id="lap-total" style="margin-top:12px;font-size:15px;">'+lapTotalHtml()+'</div>';
   h += '<div class="btn-row" style="margin-top:12px;"><button class="btn accent" id="lapCreer" style="width:100%;"'+(aCreer?'':' disabled')+'>Créer '+aCreer+' enlèvement'+(aCreer>1?'s':'')+'</button></div>'+
     '<div class="btn-row"><button class="btn ghost" id="lapAnnuler" style="width:100%;">Annuler</button></div><div id="lapMsg" style="margin-top:8px;font-size:12.5px;"></div>';
   el.innerHTML = h; el.style.display = 'block';
