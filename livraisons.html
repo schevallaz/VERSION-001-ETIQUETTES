@@ -168,6 +168,8 @@
     <button class="tab-btn" data-tab="rdv">Prise de RDV</button>
     <button class="tab-btn" data-tab="tournees">Tournées</button>
     <button class="tab-btn" data-tab="collecte">Collecte marchandise</button>
+    <button class="tab-btn" data-tab="bl">Bons de Livraison</button>
+    <button class="tab-btn" data-tab="bc">Bons de Collecte</button>
   </nav>
   <div id="navFil" class="card" style="display:none;padding:10px 14px;font-size:13px;"></div>
   <div id="navRefusLivr" class="card" style="display:none;"><h2>Accès non prévu</h2><p class="hint" style="margin:0 0 12px;">La navigation publiée ne donne accès à aucun écran de Livraisons pour ton rôle.</p><a href="index.html" class="btn ghost" style="width:auto;text-decoration:none;">← Accueil</a></div>
@@ -253,6 +255,26 @@
     </div>
 
     <div class="card" id="frCard" style="display:none;"></div>
+  </section>
+
+  <!-- ===== TAB: BONS DE LIVRAISON ===== -->
+  <section id="tab-bl" style="display:none;">
+    <div class="card">
+      <h2>🧾 Bons de Livraison</h2>
+      <p class="hint" style="margin:0 0 12px;">Tous les BL : « Modifier » ouvre la gestion complète du BL (informations, contraintes, RDV, validation). La suppression est réservée aux administrateurs : une copie est gardée au journal des suppressions et la marchandise est libérée.</p>
+      <div class="field"><input type="text" id="blTabSearch" placeholder="Rechercher : n° BL, destinataire, ville, code postal, n° de commande..."></div>
+      <div id="blTabList"></div>
+    </div>
+  </section>
+
+  <!-- ===== TAB: BONS DE COLLECTE ===== -->
+  <section id="tab-bc" style="display:none;">
+    <div class="card">
+      <h2>📋 Bons de Collecte</h2>
+      <p class="hint" style="margin:0 0 12px;">Toutes les collectes (enlèvements) : modifie la date, le poids, les colis ou la commande, ou supprime une collecte.</p>
+      <div class="field"><input type="text" id="bcTabSearch" placeholder="Rechercher : n° collecte, magasin, n° de commande, BL..."></div>
+      <div id="bcTabList"></div>
+    </div>
   </section>
 
   <!-- ===== TAB: COLLECTE MARCHANDISE ===== -->
@@ -441,7 +463,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0045';
+var APP_VERSION = '2026.0046';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1191,7 +1213,7 @@ document.getElementById('emporteSearch').addEventListener('input', renderEmporte
 Array.prototype.forEach.call(document.querySelectorAll('.tab-btn'), function(btn){
   btn.addEventListener('click', function(){
     var name = btn.getAttribute('data-tab');
-    ['alivrer','emporte','rdv','tournees','collecte'].forEach(function(t){
+    ['alivrer','emporte','rdv','tournees','collecte','bl','bc'].forEach(function(t){
       document.getElementById('tab-'+t).style.display = (t===name)?'block':'none';
     });
     Array.prototype.forEach.call(document.querySelectorAll('.tab-btn'), function(b){
@@ -1201,6 +1223,8 @@ Array.prototype.forEach.call(document.querySelectorAll('.tab-btn'), function(btn
     if(name==='alivrer') renderLivList();
     if(name==='rdv') renderRdvQueue();
     if(name==='tournees'){ renderTourneesDispo(); renderTourneesPlanifiees(); }
+    if(name==='bl') renderBonsTab();
+    if(name==='bc') renderCollectesTab();
     if(name==='collecte'){ renderCollecteList(); renderPartenairesList(); renderCollecteSourceFields(); renderCollecteDestFields(); }
   });
 });
@@ -1829,7 +1853,7 @@ function roleCompte(a){ if(!a) return 'agent_depot'; if(ROLES_COMPTE.some(functi
 
 // ---------- navigation par tuiles : adaptateur propre à Livraisons ----------
 // Une tuile vise un onglet par livraisons.html#tab=… ; l'accueil en tuiles vit dans Gestion Dépôt (index.html).
-var NAV_ONGLETS_LIVR = ['alivrer','emporte','rdv','tournees','collecte'];
+var NAV_ONGLETS_LIVR = ['alivrer','emporte','rdv','tournees','collecte','bl','bc'];
 function navOngletAutoriseLivr(t){
   if(!navActive() || navRole() === 'manager') return true;
   return !!(nav.cibles['url:livraisons.html#tab='+t] || nav.cibles['url:livraisons.html']);
@@ -2070,6 +2094,7 @@ function rdvInfoHtml(b){
 
 function refreshAllBonLists(){
   renderLivList(); renderEmporteList(); renderRdvQueue(); renderTourneesDispo(); renderTourneesPlanifiees();
+  if(document.getElementById('tab-bl').style.display!=='none') renderBonsTab();
 }
 
 function renderRdvQueue(openNumero){
@@ -4896,6 +4921,163 @@ function frLieuxRetour(inst){
       bls:[], totalColis:frNum(c.colisEstime) };
   });
 }
+
+
+// ---------- onglets « Bons de Livraison » et « Bons de Collecte » : documents en cours, modification, suppression ----------
+var docFiltre = { bl:'encours', bc:'encours' };
+function blEnCours(b){ return ['livre','annule','retourne'].indexOf(b.statut) < 0; }
+function chipsDocs(cle, nEnCours, nTous){
+  return '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">'+[['encours','En cours ('+nEnCours+')'],['tous','Tous ('+nTous+')']].map(function(x){
+    return '<button class="tour-chip doc-filtre'+(docFiltre[cle]===x[0]?' active':'')+'" data-doc="'+cle+'" data-f="'+x[0]+'">'+x[1]+'</button>'; }).join('')+'</div>';
+}
+function renderBonsTab(){
+  var el = document.getElementById('blTabList'); if(!el) return;
+  var q = (document.getElementById('blTabSearch').value||'').trim().toLowerCase(), admin = isAdminUser();
+  var tous = state.bons.slice(), enCours = tous.filter(blEnCours);
+  var items = (docFiltre.bl==='encours' ? enCours : tous).filter(function(b){
+    if(!q) return true; var a = b.contremarqueAdresse || {};
+    return [b.numero, b.contremarque, a.cp, a.ville, b.numeroCommandeEnlevement].join(' ').toLowerCase().indexOf(q) >= 0;
+  }).sort(function(a, b){ return (bonDateLivraison(a)||'9999').localeCompare(bonDateLivraison(b)||'9999') || a.numero.localeCompare(b.numero); });
+  var h = chipsDocs('bl', enCours.length, tous.length);
+  if(!items.length){ el.innerHTML = h+'<div class="empty">Aucun bon de livraison dans cette vue</div>'; return; }
+  h += items.map(function(b){
+    var st = BL_STATUTS[b.statut] || BL_STATUTS.incomplet, a = b.contremarqueAdresse || {}, n = escapeHtml(b.numero), aff = b.affectation || {};
+    var typeLib = b.type==='emporte' ? 'Emporté' : (b.type==='collecte' ? 'Livraison directe après enlèvement' : 'Livraison');
+    return '<div class="hist-item">'+
+      '<div class="hd"><span class="nom" style="color:var(--accent);font-weight:700;">BL '+n+'</span><span style="color:'+st.color+';font-weight:700;font-size:12.5px;">'+st.icon+' '+st.label+'</span></div>'+
+      '<div class="sub"><strong>'+escapeHtml(b.contremarque||'—')+'</strong>'+badgeStatutBL(b)+' · '+escapeHtml([a.cp, a.ville].filter(Boolean).join(' '))+'</div>'+
+      '<div class="sub">'+typeLib+' · '+(bonDateLivraison(b) ? fmtDate(bonDateLivraison(b)) : 'date à définir')+(b.estImperative ? ' <span style="color:#c0392b;font-weight:600;">· impératif</span>' : '')+' · '+(b.poidsTotal||0).toFixed(1)+' kg · '+(b.nbColisTotal||0)+' colis</div>'+
+      (aff.instanceId ? '<div class="sub" style="color:var(--accent);">🚛 Tournée '+escapeHtml(aff.tourneeId||'')+' du '+escapeHtml(fmtDate(aff.date||''))+'</div>' : '')+
+      (b.origineCollecte ? '<div class="sub">📦 Issu de la collecte '+escapeHtml(b.origineCollecte)+(b.numeroCommandeEnlevement ? ' · commande '+escapeHtml(b.numeroCommandeEnlevement) : '')+'</div>' : '')+
+      (b.tarifLapeyre ? lapResumeTarif(b.tarifLapeyre) : '')+
+      '<div class="btn-row" style="gap:6px;flex-wrap:wrap;">'+
+        '<button class="btn ghost blt-modif" data-n="'+n+'" style="width:auto;padding:6px 10px;font-size:12.5px;">✏️ Modifier</button>'+
+        '<button class="btn ghost blt-pdf" data-n="'+n+'" style="width:auto;padding:6px 10px;font-size:12.5px;">📄 PDF</button>'+
+        (admin ? '<button class="btn ghost blt-suppr" data-n="'+n+'" style="width:auto;padding:6px 10px;font-size:12.5px;color:#c0392b;">🗑 Supprimer</button>' : '')+
+      '</div><div id="bltab-panel-'+n+'" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);"></div></div>';
+  }).join('');
+  if(!admin) h += '<div class="hint" style="margin-top:8px;">La suppression d\'un BL est réservée aux administrateurs.</div>';
+  el.innerHTML = h;
+}
+document.getElementById('blTabSearch').addEventListener('input', renderBonsTab);
+document.getElementById('blTabList').addEventListener('click', function(ev){
+  var t = ev.target, f = t.closest('.doc-filtre');
+  if(f){ docFiltre.bl = f.getAttribute('data-f'); renderBonsTab(); return; }
+  var m = t.closest('.blt-modif'), p = t.closest('.blt-pdf'), s = t.closest('.blt-suppr');
+  if(m){ var n = m.getAttribute('data-n'), box = document.getElementById('bltab-panel-'+n); if(box.style.display==='block'){ box.style.display = 'none'; return; } renderBLManagePanel(n, 'bltab-panel-'+n); box.style.display = 'block'; return; }
+  if(p){ var b = state.bons.find(function(x){ return x.numero===p.getAttribute('data-n'); }); if(b) generateBLPdf(b); return; }
+  if(s){ supprimerBLs([s.getAttribute('data-n')]).then(renderBonsTab); }
+});
+
+// ----- Bons de Collecte -----
+function collecteEnCours(c){
+  var b = c.resultBlNumero ? state.bons.find(function(x){ return x.numero===c.resultBlNumero; }) : null;
+  if(b) return blEnCours(b);
+  if(c.destination==='retour_depot'){ var tc = collecteTournee(c); var inst = tc && state.instances.find(function(i){ return i.id===tc.id; }); return !(inst && inst.statut==='terminee'); }
+  return true;
+}
+function renderCollectesTab(){
+  var el = document.getElementById('bcTabList'); if(!el) return;
+  var q = (document.getElementById('bcTabSearch').value||'').trim().toLowerCase();
+  var destLabels = { livraison_directe:'Livraison directe', retour_depot:'Retour au dépôt', regroupement:'Regroupement avec commande' };
+  var tous = (state.collectes||[]).slice(), enCours = tous.filter(collecteEnCours);
+  var items = (docFiltre.bc==='encours' ? enCours : tous).filter(function(c){
+    if(!q) return true; return [c.numero, c.sourceNom, c.numeroCommande, c.descriptionMarchandise, c.resultBlNumero].join(' ').toLowerCase().indexOf(q) >= 0;
+  }).sort(function(a, b){ return (a.dateCollecte||'9999').localeCompare(b.dateCollecte||'9999') || a.numero.localeCompare(b.numero); });
+  var h = chipsDocs('bc', enCours.length, tous.length);
+  if(!items.length){ el.innerHTML = h+'<div class="empty">Aucun bon de collecte dans cette vue</div>'; return; }
+  h += items.map(function(c){
+    var n = escapeHtml(c.numero), tc = collecteTournee(c), sa = c.sourceAdresse || {};
+    return '<div class="hist-item">'+
+      '<div class="hd"><span class="nom" style="color:var(--accent);font-weight:700;">Collecte '+n+'</span><span class="date">'+(c.dateCollecte ? fmtDate(c.dateCollecte) : 'date à définir')+(c.creneauCollecte ? ' · '+escapeHtml(c.creneauCollecte) : '')+'</span></div>'+
+      '<div class="sub">Chez <strong>'+escapeHtml(c.sourceNom||'—')+'</strong>'+(sa.ville ? ' · '+escapeHtml([sa.cp, sa.ville].filter(Boolean).join(' ')) : '')+' → '+(destLabels[c.destination]||c.destination||'')+'</div>'+
+      '<div class="sub">'+(c.poidsEstime||0)+' kg · '+(c.colisEstime||0)+' colis'+(c.numeroCommande ? ' · commande <strong>'+escapeHtml(c.numeroCommande)+'</strong>' : '')+(c.descriptionMarchandise ? ' · '+escapeHtml(c.descriptionMarchandise) : '')+'</div>'+
+      (tc ? '<div class="sub" style="color:var(--accent);">🚛 Tournée '+escapeHtml(tc.tourneeId)+' du '+escapeHtml(fmtDate(tc.date))+(tc.ordre ? ' · étape '+tc.ordre : '')+'</div>' : '<div class="sub" style="color:#9a6700;">⏳ Pas encore dans une tournée</div>')+
+      (c.resultBlNumero ? '<div class="sub">→ BL '+escapeHtml(c.resultBlNumero)+'</div>' : '')+(c.resultReceptionLabel ? '<div class="sub">→ Étiquette '+escapeHtml(c.resultReceptionLabel)+' (CDE en attente)</div>' : '')+
+      (c.tarifLapeyre ? lapResumeTarif(c.tarifLapeyre) : '')+
+      '<div class="btn-row" style="gap:6px;flex-wrap:wrap;">'+
+        '<button class="btn ghost bct-modif" data-n="'+n+'" style="width:auto;padding:6px 10px;font-size:12.5px;">✏️ Modifier</button>'+
+        '<button class="btn ghost bct-suppr" data-n="'+n+'" style="width:auto;padding:6px 10px;font-size:12.5px;color:#c0392b;">🗑 Supprimer</button>'+
+      '</div><div id="bctab-form-'+n+'"></div></div>';
+  }).join('');
+  el.innerHTML = h;
+}
+function formCollecteHtml(c){
+  var n = escapeHtml(c.numero), ch = function(k, lib, v, type){ return '<div class="field" style="margin-bottom:6px;"><label style="font-size:11.5px;">'+lib+'</label><input type="'+(type||'text')+'" id="bcf-'+k+'-'+n+'" value="'+escapeHtml(v===undefined||v===null?'':String(v))+'" style="padding:7px 8px;font-size:14px;"></div>'; };
+  return '<div style="margin-top:8px;padding:8px;border:2px solid var(--accent);border-radius:9px;background:#f6fbf8;">'+
+    '<div class="row2">'+ch('date', 'Date d\'enlèvement', c.dateCollecte, 'date')+ch('creneau', 'Créneau', c.creneauCollecte)+'</div>'+
+    '<div class="row2">'+ch('poids', 'Poids (kg)', c.poidsEstime)+ch('colis', 'Colis', c.colisEstime)+'</div>'+
+    ch('commande', 'N° de commande', c.numeroCommande)+ch('desc', 'Marchandise', c.descriptionMarchandise)+
+    '<p class="hint" style="margin:0 0 6px;">Le poids et les colis sont reportés sur le BL (livraison directe) ou sur la commande en attente (retour au dépôt). La date n\'est reportée sur le BL que s\'il n\'est pas encore dans une tournée.</p>'+
+    '<div class="btn-row" style="gap:6px;"><button class="btn accent bct-ok" data-n="'+n+'" style="width:auto;padding:6px 12px;">Enregistrer</button><button class="btn ghost bct-ko" data-n="'+n+'" style="width:auto;padding:6px 12px;">Annuler</button></div></div>';
+}
+async function enregistrerCollecteModif(num, btn){
+  var c = (state.collectes||[]).find(function(x){ return x.numero===num; }); if(!c) return;
+  var v = function(k){ var x = document.getElementById('bcf-'+k+'-'+num); return x ? x.value.trim() : ''; };
+  var poids = parseFloat(v('poids').replace(',', '.'))||0, colis = parseInt(v('colis'),10)||0, date = v('date'), avert = [];
+  var patch = { dateCollecte:date, creneauCollecte:v('creneau'), poidsEstime:poids, colisEstime:colis, numeroCommande:v('commande'), descriptionMarchandise:v('desc'), modifieLe:new Date().toISOString(), modifiePar:currentIdentity() };
+  btn.disabled = true;
+  try{
+    if(fsReady() && collectesColRef) await collectesColRef.doc(num).set(patch, { merge:true });
+    Object.assign(c, patch);
+    // report sur le BL de la livraison directe
+    var b = c.resultBlNumero ? state.bons.find(function(x){ return x.numero===c.resultBlNumero; }) : null;
+    if(b && b.statut!=='livre'){
+      var cmds = (b.commandes||[]).map(function(cm){ return (cm.labelNumber===num) ? Object.assign({}, cm, { poids:poids, colis:colis }) : cm; });
+      var pb = { commandes:cmds, poidsTotal:cmds.reduce(function(s, cm){ return s+(parseFloat(cm.poids)||0); }, 0), nbColisTotal:cmds.reduce(function(s, cm){ return s+(parseInt(cm.colis,10)||0); }, 0) };
+      if(c.numeroCommande) pb.numeroCommandeEnlevement = c.numeroCommande;
+      if(date && date!==bonDateLivraison(b)){
+        if(b.affectation && b.affectation.instanceId) avert.push('BL '+b.numero+' déjà dans une tournée : sa date n\'a pas été changée');
+        else { pb.dateLivraisonPrevue = date; pb.dateSouhaitee = date; if(b.estImperative) pb.dateImperative = date; }
+      }
+      if(b.statut==='incomplet' || b.statut==='complet'){ var essai = Object.assign({}, b, pb); pb.statut = controlerBL(essai).complet ? 'complet' : 'incomplet'; }
+      await saveBonPatch(b.numero, pb);
+    }
+    // report sur la commande en attente (retour au dépôt)
+    if(c.resultReceptionLabel && fsReady() && configDocRef){
+      var qs = await configDocRef.collection('receptions').where('data.origineCollecte', '==', num).get(), maj = [];
+      qs.forEach(function(d){ maj.push(d.ref.set({ data:{ poids:String(poids), colis:String(colis) } }, { merge:true })); });
+      await Promise.all(maj);
+    }
+    renderCollectesTab(); renderCollecteList(); refreshAllBonLists();
+    banner('Collecte '+num+' enregistrée'+(avert.length ? ' — ⚠ '+avert.join(' ; ') : ''));
+  }catch(e){ console.error('modification collecte', e); btn.disabled = false; banner('⚠ Enregistrement impossible ('+((e && e.code)||'erreur')+')'); }
+}
+async function supprimerCollecte(num){
+  var c = (state.collectes||[]).find(function(x){ return x.numero===num; }); if(!c) return;
+  var lies = [];
+  if(c.resultBlNumero) lies.push('le BL '+c.resultBlNumero);
+  if(c.resultReceptionLabel) lies.push('la commande '+c.resultReceptionLabel+' (CDE en attente)');
+  if(!confirm('Supprimer la collecte '+num+' (chez '+(c.sourceNom||'—')+') ?'+(lies.length ? '\n\nCe qu\'elle a créé n\'est pas supprimé : '+lies.join(' et ')+'. Supprime-les à part si besoin (BL : onglet Bons de Livraison).' : ''))) return;
+  try{
+    if(fsReady() && collectesColRef){
+      var docs = await collectesColRef.doc(num).collection('documents').get(), ids = [];
+      docs.forEach(function(d){ ids.push(d.id); });
+      for(var i = 0; i < ids.length; i++) await collectesColRef.doc(num).collection('documents').doc(ids[i]).delete();
+      await collectesColRef.doc(num).delete();
+    }
+    state.collectes = state.collectes.filter(function(x){ return x.numero!==num; });
+    // retirée de la feuille de route d'une tournée encore modifiable
+    for(var k = 0; k < state.instances.length; k++){
+      var inst = state.instances[k], fr = inst.feuilleRoute;
+      if(fr && fr.etapes && fr.etapes.some(function(e){ return e.type==='chargement' && e.collecte===num; }) && instanceModifiable(inst)){
+        fr.etapes = fr.etapes.filter(function(e){ return !(e.type==='chargement' && e.collecte===num); }); await saveInstance(inst);
+      }
+    }
+    renderCollectesTab(); renderCollecteList();
+    banner('Collecte '+num+' supprimée');
+  }catch(e){ console.error('suppression collecte', e); banner('⚠ Suppression impossible ('+((e && e.code) || 'erreur')+')'); }
+}
+document.getElementById('bcTabSearch').addEventListener('input', renderCollectesTab);
+document.getElementById('bcTabList').addEventListener('click', function(ev){
+  var t = ev.target, f = t.closest('.doc-filtre');
+  if(f){ docFiltre.bc = f.getAttribute('data-f'); renderCollectesTab(); return; }
+  var m = t.closest('.bct-modif'), s = t.closest('.bct-suppr'), ok = t.closest('.bct-ok'), ko = t.closest('.bct-ko');
+  if(m){ var n = m.getAttribute('data-n'), box = document.getElementById('bctab-form-'+n), c = state.collectes.find(function(x){ return x.numero===n; }); if(!box || !c) return; box.innerHTML = box.innerHTML ? '' : formCollecteHtml(c); return; }
+  if(ko){ document.getElementById('bctab-form-'+ko.getAttribute('data-n')).innerHTML = ''; return; }
+  if(ok){ enregistrerCollecteModif(ok.getAttribute('data-n'), ok); return; }
+  if(s) supprimerCollecte(s.getAttribute('data-n'));
+});
 
 // ---------- tarification des positions Lapeyre : grille (onglet Tarifs) + distance magasin → client final ----------
 var lapGrille = null, lapGrilleEnregistree = false, lapGeoCache = {}, lapRouteCache = {};

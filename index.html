@@ -13876,7 +13876,8 @@ function migrerMenusVersTuiles(){
   L(livraisons, [
     T('livraisons.alivrer', 'Commandes à livrer', '🚚', U('livraisons.html#tab=alivrer')), T('livraisons.emporte', 'Commandes emporté', '🛍️', U('livraisons.html#tab=emporte')),
     T('livraisons.rdv', 'Prise de RDV', '📞', U('livraisons.html#tab=rdv')), T('livraisons.tournees', 'Tournées', '🗺️', U('livraisons.html#tab=tournees')),
-    T('livraisons.collecte', 'Collecte marchandise', '📦', U('livraisons.html#tab=collecte'))
+    T('livraisons.collecte', 'Collecte marchandise', '📦', U('livraisons.html#tab=collecte')),
+    T('livraisons.bl', 'Bons de Livraison', '🧾', U('livraisons.html#tab=bl')), T('livraisons.bc', 'Bons de Collecte', '📋', U('livraisons.html#tab=bc'))
   ]);
   var exploitation = T('exploitation', 'Exploitation', '🚚', C, { roles: ['exploitant'] });
   L(exploitation, [planning, activite, T('contremarques', 'Contremarques', '🏠', E('contremarques'), { module: 'contremarques' }), clients, livraisons, suivi]);
@@ -14315,7 +14316,7 @@ document.addEventListener('click', function(ev){ if(ev.target.closest && ev.targ
 function navLireInterrupteurIndex(d){ state.navigationTuiles = !!(d && d.navigationTuiles === true); if(nav.adaptateur) navDefinirInterrupteur(navInterrupteurCompte(d && d.globalSecurity && d.globalSecurity.accounts)); }
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0142';
+var APP_VERSION = '2026.0143';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
