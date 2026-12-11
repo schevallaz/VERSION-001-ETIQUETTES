@@ -306,6 +306,10 @@ function etapeFaite(e){
   if(e.type==='livraison'){ var et = etatBL(e.bl); return et==='livre' || et==='echec'; }
   if(e.type==='chargement') return etatLieu(e.lieuKey)!=='a_faire';
   if(e.type==='agence' && e.role==='depart') return !e.lieuKey || etatLieu(e.lieuKey)!=='a_faire';
+  if(e.type==='pause'){   // une pause est « passée » dès qu'une étape qui la suit est commencée
+    var et = S.tournee.etapes || [], i = et.indexOf(e);
+    return et.slice(i+1).some(function(x){ return x.type==='livraison' ? etatBL(x.bl)!=='a_faire' : (x.type==='chargement' ? etatLieu(x.lieuKey)!=='a_faire' : false); });
+  }
   return false;
 }
 function etapeAgenceHtml(e, premierDepot){
@@ -349,9 +353,11 @@ function renderEcranFeuille(){
   var depotMontre = false;
   etapes.forEach(function(e, i){
     var fait = etapeFaite(e), estCourante = i===courante;
-    var lib = e.type==='livraison' ? 'Livraison' : (e.type==='chargement' ? 'Chargement' : 'Agence');
-    h += '<div style="margin:16px 0 -4px;font-weight:800;font-size:13px;color:'+(estCourante ? 'var(--accent)' : 'var(--soft)')+';">'+(fait ? '✓ ' : (estCourante ? '▶ ' : ''))+'ÉTAPE '+(i+1)+'/'+etapes.length+' · '+lib.toUpperCase()+(estCourante ? ' — EN COURS' : '')+'</div>';
-    if(e.type==='agence'){ var premier = !depotMontre && e.lieuKey==='depot'; if(premier) depotMontre = true; h += etapeAgenceHtml(e, premier); }
+    var lib = e.type==='livraison' ? 'Livraison' : (e.type==='chargement' ? 'Chargement' : (e.type==='pause' ? 'Pause' : 'Agence'));
+    h += '<div style="margin:16px 0 -4px;font-weight:800;font-size:13px;color:'+(estCourante ? 'var(--accent)' : 'var(--soft)')+';">'+(fait ? '✓ ' : (estCourante ? '▶ ' : ''))+'ÉTAPE '+(i+1)+'/'+etapes.length+' · '+lib.toUpperCase()+(e.heure ? ' · ≈ '+esc(e.heure) : '')+(estCourante ? ' — EN COURS' : '')+'</div>';
+    if(e.type==='pause'){
+      h += '<div class="card" style="border-left:5px solid #7a5af8;"><strong>☕ PAUSE — '+esc(e.minutes||0)+' MIN</strong><div class="ligne">Pause réglementaire prévue ici'+(e.heure ? ', vers '+esc(e.heure) : '')+', à la fin de l\'étape précédente.</div></div>';
+    } else if(e.type==='agence'){ var premier = !depotMontre && e.lieuKey==='depot'; if(premier) depotMontre = true; h += etapeAgenceHtml(e, premier); }
     else if(e.type==='chargement'){
       var lieu = (S.tournee.enlevements||[]).find(function(x){ return x.lieuKey===e.lieuKey; });
       h += lieu ? lieuCardHtml(lieu) : '<div class="card">Chargement '+esc(e.collecte||'')+'</div>';
