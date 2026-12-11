@@ -190,7 +190,7 @@ function modifsNonVues(){
   if(v <= vu) return [];
   return (S.tournee.modifications||[]).filter(function(m){ return m.version > vu; });
 }
-var LIB_MODIF = { ajout: 'BL ajouté', retrait: 'BL retiré', modification: 'BL modifié', envoi: 'Tournée envoyée' };
+var LIB_MODIF = { ajout: 'BL ajouté', retrait: 'BL retiré', modification: 'BL modifié', envoi: 'Tournée envoyée', ordre: 'Ordre de passage modifié' };
 async function acquitter(){
   var v = S.tournee.version||1;
   ls(cleVue(), String(v));
@@ -240,6 +240,7 @@ function render(){
     if(!lieux.length){ ls(cleDemarree(), '1'); ls(cleEcran(), 'livraisons'); renderEcranLivraisons(); return; }
     document.getElementById('app').innerHTML = ecranDemarrageHtml(t); wirerEcranDemarrage(); return;
   }
+  if((t.etapes||[]).length){ renderEcranFeuille(); return; }   // feuille de route : étapes dans l'ordre (chargements et livraisons mêlés)
   var ecran = ecranActuel==='auto' ? (ls(cleEcran())||'livraisons') : ecranActuel;
   if(ecran==='enlevements'){ document.getElementById('app').innerHTML = ecranEnlevementsHtml(); wirerEcranEnlevements(); return; }
   renderEcranLivraisons();
@@ -291,6 +292,75 @@ function renderEcranLivraisons(){
   document.getElementById('app').innerHTML = h;
   var btnEnl = document.getElementById('btnVoirEnlevements');
   if(btnEnl) btnEnl.addEventListener('click', function(){ ecranActuel = 'enlevements'; ls(cleEcran(), 'enlevements'); render(); });
+  Array.prototype.forEach.call(document.querySelectorAll('.bl-resume'), function(el){
+    el.addEventListener('click', function(){ el.parentNode.classList.toggle('ouvert'); });
+  });
+  var ack = document.getElementById('btnAck');
+  if(ack) ack.addEventListener('click', acquitter);
+  majBadgeSync();
+}
+
+
+// ================= Feuille de route : une seule liste d'étapes dans l'ordre fixé par l'exploitation =================
+function etapeFaite(e){
+  if(e.type==='livraison'){ var et = etatBL(e.bl); return et==='livre' || et==='echec'; }
+  if(e.type==='chargement') return etatLieu(e.lieuKey)!=='a_faire';
+  if(e.type==='agence' && e.role==='depart') return !e.lieuKey || etatLieu(e.lieuKey)!=='a_faire';
+  return false;
+}
+function etapeAgenceHtml(e, premierDepot){
+  var titre = e.role==='depart' ? '🏠 DÉPART AGENCE' : (e.role==='retour' ? '🏠 RETOUR AGENCE' : '🏠 PASSAGE AGENCE');
+  var h = '<div class="card" style="border-left:5px solid #333;"><strong>'+titre+'</strong>';
+  if(e.adresse && e.adresse.adresse1) h += '<div class="ligne">'+esc([e.adresse.adresse1, [e.adresse.cp, e.adresse.ville].filter(Boolean).join(' ')].filter(Boolean).join(' — '))+'</div>';
+  if((e.dechargerCollectes||[]).length) h += '<div class="lbl" style="margin-top:8px;">↩ Décharger au dépôt</div>'+e.dechargerCollectes.map(function(c){
+    var l = (S.tournee.enlevements||[]).find(function(x){ return x.lieuKey==='collecte_'+c; });
+    return '<div class="ligne">'+esc(l ? l.nom : c)+(l && l.lignes[0] ? ' — '+esc(l.lignes[0].labelNumber||'')+' · '+esc(l.totalColis||0)+' colis' : '')+'</div>';
+  }).join('');
+  if((e.chargerBLs||[]).length){
+    h += '<div class="lbl" style="margin-top:8px;">📦 Charger au dépôt pour la suite</div>'+e.chargerBLs.map(function(n){
+      var b = S.bls.find(function(x){ return x.numero===n; });
+      return '<div class="ligne">BL '+esc(n)+(b ? ' — '+esc(b.destinataire||'')+' · '+esc(b.colis||0)+' colis' : '')+'</div>';
+    }).join('');
+  }
+  if(e.role==='retour') h += '<div class="ligne" style="margin-top:6px;">Fin de la tournée.</div>';
+  h += '</div>';
+  if(premierDepot){ var lieu = (S.tournee.enlevements||[]).find(function(x){ return x.lieuKey==='depot'; }); if(lieu) h += lieuCardHtml(lieu); }
+  return h;
+}
+function renderEcranFeuille(){
+  var t = S.tournee, c = compteurs(), n = S.bls.length, modifs = modifsNonVues(), etapes = t.etapes || [];
+  var h = '<div class="brand">STLS · Ma tournée</div>'+
+    '<div class="titre">TOURNÉE '+esc(t.tourneeId)+'</div>'+
+    '<div class="sous">'+esc(fmtDateLong(t.date))+(t.referentiel && t.referentiel.heureDebut ? ' · '+esc(t.referentiel.heureDebut)+'–'+esc(t.referentiel.heureFin) : '')+'</div>'+
+    '<div class="sous">Livreur : <strong>'+esc(t.livreurNom||'—')+'</strong>'+(t.vehicule ? ' · '+esc(t.vehicule) : '')+(t.kmPrevus ? ' · '+esc(String(t.kmPrevus).replace('.', ','))+' km prévus' : '')+'</div>';
+  if(S.hors) h += '<div class="bandeau warn">Hors connexion — données du '+esc(S.majLe ? fmtDate(S.majLe)+' '+new Date(S.majLe).toTimeString().slice(0,5) : '?')+'. Elles se mettront à jour au retour du réseau.</div>';
+  h += '<div class="sync-badge" id="syncBadge"></div>';
+  if(t.statut==='annulee') h += '<div class="bandeau err">Cette tournée a été annulée par l\'exploitation.</div>';
+  if(modifs.length){
+    h += '<div class="bandeau warn">⚠ Ta tournée a été modifiée<br>'+modifs.map(function(m){ return '• '+esc(LIB_MODIF[m.type]||m.type)+(m.bl ? ' : '+esc(m.bl) : ''); }).join('<br>')+
+      '<br><button class="btn" id="btnAck">J\'ai pris connaissance</button></div>';
+  }
+  var faites = etapes.filter(etapeFaite).length, courante = -1;
+  etapes.forEach(function(e, i){ if(courante<0 && !etapeFaite(e) && (e.type!=='agence' || (e.role==='depart' && e.lieuKey))) courante = i; });
+  h += '<div class="card"><div class="total">'+etapes.length+' ÉTAPES · '+n+' LIVRAISON'+(n>1?'S':'')+'</div><div class="compteurs">'+
+    '<div>🟢 '+c.livre+' livrée'+(c.livre>1?'s':'')+'</div><div>🟠 '+c.en_cours+' en cours</div>'+
+    '<div>🔴 '+c.echec+' en échec</div><div>⚪ '+c.a_faire+' restante'+(c.a_faire>1?'s':'')+'</div></div>'+
+    '<div class="maj">Mis à jour à '+esc(S.majLe ? new Date(S.majLe).toTimeString().slice(0,5) : '')+'</div></div>';
+  var depotMontre = false;
+  etapes.forEach(function(e, i){
+    var fait = etapeFaite(e), estCourante = i===courante;
+    var lib = e.type==='livraison' ? 'Livraison' : (e.type==='chargement' ? 'Chargement' : 'Agence');
+    h += '<div style="margin:16px 0 -4px;font-weight:800;font-size:13px;color:'+(estCourante ? 'var(--accent)' : 'var(--soft)')+';">'+(fait ? '✓ ' : (estCourante ? '▶ ' : ''))+'ÉTAPE '+(i+1)+'/'+etapes.length+' · '+lib.toUpperCase()+(estCourante ? ' — EN COURS' : '')+'</div>';
+    if(e.type==='agence'){ var premier = !depotMontre && e.lieuKey==='depot'; if(premier) depotMontre = true; h += etapeAgenceHtml(e, premier); }
+    else if(e.type==='chargement'){
+      var lieu = (S.tournee.enlevements||[]).find(function(x){ return x.lieuKey===e.lieuKey; });
+      h += lieu ? lieuCardHtml(lieu) : '<div class="card">Chargement '+esc(e.collecte||'')+'</div>';
+    } else {
+      var b = S.bls.find(function(x){ return x.numero===e.bl; });
+      if(b) h += blHtml(b);
+    }
+  });
+  document.getElementById('app').innerHTML = h;
   Array.prototype.forEach.call(document.querySelectorAll('.bl-resume'), function(el){
     el.addEventListener('click', function(){ el.parentNode.classList.toggle('ouvert'); });
   });
