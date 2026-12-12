@@ -463,7 +463,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0046';
+var APP_VERSION = '2026.0047';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -847,7 +847,6 @@ async function loadGlobalSecurity(){
     if(snap.exists){
       var d = snap.data();
       globalSecurity = d.globalSecurity || globalSecurity;
-      state.navigationTuiles = d.navigationTuiles === true;   // interrupteur de la navigation par tuiles (éteint par défaut)
       state.agenciesList = d.agenciesList || [];
       state.siegesList = d.siegesList || [];
       return true;
@@ -1562,10 +1561,7 @@ async function startForAgency(code){
   renderPartenairesList();
   renderCollecteList();
   document.getElementById('accessGateOverlay').style.display = 'none'; // seulement une fois toutes les données chargées
-  var compteNav = currentAccount();
-  state.role = roleCompte(compteNav);
-  // tuiles actives pour tous (interrupteur global) ou pour ce compte seulement (essai)
-  nav.interrupteur = !!state.navigationTuiles || !!(compteNav && compteNav.navigationTuiles === true);
+  state.role = roleCompte(currentAccount());   // le rôle décide des onglets ouverts (navigation par tuiles publiée)
   navDemarrer(navAdaptateurLivr, fsReady() ? db : null);
   navOngletDepuisHashLivr();
   ouvrirBLDepuisUrl();
@@ -1591,13 +1587,12 @@ function ouvrirBLDepuisUrl(){
 // Pour vérifier que les deux copies sont à jour, comparer NAV_MOTEUR_VERSION (affichée en bas de chaque page).
 // Le moteur ne contient aucune logique métier : il lit la navigation publiée, calcule l'arbre visible pour le
 // rôle du compte, dessine les tuiles et confie l'ouverture d'un écran à l'adaptateur de la page.
-var NAV_MOTEUR_VERSION = '1.0.0';
+var NAV_MOTEUR_VERSION = '1.1.0';
 var NAV_RACINE = 'racine';
 var NAV_PROFONDEUR_MAX = 3;
 var NAV_ROLES = ['agent_depot', 'exploitant', 'manager'];
 var NAV_CACHE_CLE = 'stls-nav-publiee';
-var NAV_APERCU_CLE = 'stls-nav-apercu';
-var nav = { donnees: null, arbre: [], cibles: {}, chemin: [], adaptateur: null, desabo: null, interrupteur: false };
+var nav = { donnees: null, arbre: [], cibles: {}, chemin: [], adaptateur: null, desabo: null, recu: false };   // recu : la version publiée a été lue au moins une fois
 
 function navEsc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
 
@@ -1722,14 +1717,11 @@ function navTrouver(chemin){
   return n;
 }
 
-// ---- état : interrupteur, rôle, données publiées ----
+// ---- état : rôle, données publiées ----
 function navRole(){ return (nav.adaptateur && nav.adaptateur.role && nav.adaptateur.role()) || 'agent_depot'; }
-function navApercu(){ try{ return sessionStorage.getItem(NAV_APERCU_CLE) === '1'; }catch(e){ return false; } }
-// la navigation par tuiles ne remplace l'ancienne que si l'interrupteur est allumé (ou l'aperçu d'un manager)
-// ET qu'une navigation publiée existe : sans elle, personne n'est jamais bloqué
+// la navigation par tuiles est la seule navigation : elle est active dès qu'une version publiée donne au moins une tuile au rôle
 function navActive(){
-  var allume = nav.interrupteur || (navApercu() && navRole() === 'manager');
-  return !!(allume && nav.donnees && nav.donnees.tuiles.length && nav.arbre.length);
+  return !!(nav.donnees && nav.donnees.tuiles.length && nav.arbre.length);
 }
 // garde d'accès : une cible ne s'ouvre que si elle figure dans l'arbre visible du rôle
 function navPeutOuvrir(route){
@@ -1746,20 +1738,9 @@ function navAppliquer(donnees){
   if(nav.chemin.length && !navTrouver(nav.chemin)) nav.chemin = [];
   if(nav.adaptateur && nav.adaptateur.changement) nav.adaptateur.changement(navActive());
 }
-function navDefinirInterrupteur(v){
-  var avant = navActive();
-  nav.interrupteur = !!v;
-  if(avant !== navActive() && nav.adaptateur && nav.adaptateur.changement) nav.adaptateur.changement(navActive());
-}
 // démarrage : cache du navigateur d'abord (affichage immédiat), puis écoute en direct de la version publiée
 function navDemarrer(adaptateur, db){
   nav.adaptateur = adaptateur;
-  // aperçu réservé aux managers, sur cet onglet du navigateur seulement : ?tuiles=1 pour l'allumer, ?tuiles=0 pour l'éteindre
-  try{
-    var q = new URLSearchParams(location.search).get('tuiles');
-    if(q === '1') sessionStorage.setItem(NAV_APERCU_CLE, '1');
-    if(q === '0') sessionStorage.removeItem(NAV_APERCU_CLE);
-  }catch(e){}
   try{ var c = localStorage.getItem(NAV_CACHE_CLE); if(c) navAppliquer(JSON.parse(c)); else navAppliquer(null); }catch(e){ navAppliquer(null); }
   if(nav.desabo){ try{ nav.desabo(); }catch(e){} nav.desabo = null; }
   if(!db) return;
@@ -1767,8 +1748,9 @@ function navDemarrer(adaptateur, db){
     nav.desabo = db.collection('stls_navigation').doc('publiee').onSnapshot(function(snap){
       var d = snap.exists ? snap.data() : null;
       try{ if(d) localStorage.setItem(NAV_CACHE_CLE, JSON.stringify(navNormaliser(d))); else localStorage.removeItem(NAV_CACHE_CLE); }catch(e){}
+      nav.recu = true;
       navAppliquer(d);
-    }, function(e){ console.warn('Navigation par tuiles : lecture impossible', e && e.code); });
+    }, function(e){ console.warn('Navigation par tuiles : lecture impossible', e && e.code); nav.recu = true; if(nav.adaptateur && nav.adaptateur.changement) nav.adaptateur.changement(navActive()); });
   }catch(e){ console.warn('Navigation par tuiles : écoute impossible', e); }
 }
 function navArreter(){ if(nav.desabo){ try{ nav.desabo(); }catch(e){} nav.desabo = null; } }
