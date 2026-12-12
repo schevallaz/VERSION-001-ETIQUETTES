@@ -104,6 +104,9 @@
   .liv-per-ctl{display:none;align-items:center;gap:6px;flex-wrap:wrap;font-size:13.5px;}
   .liv-per-ctl input{padding:7px 9px;border:1px solid var(--line-strong);border-radius:8px;font:inherit;font-size:14px;background:#fff;}
   .liv-fl{border:1px solid var(--line-strong);background:#fff;border-radius:8px;width:34px;height:34px;font-size:18px;cursor:pointer;}
+  .liv-carte-btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line-strong);background:#fff;border-radius:9px;padding:7px 12px;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;}
+  .liv-badge{display:inline-block;min-width:20px;padding:1px 6px;border-radius:10px;background:var(--accent);color:#fff;font-size:12px;text-align:center;}
+  .liv-pt,.liv-cluster{background:none;border:0;}
   .liv-auj{border:0;background:none;color:var(--accent);font:inherit;font-size:13px;text-decoration:underline;cursor:pointer;}
   .bl-ligne{display:grid;grid-template-columns:auto 92px minmax(0,1.3fr) minmax(0,1fr) auto auto;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:6px;font-size:13.5px;}
   .bl-ligne .d{font-weight:700;white-space:nowrap;}
@@ -365,8 +368,11 @@
       <h2>Commandes à Livrer</h2>
       <p class="hint" id="livDepotLine" style="margin:0 0 14px;"></p>
       <div class="liv-periode">
-        <div class="liv-seg" role="group" aria-label="Période d'affichage">
-          <button type="button" data-livper="tout">Tout</button><button type="button" data-livper="jour">Jour</button><button type="button" data-livper="semaine">Semaine</button><button type="button" data-livper="sansdate">Sans date</button>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+          <div class="liv-seg" role="group" aria-label="Période d'affichage">
+            <button type="button" data-livper="tout">Tout</button><button type="button" data-livper="jour">Jour</button><button type="button" data-livper="semaine">Semaine</button><button type="button" data-livper="sansdate">Sans date</button>
+          </div>
+          <button type="button" class="liv-carte-btn" id="btnLivCarte" title="Voir sur une carte les BL de la date sélectionnée">🗺️ Carte <span class="liv-badge" id="livCarteNb">0</span></button>
         </div>
         <div class="liv-per-ctl" id="livPerJour"><button type="button" class="liv-fl" data-livpas="-1" title="Jour précédent">‹</button><input type="date" id="livJour"><button type="button" class="liv-fl" data-livpas="1" title="Jour suivant">›</button><button type="button" class="liv-auj" data-livauj>Aujourd'hui</button></div>
         <div class="liv-per-ctl" id="livPerSemaine"><button type="button" class="liv-fl" data-livpas="-7" title="Semaine précédente">‹</button><span>Semaine n°</span><input type="number" id="livSemNum" min="1" max="53" style="width:64px;"><input type="number" id="livSemAn" min="2020" max="2100" style="width:82px;"><button type="button" class="liv-fl" data-livpas="7" title="Semaine suivante">›</button><button type="button" class="liv-auj" data-livauj>Cette semaine</button></div>
@@ -395,6 +401,22 @@
   </section>
   <div id="navMoteurVersion" class="hint" style="text-align:center;margin:18px 0 8px;font-size:11px;"></div>
 
+</div>
+<div id="livCarteOv" style="display:none;position:fixed;inset:0;z-index:60;background:#fff;flex-direction:column;">
+  <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--line);">
+    <button type="button" class="liv-fl" data-livcartepas="-1" title="Période précédente">‹</button>
+    <strong id="livCarteTitre" style="font-size:15px;"></strong>
+    <button type="button" class="liv-fl" data-livcartepas="1" title="Période suivante">›</button>
+    <span class="hint" id="livCarteResume" style="margin:0;"></span>
+    <button type="button" id="livCarteErreurs" style="display:none;border:1px solid #f0c36d;background:#fff7e0;color:#8a5a00;border-radius:8px;padding:5px 10px;font:inherit;font-size:13px;cursor:pointer;"></button>
+    <span style="flex:1;"></span>
+    <button type="button" class="btn primary" id="livCarteFermer" style="width:auto;padding:7px 14px;">Fermer</button>
+  </div>
+  <div id="livCarteErreursListe" style="display:none;max-height:30vh;overflow:auto;padding:6px 14px;font-size:13px;border-bottom:1px solid var(--line);background:#fffaf0;"></div>
+  <div style="position:relative;flex:1;min-height:0;">
+    <div id="livCarteMap" style="position:absolute;inset:0;"></div>
+    <div id="livCarteLegende" style="position:absolute;left:10px;bottom:22px;z-index:500;background:rgba(255,255,255,.95);border-radius:9px;padding:8px 10px;width:230px;font-size:12px;box-shadow:0 1px 4px rgba(0,0,0,.25);"></div>
+  </div>
 </div>
 <div class="save-banner" id="saveBanner"></div>
 <script>
@@ -488,7 +510,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0048';
+var APP_VERSION = '2026.0049';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -874,6 +896,7 @@ async function loadGlobalSecurity(){
       globalSecurity = d.globalSecurity || globalSecurity;
       state.agenciesList = d.agenciesList || [];
       state.siegesList = d.siegesList || [];
+      state.echellePoids = d.echelleCartePoids || null;   // échelle de couleurs de la carte, réglée dans Gestion Dépôt › Paramètres
       return true;
     }
     state.lastGlobalConfigError = 'absent';
@@ -1260,6 +1283,8 @@ function renderLivList(){
   renderSortiesEnAttenteBL();
   livMajControlesPeriode();
   renderBonList({ elId:'livList', searchId:'livSearch', typeFilter: function(t){ return t!=='emporte'; }, checkboxes:true, ficheSortieRowId:'livFicheSortieRow', resume:true, periode:true });
+  livCarteMajBadge();
+  if(livCarte.ouverte) livCarteDessiner();
 }
 
 // ---------- Commandes à livrer : période d'affichage (tout, jour, n° de semaine, sans date) et affichage résumé ----------
@@ -1331,6 +1356,193 @@ document.getElementById('livJour').addEventListener('change', function(){ if(thi
     livPeriode.ref = livLundiSemaine(an, num); livSauverPeriode(); renderLivList();
   });
 });
+
+// ---------- échelle de poids de la carte des livraisons (copie identique dans index.html et livraisons.html) ----------
+// Paliers { min, max (null = sans limite), couleur } ; avec « dégradé », la couleur glisse en continu d'un palier au suivant.
+var ECHELLE_POIDS_DEFAUT = { degrade: true, paliers: [ { min: 0, max: 60, couleur: '#2f9e44' }, { min: 800, max: null, couleur: '#e03131' } ] };
+function echelleNormaliser(e){
+  e = e && Array.isArray(e.paliers) && e.paliers.length ? e : ECHELLE_POIDS_DEFAUT;
+  var p = e.paliers.map(function(x){ return { min: Math.max(0, +x.min || 0), max: (x.max === null || x.max === '' || x.max === undefined || isNaN(+x.max)) ? null : +x.max, couleur: /^#[0-9a-f]{6}$/i.test(x.couleur || '') ? x.couleur : '#888888' }; })
+    .sort(function(a, b){ return a.min - b.min; });
+  return { degrade: e.degrade !== false, paliers: p };
+}
+function echelleHexVersHsl(h){
+  var r = parseInt(h.substr(1, 2), 16)/255, g = parseInt(h.substr(3, 2), 16)/255, b = parseInt(h.substr(5, 2), 16)/255;
+  var mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn)/2, s = 0, t = 0, d = mx - mn;
+  if(d){ s = l > .5 ? d/(2 - mx - mn) : d/(mx + mn); t = mx === r ? (g - b)/d + (g < b ? 6 : 0) : (mx === g ? (b - r)/d + 2 : (r - g)/d + 4); t *= 60; }
+  return [t, s, l];
+}
+function echelleHslVersHex(t, s, l){
+  t = ((t % 360) + 360) % 360;
+  var c = (1 - Math.abs(2*l - 1))*s, x = c*(1 - Math.abs((t/60) % 2 - 1)), m = l - c/2, r = 0, g = 0, b = 0;
+  if(t < 60){ r = c; g = x; } else if(t < 120){ r = x; g = c; } else if(t < 180){ g = c; b = x; } else if(t < 240){ g = x; b = c; } else if(t < 300){ r = x; b = c; } else { r = c; b = x; }
+  return '#'+[r, g, b].map(function(v){ return ('0'+Math.round((v + m)*255).toString(16)).slice(-2); }).join('');
+}
+function echelleMelange(c1, c2, f){
+  var a = echelleHexVersHsl(c1), b = echelleHexVersHsl(c2), dt = b[0] - a[0];
+  if(dt > 180) dt -= 360; if(dt < -180) dt += 360;   // le plus court chemin sur le cercle des teintes (vert → jaune → rouge)
+  return echelleHslVersHex(a[0] + dt*f, a[1] + (b[1] - a[1])*f, a[2] + (b[2] - a[2])*f);
+}
+function echelleCouleur(ech, kg){
+  var e = echelleNormaliser(ech), p = e.paliers; kg = +kg || 0;
+  for(var i = 0; i < p.length; i++){ if(kg >= p[i].min && (p[i].max === null || kg < p[i].max)) return p[i].couleur; }
+  if(kg < p[0].min) return p[0].couleur;
+  for(var j = 0; j < p.length - 1; j++){
+    var bas = p[j].max === null ? p[j].min : p[j].max, haut = p[j + 1].min;
+    if(kg >= bas && kg < haut) return e.degrade ? echelleMelange(p[j].couleur, p[j + 1].couleur, (kg - bas)/Math.max(1, haut - bas)) : p[j].couleur;
+  }
+  return p[p.length - 1].couleur;
+}
+// barre d'aperçu de 0 à un peu au-delà du dernier seuil
+function echelleApercuHtml(ech){
+  var e = echelleNormaliser(ech), fin = 0;
+  e.paliers.forEach(function(x){ fin = Math.max(fin, x.max === null ? x.min : x.max); });
+  fin = Math.max(100, Math.ceil(fin*1.15/50)*50);
+  var stops = []; for(var i = 0; i <= 40; i++){ var kg = fin*i/40; stops.push(echelleCouleur(e, kg)+' '+(i*2.5)+'%'); }
+  var reperes = [0, Math.round(fin/4), Math.round(fin/2), Math.round(fin*3/4), fin];
+  return '<div style="height:14px;border-radius:7px;background:linear-gradient(90deg,'+stops.join(',')+');"></div>'+
+    '<div style="display:flex;justify-content:space-between;font-size:11px;color:var(--ink-soft);margin-top:3px;">'+reperes.map(function(r, k){ return '<span>'+r+(k === 4 ? '+' : '')+' kg</span>'; }).join('')+'</div>';
+}
+// ---------- fin de l'échelle de poids ----------
+
+// ---------- Commandes à livrer : carte des BL de la date (ou de la semaine) sélectionnée ----------
+// Un point par BL, à l'adresse de la contremarque, coloré selon le poids total (échelle réglée dans Gestion Dépôt ›
+// Paramètres). Les points proches sont regroupés avec leur nombre. Adresses géolocalisées par l'IGN (cache partagé avec Gestion Dépôt).
+var livCarte = { map: null, groupe: null, chargement: null, geo: null, file: [], actifs: 0, enCours: {}, ouverte: false, minuteur: null };
+function livCarteCharger(){
+  if(window.L && window.L.map && window.L.markerClusterGroup) return Promise.resolve();
+  if(livCarte.chargement) return livCarte.chargement;
+  function css(h){ var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = h; document.head.appendChild(l); }
+  function js(src){ return new Promise(function(ok, ko){ var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = function(){ ko(new Error('chargement impossible')); }; document.head.appendChild(s); }); }
+  css('https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css');
+  css('https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.css');
+  css('https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.Default.css');
+  livCarte.chargement = (window.L && window.L.map ? Promise.resolve() : js('https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js'))
+    .then(function(){ return js('https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.js'); })
+    .catch(function(e){ livCarte.chargement = null; throw e; });
+  return livCarte.chargement;
+}
+function livGeoCache(){ if(!livCarte.geo){ try{ livCarte.geo = JSON.parse(localStorage.getItem('stls_geocache')||'{}') || {}; }catch(e){ livCarte.geo = {}; } } return livCarte.geo; }
+function livGeoSauver(){ try{ localStorage.setItem('stls_geocache', JSON.stringify(livCarte.geo||{})); }catch(e){} }
+async function livGeocoder(texte, cp, type){
+  var delai = new Promise(function(_, rej){ setTimeout(function(){ rej(new Error('delai')); }, 6000); });
+  var r = await Promise.race([fetch('https://data.geopf.fr/geocodage/search?q='+encodeURIComponent(texte)+'&limit=1'+(cp && /^\d{5}$/.test(cp) ? '&postcode='+encodeURIComponent(cp) : '')+(type ? '&type='+encodeURIComponent(type) : '')), delai]);
+  if(!r.ok) throw new Error('geocodage');
+  var j = await r.json(), f = (j.features||[])[0];
+  return f && f.geometry && f.geometry.coordinates ? { lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] } : null;
+}
+function livAdresseBL(b){
+  var a = b.contremarqueAdresse || {}, texte = [a.adresse1, a.cp, a.ville].filter(Boolean).join(' ').trim();
+  return texte ? { cle: canonCommune(texte), texte: texte, cp: String(a.cp||'').trim(), ville: a.ville||'' } : null;
+}
+// géolocalisation en file (3 à la fois) ; adresse introuvable → centre de la commune, marqué approximatif
+function livGeoDemander(a){
+  var e = livGeoCache()[a.cle];
+  if(e && (e.lat != null || (e.echec && e.le === todayIso()))) return;
+  if(livCarte.enCours[a.cle]) return;
+  livCarte.enCours[a.cle] = true; livCarte.file.push(a); livGeoSuivant();
+}
+function livGeoSuivant(){
+  while(livCarte.actifs < 3 && livCarte.file.length){
+    var a = livCarte.file.shift(); livCarte.actifs++;
+    (async function(a){
+      var pos = null, approx = false;
+      try{ pos = await livGeocoder(a.texte, a.cp); }catch(e){}
+      if(!pos && (a.cp || a.ville)){ try{ pos = await livGeocoder([a.cp, a.ville].filter(Boolean).join(' '), a.cp, 'municipality'); approx = !!pos; }catch(e){} }
+      livGeoCache()[a.cle] = pos ? { lat: pos.lat, lon: pos.lon, approx: approx } : { echec: true, le: todayIso() };
+      livGeoSauver();
+    })(a).finally(function(){ delete livCarte.enCours[a.cle]; livCarte.actifs--; livGeoSuivant(); clearTimeout(livCarte.minuteur); livCarte.minuteur = setTimeout(livCarteDessiner, 150); });
+  }
+}
+// BL de la carte : la date choisie (mode Jour) ou la semaine (mode Semaine)
+function livCarteBornes(){
+  var bo = livBornes();
+  return bo || { du: livPeriode.ref, au: livPeriode.ref };
+}
+function livCarteBLs(){
+  var bo = livCarteBornes();
+  return state.bons.filter(function(b){ return (b.type||'livraison') !== 'emporte' && b.dateLivraisonPrevue && b.dateLivraisonPrevue >= bo.du && b.dateLivraisonPrevue <= bo.au; });
+}
+function livCarteMajBadge(){
+  var el = document.getElementById('livCarteNb'); if(!el) return;
+  var n = livCarteBLs().length, bo = livCarteBornes();
+  el.textContent = n;
+  el.title = n+' BL prévu'+(n > 1 ? 's' : '')+(bo.du === bo.au ? ' le '+fmtDate(bo.du) : ' du '+fmtDate(bo.du)+' au '+fmtDate(bo.au));
+  el.style.background = n ? 'var(--accent)' : '#aaa';
+}
+function livCarteIcone(couleur, approx){
+  return L.divIcon({ className: 'liv-pt', iconSize: [18, 18], iconAnchor: [9, 9],
+    html: '<span style="display:block;width:18px;height:18px;border-radius:50%;background:'+couleur+';border:2px '+(approx ? 'dashed' : 'solid')+' #fff;box-shadow:0 0 0 1px rgba(0,0,0,.35);"></span>' });
+}
+function livCarteDessiner(){
+  if(!livCarte.ouverte || !livCarte.map) return;
+  var liste = livCarteBLs(), cache = livGeoCache(), ech = state.echellePoids, points = [], erreurs = [], attente = 0;
+  livCarte.groupe.clearLayers();
+  liste.forEach(function(b){
+    var a = livAdresseBL(b);
+    if(!a){ erreurs.push({ b: b, motif: 'adresse absente' }); return; }
+    var g = cache[a.cle];
+    if(!g || (g.lat == null && !(g.echec && g.le === todayIso()))){ attente++; livGeoDemander(a); return; }
+    if(g.lat == null){ erreurs.push({ b: b, motif: 'adresse introuvable' }); return; }
+    var poids = +b.poidsTotal || 0, st = BL_STATUTS[b.statut] || BL_STATUTS.incomplet;
+    var m = L.marker([g.lat, g.lon], { icon: livCarteIcone(echelleCouleur(ech, poids), g.approx), poids: poids, title: (b.contremarque||'')+' · '+poids.toFixed(0)+' kg' });
+    m.bindPopup('<div style="min-width:200px;font-size:13px;line-height:1.45;">'+
+      '<div style="font-weight:700;color:var(--accent);">BL '+escapeHtml(b.numero)+'</div>'+
+      '<div style="font-weight:600;">'+escapeHtml(b.contremarque||'—')+'</div>'+
+      '<div style="color:var(--ink-soft);">'+escapeHtml(clientsDuBL(b)||'')+'</div>'+
+      '<div>'+escapeHtml(a.texte)+(g.approx ? ' <em style="color:#9a6700;">(position approximative : centre de la commune)</em>' : '')+'</div>'+
+      '<div><b>'+poids.toFixed(1)+' kg</b> · '+(b.nbColisTotal||0)+' colis · '+fmtDate(b.dateLivraisonPrevue)+'</div>'+
+      '<div style="color:'+st.color+';font-weight:700;">'+st.icon+' '+st.label+'</div>'+
+      '<button type="button" class="btn ghost liv-carte-voir" data-numero="'+escapeHtml(b.numero)+'" style="width:100%;margin-top:6px;padding:6px;">👁 Voir le BL</button></div>');
+    points.push(m);
+  });
+  livCarte.groupe.addLayers(points);
+  var bo = livCarteBornes();
+  document.getElementById('livCarteTitre').textContent = 'Livraisons '+(bo.du === bo.au ? 'du '+fmtDate(bo.du) : 'du '+fmtDate(bo.du)+' au '+fmtDate(bo.au));
+  document.getElementById('livCarteResume').textContent = points.length+' BL sur la carte'+(attente ? ' · '+attente+' en cours de localisation…' : '');
+  var err = document.getElementById('livCarteErreurs');
+  err.style.display = erreurs.length ? '' : 'none';
+  err.textContent = '⚠ '+erreurs.length+' adresse'+(erreurs.length > 1 ? 's' : '')+' non localisée'+(erreurs.length > 1 ? 's' : '');
+  document.getElementById('livCarteErreursListe').innerHTML = erreurs.map(function(x){
+    return '<div style="padding:4px 0;border-bottom:1px solid var(--line);"><b>BL '+escapeHtml(x.b.numero)+'</b> · '+escapeHtml(x.b.contremarque||'—')+' · <span style="color:#c0392b;">'+x.motif+'</span> <button type="button" class="liv-auj liv-carte-voir" data-numero="'+escapeHtml(x.b.numero)+'">voir le BL</button></div>';
+  }).join('');
+  document.getElementById('livCarteLegende').innerHTML = '<div style="font-weight:600;margin-bottom:4px;">Poids total du BL</div>'+echelleApercuHtml(ech);
+  if(!livCarte.cadre && points.length){
+    livCarte.map.fitBounds(L.featureGroup(points).getBounds().pad(0.2), { maxZoom: 13 });
+    livCarte.cadre = !attente;
+  }
+}
+async function livCarteOuvrir(){
+  if(livPeriode.mode !== 'jour' && livPeriode.mode !== 'semaine'){ livPeriode.mode = 'jour'; livSauverPeriode(); renderLivList(); }
+  try{ await livCarteCharger(); }
+  catch(e){ banner('La carte n\'a pas pu se charger : vérifie la connexion internet'); return; }
+  var ov = document.getElementById('livCarteOv');
+  ov.style.display = 'flex'; livCarte.ouverte = true; livCarte.cadre = false;
+  document.getElementById('livCarteErreursListe').style.display = 'none';
+  if(!livCarte.map){
+    livCarte.map = L.map('livCarteMap', { zoomControl: true }).setView([43.45, 5.95], 9);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> · adresses : IGN Géoplateforme' }).addTo(livCarte.map);
+    livCarte.groupe = L.markerClusterGroup({ maxClusterRadius: 40, showCoverageOnHover: false, spiderfyOnMaxZoom: true,
+      iconCreateFunction: function(cl){
+        var ms = cl.getAllChildMarkers(), n = ms.length, kg = ms.reduce(function(s, m){ return s + (m.options.poids || 0); }, 0), t = n < 10 ? 34 : (n < 100 ? 40 : 46);
+        return L.divIcon({ className: 'liv-cluster', iconSize: [t, t], html: '<div title="'+n+' BL · '+Math.round(kg)+' kg" style="width:'+t+'px;height:'+t+'px;border-radius:50%;background:rgba(28,28,28,.82);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;border:3px solid rgba(255,255,255,.9);box-shadow:0 0 0 1px rgba(0,0,0,.3);">'+n+'</div>' });
+      } });
+    livCarte.map.addLayer(livCarte.groupe);
+  }
+  setTimeout(function(){ livCarte.map.invalidateSize(); livCarteDessiner(); }, 30);
+}
+function livCarteFermer(){ document.getElementById('livCarteOv').style.display = 'none'; livCarte.ouverte = false; }
+document.addEventListener('click', function(ev){
+  if(!ev.target.closest) return;
+  if(ev.target.closest('#btnLivCarte')){ livCarteOuvrir(); return; }
+  if(ev.target.closest('#livCarteFermer')){ livCarteFermer(); return; }
+  if(ev.target.closest('#livCarteErreurs')){ var l = document.getElementById('livCarteErreursListe'); l.style.display = l.style.display === 'none' ? 'block' : 'none'; return; }
+  var pas = ev.target.closest('[data-livcartepas]');
+  if(pas){ livPeriode.ref = livIsoAjout(livPeriode.ref, (livPeriode.mode === 'semaine' ? 7 : 1)*parseInt(pas.getAttribute('data-livcartepas'), 10)); livSauverPeriode(); renderLivList(); livCarte.cadre = false; livCarteDessiner(); return; }
+  var v = ev.target.closest('.liv-carte-voir');
+  if(v){ livCarteFermer(); openBonFiche(v.getAttribute('data-numero')); }
+});
+
 function renderEmporteList(){
   renderBonList({ elId:'emporteList', searchId:'emporteSearch', typeFilter: function(t){ return t==='emporte'; }, checkboxes:false });
 }

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>Gestion dépôt STLS</title>
-<meta name="app-version" content="2026.0145">
+<meta name="app-version" content="2026.0146">
 <script>
 // Diagnostic de démarrage : placé AVANT le code de l'application pour fonctionner même si celui-ci ne s'exécute pas.
 // Il affiche la version réellement chargée et la cause (erreur de script, SDK Firebase bloqué, démarrage qui n'aboutit pas).
@@ -1092,6 +1092,7 @@
         
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="deconnexion" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🔌</div><div style="font-weight:700;color:var(--ink);">Déconnexion forcée</div></button>
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="corbeille" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🗑️</div><div style="font-weight:700;color:var(--ink);">Corbeille</div></button>
+        <button type="button" class="submodule-tile" data-prefix="parametres" data-key="echellepoids" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🎨</div><div style="font-weight:700;color:var(--ink);">Échelle de poids de la carte</div></button>
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="nomapp" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🏷️</div><div style="font-weight:700;color:var(--ink);">Nom de l'application</div></button>
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="sieges" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🏛️</div><div style="font-weight:700;color:var(--ink);">Sièges</div></button>
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="depots" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">📦</div><div style="font-weight:700;color:var(--ink);">Dépôts</div></button>
@@ -1174,6 +1175,13 @@
       <p class="hint" style="margin:0 0 12px;">Commandes supprimées depuis "CDE en attente" ou "CDE en stock" — récupérables ici tant qu'elles ne sont pas effacées définitivement.</p>
       <div class="btn-row admin-only-vider" style="margin:0 0 12px;"><button class="btn danger" id="btnViderCorbeille" style="width:100%;">🗑 Vider la corbeille (tout supprimer définitivement)</button></div>
       <div id="trashList"></div>
+    </div>
+    </div>
+    <div class="submodule-content" id="sub-parametres-echellepoids" style="display:none;">
+    <div class="card">
+      <h2>🎨 Échelle de poids de la carte</h2>
+      <p class="hint" style="margin:0 0 12px;">Couleur des points de la carte « Commandes à livrer » (Livraisons), selon le poids total du BL. Un poids max vide veut dire « sans limite ».</p>
+      <div id="echellePoidsCorps"></div>
     </div>
     </div>
     <div class="submodule-content" id="sub-parametres-nomapp" style="display:none;">
@@ -13178,6 +13186,7 @@ Array.prototype.forEach.call(document.querySelectorAll('.submodule-tile'), funct
   btn.addEventListener('click', function(){
     showSubmodule(btn.getAttribute('data-prefix'), btn.getAttribute('data-key'));
     if(btn.getAttribute('data-key')==='tournees'){ showTourneesList(); }
+    if(btn.getAttribute('data-key')==='echellepoids'){ echEdit = null; renderEchellePoids(); }
     if(btn.getAttribute('data-key')==='livreurs'){ renderLivreursList(); }
     if(btn.getAttribute('data-key')==='parcagence'){ renderParcVehiculesList(); }
     if(btn.getAttribute('data-key')==='destinations'){ renderDestinationsAdmin(); }
@@ -13656,6 +13665,132 @@ document.addEventListener('click', function(ev){
 });
 // ==== MOTEUR TUILES — fin ====
 
+// ---------- échelle de poids de la carte des livraisons (copie identique dans index.html et livraisons.html) ----------
+// Paliers { min, max (null = sans limite), couleur } ; avec « dégradé », la couleur glisse en continu d'un palier au suivant.
+var ECHELLE_POIDS_DEFAUT = { degrade: true, paliers: [ { min: 0, max: 60, couleur: '#2f9e44' }, { min: 800, max: null, couleur: '#e03131' } ] };
+function echelleNormaliser(e){
+  e = e && Array.isArray(e.paliers) && e.paliers.length ? e : ECHELLE_POIDS_DEFAUT;
+  var p = e.paliers.map(function(x){ return { min: Math.max(0, +x.min || 0), max: (x.max === null || x.max === '' || x.max === undefined || isNaN(+x.max)) ? null : +x.max, couleur: /^#[0-9a-f]{6}$/i.test(x.couleur || '') ? x.couleur : '#888888' }; })
+    .sort(function(a, b){ return a.min - b.min; });
+  return { degrade: e.degrade !== false, paliers: p };
+}
+function echelleHexVersHsl(h){
+  var r = parseInt(h.substr(1, 2), 16)/255, g = parseInt(h.substr(3, 2), 16)/255, b = parseInt(h.substr(5, 2), 16)/255;
+  var mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn)/2, s = 0, t = 0, d = mx - mn;
+  if(d){ s = l > .5 ? d/(2 - mx - mn) : d/(mx + mn); t = mx === r ? (g - b)/d + (g < b ? 6 : 0) : (mx === g ? (b - r)/d + 2 : (r - g)/d + 4); t *= 60; }
+  return [t, s, l];
+}
+function echelleHslVersHex(t, s, l){
+  t = ((t % 360) + 360) % 360;
+  var c = (1 - Math.abs(2*l - 1))*s, x = c*(1 - Math.abs((t/60) % 2 - 1)), m = l - c/2, r = 0, g = 0, b = 0;
+  if(t < 60){ r = c; g = x; } else if(t < 120){ r = x; g = c; } else if(t < 180){ g = c; b = x; } else if(t < 240){ g = x; b = c; } else if(t < 300){ r = x; b = c; } else { r = c; b = x; }
+  return '#'+[r, g, b].map(function(v){ return ('0'+Math.round((v + m)*255).toString(16)).slice(-2); }).join('');
+}
+function echelleMelange(c1, c2, f){
+  var a = echelleHexVersHsl(c1), b = echelleHexVersHsl(c2), dt = b[0] - a[0];
+  if(dt > 180) dt -= 360; if(dt < -180) dt += 360;   // le plus court chemin sur le cercle des teintes (vert → jaune → rouge)
+  return echelleHslVersHex(a[0] + dt*f, a[1] + (b[1] - a[1])*f, a[2] + (b[2] - a[2])*f);
+}
+function echelleCouleur(ech, kg){
+  var e = echelleNormaliser(ech), p = e.paliers; kg = +kg || 0;
+  for(var i = 0; i < p.length; i++){ if(kg >= p[i].min && (p[i].max === null || kg < p[i].max)) return p[i].couleur; }
+  if(kg < p[0].min) return p[0].couleur;
+  for(var j = 0; j < p.length - 1; j++){
+    var bas = p[j].max === null ? p[j].min : p[j].max, haut = p[j + 1].min;
+    if(kg >= bas && kg < haut) return e.degrade ? echelleMelange(p[j].couleur, p[j + 1].couleur, (kg - bas)/Math.max(1, haut - bas)) : p[j].couleur;
+  }
+  return p[p.length - 1].couleur;
+}
+// barre d'aperçu de 0 à un peu au-delà du dernier seuil
+function echelleApercuHtml(ech){
+  var e = echelleNormaliser(ech), fin = 0;
+  e.paliers.forEach(function(x){ fin = Math.max(fin, x.max === null ? x.min : x.max); });
+  fin = Math.max(100, Math.ceil(fin*1.15/50)*50);
+  var stops = []; for(var i = 0; i <= 40; i++){ var kg = fin*i/40; stops.push(echelleCouleur(e, kg)+' '+(i*2.5)+'%'); }
+  var reperes = [0, Math.round(fin/4), Math.round(fin/2), Math.round(fin*3/4), fin];
+  return '<div style="height:14px;border-radius:7px;background:linear-gradient(90deg,'+stops.join(',')+');"></div>'+
+    '<div style="display:flex;justify-content:space-between;font-size:11px;color:var(--ink-soft);margin-top:3px;">'+reperes.map(function(r, k){ return '<span>'+r+(k === 4 ? '+' : '')+' kg</span>'; }).join('')+'</div>';
+}
+// ---------- fin de l'échelle de poids ----------
+
+// ---------- Paramètres › Échelle de poids de la carte (carte des livraisons dans Livraisons) ----------
+var echEdit = null;   // échelle en cours de modification
+async function renderEchellePoids(){
+  var el = document.getElementById('echellePoidsCorps'); if(!el) return;
+  if(!echEdit){
+    var e = null;
+    try{ if(fsReady()){ var sn = await globalDocRef.get(); e = sn.exists ? (sn.data().echelleCartePoids || null) : null; } }catch(err){ console.error('échelle de poids', err); }
+    echEdit = JSON.parse(JSON.stringify(echelleNormaliser(e)));
+  }
+  var admin = !!state.isAdmin, dis = admin ? '' : ' disabled';
+  var champ = 'width:100%;padding:8px 9px;border:1px solid var(--line-strong);border-radius:8px;font-size:14px;background:#fff;font-family:inherit;';
+  el.innerHTML = (admin ? '' : '<div class="hint" style="margin-bottom:10px;">Seul un administrateur peut modifier l\'échelle.</div>')+
+    '<div style="display:grid;grid-template-columns:1fr 1fr 70px 40px;gap:6px 8px;align-items:end;font-size:12.5px;font-weight:600;color:var(--ink-soft);"><span>Poids min (kg)</span><span>Poids max (kg)</span><span>Couleur</span><span></span></div>'+
+    echEdit.paliers.map(function(p, i){
+      return '<div style="display:grid;grid-template-columns:1fr 1fr 70px 40px;gap:6px 8px;align-items:center;margin-top:6px;">'+
+        '<input type="number" min="0" step="1" data-ech="min" data-i="'+i+'" value="'+p.min+'" style="'+champ+'"'+dis+'>'+
+        '<input type="number" min="0" step="1" data-ech="max" data-i="'+i+'" value="'+(p.max === null ? '' : p.max)+'" placeholder="sans limite" style="'+champ+'"'+dis+'>'+
+        '<input type="color" data-ech="couleur" data-i="'+i+'" value="'+p.couleur+'" style="width:100%;height:38px;border:1px solid var(--line-strong);border-radius:8px;padding:2px;background:#fff;"'+dis+'>'+
+        (admin && echEdit.paliers.length > 1 ? '<button type="button" class="btn ghost" data-ech-suppr="'+i+'" title="Supprimer ce palier" style="width:40px;padding:6px 0;">🗑</button>' : '<span></span>')+
+      '</div>';
+    }).join('')+
+    (admin ? '<button type="button" class="btn ghost" id="btnEchAjouter" style="width:auto;margin-top:10px;padding:7px 12px;">+ Ajouter un palier</button>' : '')+
+    '<label style="display:flex;gap:8px;align-items:center;margin:12px 0 4px;font-size:13.5px;"><input type="checkbox" data-ech="degrade"'+(echEdit.degrade ? ' checked' : '')+dis+'> Dégradé continu entre les paliers (sinon, couleur du palier inférieur)</label>'+
+    '<div style="margin:12px 0 4px;font-size:12.5px;font-weight:600;color:var(--ink-soft);">Aperçu</div><div id="echApercu">'+echelleApercuHtml(echEdit)+'</div>'+
+    '<div id="echMsg" style="margin-top:8px;font-size:12.5px;"></div>'+
+    (admin ? '<div class="btn-row"><button type="button" class="btn ghost" id="btnEchDefaut" style="width:100%;">Rétablir l\'échelle par défaut</button><button type="button" class="btn accent" id="btnEchEnregistrer" style="width:100%;">Enregistrer</button></div>' : '');
+}
+function echValider(e){
+  var p = e.paliers.slice().sort(function(a, b){ return a.min - b.min; });
+  for(var i = 0; i < p.length; i++){
+    if(p[i].max !== null && p[i].max <= p[i].min) return 'Palier '+(i + 1)+' : le poids max doit être supérieur au poids min';
+    if(p[i].max === null && i < p.length - 1) return 'Seul le dernier palier peut être sans limite';
+    if(i && p[i - 1].max !== null && p[i].min < p[i - 1].max) return 'Les paliers '+i+' et '+(i + 1)+' se chevauchent';
+  }
+  return '';
+}
+document.addEventListener('input', function(ev){
+  var k = ev.target.getAttribute && ev.target.getAttribute('data-ech');
+  if(!k || !echEdit) return;
+  if(k === 'degrade') echEdit.degrade = ev.target.checked;
+  else {
+    var p = echEdit.paliers[+ev.target.getAttribute('data-i')]; if(!p) return;
+    if(k === 'couleur') p.couleur = ev.target.value;
+    if(k === 'min') p.min = Math.max(0, parseFloat(ev.target.value) || 0);
+    if(k === 'max') p.max = ev.target.value === '' ? null : Math.max(0, parseFloat(ev.target.value) || 0);
+  }
+  var apercu = document.getElementById('echApercu'); if(apercu) apercu.innerHTML = echelleApercuHtml(echEdit);
+});
+document.addEventListener('change', function(ev){ if(ev.target.getAttribute && ev.target.getAttribute('data-ech') === 'degrade' && echEdit){ echEdit.degrade = ev.target.checked; renderEchellePoids(); } });
+document.addEventListener('click', async function(ev){
+  if(!ev.target.closest || !echEdit) return;
+  var sup = ev.target.closest('[data-ech-suppr]');
+  if(sup){ echEdit.paliers.splice(+sup.getAttribute('data-ech-suppr'), 1); renderEchellePoids(); return; }
+  if(ev.target.closest('#btnEchAjouter')){
+    var der = echEdit.paliers[echEdit.paliers.length - 1], base = der ? (der.max === null ? der.min + 100 : der.max) : 0;
+    if(der && der.max === null) der.max = base;
+    echEdit.paliers.push({ min: base, max: null, couleur: '#7048e8' });
+    renderEchellePoids(); return;
+  }
+  if(ev.target.closest('#btnEchDefaut')){
+    if(!confirm('Rétablir l\'échelle par défaut (vert sous 60 kg, dégradé jusqu\'au rouge au-delà de 800 kg) ? Pense à enregistrer ensuite.')) return;
+    echEdit = JSON.parse(JSON.stringify(ECHELLE_POIDS_DEFAUT)); renderEchellePoids();
+    document.getElementById('echMsg').textContent = 'Échelle par défaut rétablie : clique sur Enregistrer pour l\'appliquer.'; return;
+  }
+  if(ev.target.closest('#btnEchEnregistrer')){
+    var msg = document.getElementById('echMsg');
+    if(!state.isAdmin){ msg.textContent = 'Réservé aux administrateurs'; return; }
+    var e = echelleNormaliser(echEdit), err = echValider(e);
+    if(err){ msg.style.color = 'var(--danger)'; msg.textContent = '⚠ '+err; return; }
+    try{
+      await globalDocRef.set({ echelleCartePoids: e }, { merge: true });
+      echEdit = JSON.parse(JSON.stringify(e)); renderEchellePoids();
+      banner('Échelle de poids enregistrée');
+      setTimeout(function(){ var m = document.getElementById('echMsg'); if(m){ m.style.color = 'var(--accent)'; m.textContent = '✓ Enregistrée : la carte de Livraisons l\'utilise au prochain chargement.'; } }, 0);
+    }catch(e2){ msg.style.color = 'var(--danger)'; msg.textContent = '⚠ Enregistrement impossible ('+((e2 && e2.code) || 'erreur')+')'; }
+  }
+});
+
 // ---------- navigation par tuiles : adaptateur propre à Gestion Dépôt ----------
 // Relie le moteur aux écrans existants : une tuile « écran » appelle switchTab puis clique la tuile de sous-module
 // existante, exactement comme un utilisateur ; aucune logique métier n'est réécrite.
@@ -13818,7 +13953,7 @@ function migrerMenusVersTuiles(){
     S('familles', 'Familles et produits', '🛏️'), S('marchandises', 'Marchandises de la fiche', '📦'), S('livreurs', 'Livreurs', '🧑‍✈️'),
     S('tournees', 'Tournées de livraisons', '🛣️'), S('destinations', 'Destinations de sortie', '🚪'), S('depots', 'Dépôts', '📦'), S('sieges', 'Sièges', '🏛️'),
     S('parcagence', 'Parc agence', '🚐'), S('advalorem', 'Tarif ad valorem', '％'), S('ordreprelevement', 'Ordre de prélèvement', '🧭'),
-    S('etiquettestatuts', 'Étiquette des statuts', '🏷️'), S('emailtemplates', 'Modèles d\'e-mail', '✉️'), S('nomapp', 'Nom de l\'application', '🏷️')
+    S('etiquettestatuts', 'Étiquette des statuts', '🏷️'), S('emailtemplates', 'Modèles d\'e-mail', '✉️'), S('echellepoids', 'Échelle de poids de la carte', '🎨'), S('nomapp', 'Nom de l\'application', '🏷️')
   ]);
   var securite = T('securite', 'Sécurité', '🔒', C);
   L(securite, [S('securite', 'Comptes et rôles', '👥'), S('codesuppression', 'Mon code de suppression', '🔐'), S('deconnexion', 'Déconnexion forcée', '🔌')]);
@@ -14181,7 +14316,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0145';
+var APP_VERSION = '2026.0146';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
