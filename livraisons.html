@@ -107,6 +107,14 @@
   .liv-carte-btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line-strong);background:#fff;border-radius:9px;padding:7px 12px;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;}
   .liv-badge{display:inline-block;min-width:20px;padding:1px 6px;border-radius:10px;background:var(--accent);color:#fff;font-size:12px;text-align:center;}
   .liv-pt,.liv-cluster{background:none;border:0;}
+  .fact-modes{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:4px 0 8px;}
+  .fact-mode{display:flex;gap:8px;align-items:flex-start;border:1px solid var(--line-strong);border-radius:9px;padding:8px;cursor:pointer;font-weight:400;margin:0;}
+  .fact-mode.on{border-color:var(--accent);background:#eef6f3;}
+  .fact-mode input{margin-top:3px;} .fact-mode span{display:flex;flex-direction:column;font-size:13px;} .fact-mode small{color:var(--ink-soft);font-size:11.5px;}
+  .fact-total{margin:10px 0 4px;padding:9px 11px;border-radius:9px;font-size:13.5px;}
+  .fact-total small{color:var(--ink-soft);}
+  .fact-ok{background:#eef6f3;border:1px solid #b9e2d3;} .fact-zero{background:#f3f3f0;border:1px solid var(--line);} .fact-bloque{background:#fdecea;border:1px solid #f0b4ad;color:#c0392b;font-weight:600;}
+  @media (max-width:600px){ .fact-modes{grid-template-columns:1fr;} }
   .liv-auj{border:0;background:none;color:var(--accent);font:inherit;font-size:13px;text-decoration:underline;cursor:pointer;}
   .bl-ligne{display:grid;grid-template-columns:auto 92px minmax(0,1.3fr) minmax(0,1fr) auto auto;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:6px;font-size:13.5px;}
   .bl-ligne .d{font-weight:700;white-space:nowrap;}
@@ -510,7 +518,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0049';
+var APP_VERSION = '2026.0050';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -991,6 +999,7 @@ function renderBonList(opts){
       impBanner+dispoBanner+
       '<div class="sub">'+(b.commandeIds?b.commandeIds.length:0)+' commande(s) · '+(b.poidsTotal||0).toFixed(1)+' kg · '+(b.nbColisTotal||0)+' colis</div>'+
       (b.tarifLapeyre ? lapResumeTarif(b.tarifLapeyre) : '')+
+      factResumeHtml(b)+
       '<div class="field" style="margin-top:8px;margin-bottom:0;">'+
         '<label>Date de livraison prévue</label>'+
         '<input type="date" data-numero="'+b.numero+'" class="liv-date-input-'+opts.elId+'" value="'+(b.dateLivraisonPrevue||'')+'"'+(b.disponibleLe ? ' min="'+b.disponibleLe+'"' : '')+'>'+
@@ -1101,9 +1110,11 @@ function renderBLManagePanel(numero, boxId){
   html += '<div class="field"><label>Instruction / Observation</label><textarea id="bl-instr-'+numero+'" style="width:100%;min-height:56px;padding:8px;border:1px solid var(--line-strong);border-radius:8px;font-family:inherit;font-size:14px;">'+escapeHtml(b.instructions||'')+'</textarea></div>';
   html += '<div class="btn-row"><button class="btn primary" id="bl-savectrl-'+numero+'" style="width:100%;">Enregistrer et contrôler</button></div>';
 
+  html += '<div id="bl-fact-'+numero+'"></div>';
   html += '<div id="bl-actions-'+numero+'" style="margin-top:14px;"></div>';
 
   box.innerHTML = html;
+  renderBLFacturation(numero);
   box.style.display = 'block';
   renderBLActions(numero);
   wireBlVilleAssist(numero);
@@ -1356,6 +1367,183 @@ document.getElementById('livJour').addEventListener('change', function(){ if(thi
     livPeriode.ref = livLundiSemaine(an, num); livSauverPeriode(); renderLivList();
   });
 });
+
+// ---------- Facturation du BL (bloc 1 : CA forcé, suppléments, modes de taxation) ----------
+// Tout BL livré est facturé. Valeur = CA forcé (prioritaire) ou tarif automatique (Lapeyre), plus les suppléments
+// du client (grille réglée dans Gestion Dépôt › Paramètres). Port payé, port retour et port en service valent 0, avec leur justification.
+var FACT_MODES = [
+  ['standard', 'Facturation normale', 'tarif automatique ou CA forcé, plus suppléments'],
+  ['port_paye', 'Port payé', 'transport déjà payé, facture réglée par un tiers'],
+  ['port_retour', 'Port retour', 'livraison seulement si un article est repris'],
+  ['en_service', 'Port en service', 'non facturé, motif obligatoire']
+];
+function factEur(n){ return (Math.round((+n||0)*100)/100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })+' €'; }
+function factNorm(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim(); }
+// client facturé : celui choisi sur le BL, sinon le client des commandes retrouvé dans la base clients
+function factClientDuBL(b){
+  var cl = state.base.clients || [], f = b.facturation || {};
+  if(f.clientCode){ var c = cl.find(function(x){ return x.code === f.clientCode; }); if(c) return c; }
+  var noms = clientsDuBL(b).split(', ').filter(Boolean);
+  for(var i = 0; i < noms.length; i++){
+    var n = factNorm(noms[i]), t = cl.find(function(x){ return factNorm(x.nom) === n || factNorm(x.nomEntreprise) === n; });
+    if(t) return t;
+  }
+  return null;
+}
+function factTarifAuto(b){
+  var t = b.tarifLapeyre;
+  if(!t) return null;
+  return { source: 'Tarif Lapeyre', montant: t.statut === 'ok' ? (+t.aFacturerHt || 0) : null, aCompleter: t.statut !== 'ok' };
+}
+function factMontantGrille(clientCode, suppCode){
+  var g = state.base.facturationGrille || {}, l = clientCode && g[clientCode];
+  var v = l ? l[suppCode] : undefined;
+  return (v === undefined || v === null || v === '' || isNaN(+v)) ? null : +v;
+}
+// état de facturation d'un BL : { statut: 'ok' | 'zero' | 'bloque', totalHt, base, source, supplements, raison, libelle }
+function factCalcul(b){
+  var f = b.facturation || {}, mode = f.mode || 'standard';
+  if(mode === 'port_paye') return f.tiersPayeur ? { statut: 'zero', totalHt: 0, libelle: 'Port payé – réglé par '+f.tiersPayeur } : { statut: 'bloque', raison: 'Tiers payeur manquant (port payé)' };
+  if(mode === 'port_retour'){
+    if(!f.articleRepris) return { statut: 'bloque', raison: 'Article à reprendre manquant (port retour)' };
+    if(f.payeur === 'tiers' && !f.tiersPayeur) return { statut: 'bloque', raison: 'Tiers payeur manquant (port retour)' };
+    return { statut: 'zero', totalHt: 0, libelle: 'Port retour – reprise : '+f.articleRepris+' · réglé '+(f.reglement === 'apres' ? 'après réalisation' : 'en amont')+' par '+(f.payeur === 'tiers' ? f.tiersPayeur : 'le client demandeur') };
+  }
+  if(mode === 'en_service') return f.motif ? { statut: 'zero', totalHt: 0, libelle: 'Port en service – '+f.motif } : { statut: 'bloque', raison: 'Motif manquant (port en service)' };
+  var supps = Array.isArray(f.supplements) ? f.supplements : [];
+  var sansMontant = supps.filter(function(s){ return s.montantHt === null || s.montantHt === undefined || isNaN(+s.montantHt); });
+  if(sansMontant.length) return { statut: 'bloque', raison: 'Montant manquant : supplément « '+sansMontant[0].libelle+' »' };
+  var auto = factTarifAuto(b), ca = (f.caForceHt === null || f.caForceHt === undefined || f.caForceHt === '' || isNaN(+f.caForceHt)) ? null : +f.caForceHt;
+  var base = null, source = '';
+  if(ca !== null && ca > 0){ base = ca; source = 'CA forcé'; }
+  else if(auto && auto.montant !== null){ base = auto.montant; source = auto.source; }
+  if(base === null) return { statut: 'bloque', raison: auto && auto.aCompleter ? 'Tarif automatique incomplet : CA forcé à saisir' : 'CA manquant' };
+  var ts = supps.reduce(function(s, x){ return s + (+x.montantHt || 0); }, 0);
+  return { statut: 'ok', base: base, source: source, supplements: ts, totalHt: Math.round((base + ts)*100)/100,
+    libelle: source+' '+factEur(base)+(ts ? ' + suppléments '+factEur(ts) : '') };
+}
+function factResumeHtml(b){
+  var r = factCalcul(b);
+  if(r.statut === 'bloque') return '<div class="sub" style="color:#c0392b;font-weight:600;">⛔ Facturation bloquée : '+escapeHtml(r.raison)+'</div>';
+  if(r.statut === 'zero') return '<div class="sub" style="color:#7a7a72;">💶 Valeur 0 · '+escapeHtml(r.libelle)+'</div>';
+  return '<div class="sub">💶 À facturer <strong>'+factEur(r.totalHt)+' HT</strong> · '+escapeHtml(r.libelle)+'</div>';
+}
+// ---- section « Facturation » du panneau Gérer le BL ----
+var factBrouillons = {};   // modifications en cours, par BL, avant « Enregistrer la facturation »
+function factBrouillon(numero){
+  if(!factBrouillons[numero]){
+    var b = state.bons.find(function(x){ return x.numero === numero; }) || {};
+    var f = JSON.parse(JSON.stringify(b.facturation || {}));
+    if(!f.mode) f.mode = 'standard';
+    if(!Array.isArray(f.supplements)) f.supplements = [];
+    if(!f.clientCode){ var c = factClientDuBL(b); if(c) f.clientCode = c.code; }
+    factBrouillons[numero] = f;
+  }
+  return factBrouillons[numero];
+}
+function renderBLFacturation(numero){
+  var box = document.getElementById('bl-fact-'+numero), b = state.bons.find(function(x){ return x.numero === numero; });
+  if(!box || !b) return;
+  var f = factBrouillon(numero), apercu = Object.assign({}, b, { facturation: f }), r = factCalcul(apercu), auto = factTarifAuto(b);
+  var champ = 'width:100%;padding:8px 10px;border:1px solid var(--line-strong);border-radius:8px;font-size:14px;background:#fff;font-family:inherit;';
+  var clients = (state.base.clients || []).filter(function(c){ return c.actif !== false || c.code === f.clientCode; });
+  var supActifs = (state.base.supplements || []).filter(function(s){ return s.actif !== false; });
+  var h = '<h2 style="font-size:14px;margin-top:16px;">💶 Facturation</h2>';
+  h += '<div class="field"><label>Client facturé</label><select data-fact="clientCode" data-numero="'+numero+'" style="'+champ+'"><option value="">— à choisir —</option>'+
+    clients.map(function(c){ return '<option value="'+escapeHtml(c.code)+'"'+(c.code === f.clientCode ? ' selected' : '')+'>'+escapeHtml(c.nom || c.code)+'</option>'; }).join('')+'</select></div>';
+  h += '<div class="fact-modes">'+FACT_MODES.map(function(m){
+    return '<label class="fact-mode'+(f.mode === m[0] ? ' on' : '')+'"><input type="radio" name="fact-mode-'+numero+'" data-fact="mode" data-numero="'+numero+'" value="'+m[0]+'"'+(f.mode === m[0] ? ' checked' : '')+'><span><b>'+m[1]+'</b><small>'+m[2]+'</small></span></label>';
+  }).join('')+'</div>';
+  if(f.mode === 'standard'){
+    h += '<div class="sub" style="margin:8px 0;">'+(auto ? (auto.montant !== null ? '⚙️ '+auto.source+' : <strong>'+factEur(auto.montant)+' HT</strong>' : '⚙️ '+auto.source+' incomplet : saisis un CA forcé') : 'Aucun tarif automatique pour ce BL : le CA forcé est obligatoire.')+'</div>';
+    h += '<div class="field"><label>CA forcé (€ HT)'+(auto && auto.montant !== null ? ' — remplace le tarif automatique' : '')+'</label><input type="number" min="0" step="0.01" inputmode="decimal" data-fact="caForceHt" data-numero="'+numero+'" value="'+(f.caForceHt != null ? f.caForceHt : '')+'" style="'+champ+'"></div>';
+    h += '<div style="font-weight:600;font-size:13px;margin:6px 0 4px;">Suppléments</div>';
+    h += f.supplements.length ? f.supplements.map(function(s, i){
+      return '<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;"><span style="flex:1;font-size:13.5px;">'+escapeHtml(s.libelle)+(s.horsGrille ? ' <small style="color:#9a6700;">(pas de montant dans la grille de ce client)</small>' : '')+'</span>'+
+        '<input type="number" min="0" step="0.01" inputmode="decimal" data-fact="suppMontant" data-i="'+i+'" data-numero="'+numero+'" value="'+(s.montantHt != null ? s.montantHt : '')+'" placeholder="€ HT" style="'+champ+'width:110px;">'+
+        '<button type="button" class="btn ghost" data-fact-suppr="'+i+'" data-numero="'+numero+'" style="width:auto;padding:6px 10px;">✕</button></div>';
+    }).join('') : '<div class="hint" style="margin-bottom:6px;">Aucun supplément.</div>';
+    h += supActifs.length ? '<div style="display:flex;gap:8px;"><select id="fact-addsel-'+numero+'" style="'+champ+'"><option value="">Ajouter un supplément…</option>'+supActifs.map(function(s){
+      var m = factMontantGrille(f.clientCode, s.code);
+      return '<option value="'+escapeHtml(s.code)+'">'+escapeHtml(s.libelle)+(m !== null ? ' — '+factEur(m)+' HT' : ' — montant à saisir')+'</option>';
+    }).join('')+'</select><button type="button" class="btn ghost" data-fact-ajout data-numero="'+numero+'" style="width:auto;padding:6px 12px;">Ajouter</button></div>'
+      : '<div class="hint">Aucun supplément paramétré (Gestion Dépôt › Paramètres › Suppléments de facturation).</div>';
+  }
+  if(f.mode === 'port_paye' || (f.mode === 'port_retour' && f.payeur === 'tiers')){
+    h += '<div class="field" style="margin-top:8px;"><label>Tiers payeur (ni le client, ni la contremarque)</label><input type="text" data-fact="tiersPayeur" data-numero="'+numero+'" value="'+escapeHtml(f.tiersPayeur||'')+'" style="'+champ+'"></div>';
+  }
+  if(f.mode === 'port_retour'){
+    h += '<div class="field" style="margin-top:8px;"><label>Article à reprendre par le livreur</label><input type="text" data-fact="articleRepris" data-numero="'+numero+'" value="'+escapeHtml(f.articleRepris||'')+'" placeholder="ex. ancien lave-vaisselle" style="'+champ+'"></div>';
+    h += '<div class="row2"><div class="field"><label>Règlement</label><select data-fact="reglement" data-numero="'+numero+'" style="'+champ+'"><option value="amont"'+(f.reglement !== 'apres' ? ' selected' : '')+'>En amont</option><option value="apres"'+(f.reglement === 'apres' ? ' selected' : '')+'>Après réalisation</option></select></div>'+
+      '<div class="field"><label>Payé par</label><select data-fact="payeur" data-numero="'+numero+'" style="'+champ+'"><option value="client"'+(f.payeur !== 'tiers' ? ' selected' : '')+'>Le client demandeur</option><option value="tiers"'+(f.payeur === 'tiers' ? ' selected' : '')+'>Un tiers</option></select></div></div>';
+    h += '<div class="hint" style="background:#fff7e0;border:1px solid #f0d98a;border-radius:8px;padding:8px 10px;color:#8a5a00;">La reprise est obligatoire : elle est rappelée sur le bon de livraison remis à la contremarque. Une dérogation passera par un code de libération (bloc 3).</div>';
+  }
+  if(f.mode === 'en_service'){
+    h += '<div class="field" style="margin-top:8px;"><label>Motif (traçabilité)</label><textarea data-fact="motif" data-numero="'+numero+'" placeholder="ex. SAV agence, litige dont l\'agence est responsable" style="'+champ+'min-height:56px;">'+escapeHtml(f.motif||'')+'</textarea></div>';
+  }
+  h += '<div class="fact-total fact-'+r.statut+'">'+(r.statut === 'ok' ? 'À facturer : <strong>'+factEur(r.totalHt)+' HT</strong> <small>'+escapeHtml(r.libelle)+'</small>' :
+    (r.statut === 'zero' ? 'Valeur 0 : '+escapeHtml(r.libelle) : '⛔ Bloqué à la facturation : '+escapeHtml(r.raison)))+'</div>';
+  if(b.facturation && b.facturation.majLe) h += '<div class="hint" style="font-size:11.5px;">Dernière modification : '+escapeHtml(b.facturation.majPar||'')+' le '+escapeHtml(String(b.facturation.majLe).slice(0, 16).replace('T', ' à '))+'</div>';
+  h += '<div class="btn-row"><button type="button" class="btn accent" data-fact-enreg data-numero="'+numero+'" style="width:100%;">Enregistrer la facturation</button></div>';
+  box.innerHTML = h;
+}
+document.addEventListener('input', function(ev){
+  var k = ev.target.getAttribute && ev.target.getAttribute('data-fact'), numero = k && ev.target.getAttribute('data-numero');
+  if(!k || !numero || ['caForceHt', 'suppMontant', 'tiersPayeur', 'articleRepris', 'motif'].indexOf(k) < 0) return;
+  var f = factBrouillon(numero), v = ev.target.value;
+  if(k === 'caForceHt') f.caForceHt = v === '' ? null : Math.round(parseFloat(v)*100)/100;
+  else if(k === 'suppMontant'){ var s = f.supplements[+ev.target.getAttribute('data-i')]; if(s) s.montantHt = v === '' ? null : Math.round(parseFloat(v)*100)/100; }
+  else f[k] = v.trim();
+  // seul le total est redessiné pendant la saisie, pour ne pas perdre le curseur
+  var b = state.bons.find(function(x){ return x.numero === numero; }), r = factCalcul(Object.assign({}, b, { facturation: f }));
+  var t = document.querySelector('#bl-fact-'+numero+' .fact-total');
+  if(t){ t.className = 'fact-total fact-'+r.statut; t.innerHTML = r.statut === 'ok' ? 'À facturer : <strong>'+factEur(r.totalHt)+' HT</strong> <small>'+escapeHtml(r.libelle)+'</small>' : (r.statut === 'zero' ? 'Valeur 0 : '+escapeHtml(r.libelle) : '⛔ Bloqué à la facturation : '+escapeHtml(r.raison)); }
+});
+document.addEventListener('change', function(ev){
+  var k = ev.target.getAttribute && ev.target.getAttribute('data-fact'), numero = k && ev.target.getAttribute('data-numero');
+  if(!k || !numero || ['mode', 'clientCode', 'reglement', 'payeur'].indexOf(k) < 0) return;
+  var f = factBrouillon(numero);
+  f[k] = ev.target.value;
+  if(k === 'mode' && f.mode === 'port_retour'){ if(!f.reglement) f.reglement = 'amont'; if(!f.payeur) f.payeur = 'client'; }
+  if(k === 'clientCode') f.supplements.forEach(function(s){ var m = factMontantGrille(f.clientCode, s.code); if(m !== null){ s.montantHt = m; s.horsGrille = false; } });
+  renderBLFacturation(numero);
+});
+document.addEventListener('click', async function(ev){
+  if(!ev.target.closest) return;
+  var a = ev.target.closest('[data-fact-ajout]');
+  if(a){
+    var numero = a.getAttribute('data-numero'), f = factBrouillon(numero), code = document.getElementById('fact-addsel-'+numero).value;
+    var s = (state.base.supplements || []).find(function(x){ return x.code === code; });
+    if(!s) return;
+    var m = factMontantGrille(f.clientCode, s.code);
+    f.supplements.push({ code: s.code, libelle: s.libelle, montantHt: m, horsGrille: m === null });
+    renderBLFacturation(numero); return;
+  }
+  var d = ev.target.closest('[data-fact-suppr]');
+  if(d){ var n2 = d.getAttribute('data-numero'); factBrouillon(n2).supplements.splice(+d.getAttribute('data-fact-suppr'), 1); renderBLFacturation(n2); return; }
+  var e = ev.target.closest('[data-fact-enreg]');
+  if(e){
+    var n3 = e.getAttribute('data-numero'), f3 = factBrouillon(n3);
+    if(f3.mode !== 'standard'){ f3.caForceHt = null; f3.supplements = []; }   // modes à valeur 0 : aucune taxation supplémentaire
+    if(f3.mode !== 'port_paye' && !(f3.mode === 'port_retour' && f3.payeur === 'tiers')) delete f3.tiersPayeur;
+    if(f3.mode !== 'port_retour'){ delete f3.articleRepris; delete f3.reglement; delete f3.payeur; }
+    if(f3.mode !== 'en_service') delete f3.motif;
+    var c = (state.base.clients || []).find(function(x){ return x.code === f3.clientCode; });
+    f3.clientNom = c ? (c.nom || '') : '';
+    f3.majPar = currentIdentity ? (currentIdentity() || '') : ''; f3.majLe = new Date().toISOString();
+    var bon = state.bons.find(function(x){ return x.numero === n3; });
+    var r3 = factCalcul(Object.assign({}, bon, { facturation: f3 }));
+    f3.etat = r3.statut; f3.totalHt = r3.statut === 'ok' ? r3.totalHt : 0;
+    var patch = { facturation: JSON.parse(JSON.stringify(f3)) };
+    if(f3.mode === 'port_retour'){ patch.reprise = true; }
+    await saveBonPatch(n3, patch);
+    delete factBrouillons[n3];
+    refreshAllBonLists();
+    if(document.getElementById('bl-panel-'+n3)) renderBLManagePanel(n3, 'bl-panel-'+n3);
+    banner(r3.statut === 'bloque' ? 'Facturation enregistrée, encore bloquée : '+r3.raison : 'Facturation du BL '+n3+' enregistrée');
+  }
+});
+
 
 // ---------- échelle de poids de la carte des livraisons (copie identique dans index.html et livraisons.html) ----------
 // Paliers { min, max (null = sans limite), couleur } ; avec « dégradé », la couleur glisse en continu d'un palier au suivant.
@@ -1742,6 +1930,16 @@ function generateBLPdf(b){
       y += 6;
     } else {
       doc.setFont('helvetica','normal'); doc.setTextColor(120,120,120); doc.text('Reprise / montage : non renseigné', marginX, y); doc.setTextColor(0,0,0); y += 6;
+    }
+    if(b.facturation && b.facturation.mode === 'port_retour' && b.facturation.articleRepris){   // la contremarque est prévenue : pas de livraison sans reprise
+      var prLines = doc.splitTextToSize('La livraison ne peut avoir lieu que si le livreur reprend : '+b.facturation.articleRepris+'. Merci de le préparer pour le jour du rendez-vous.', contentW - 6);
+      var prH = prLines.length*5 + 9;
+      if(y + prH > contentBottom){ doc.addPage(); y = 20; }
+      doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.text('PORT RETOUR — REPRISE OBLIGATOIRE', marginX+3, y+5);
+      doc.setFont('helvetica','normal'); doc.setFontSize(10);
+      prLines.forEach(function(l, i){ doc.text(l, marginX+3, y+11+i*5); });
+      doc.setLineWidth(0.6); doc.rect(marginX, y, contentW, prH); doc.setLineWidth(0.3);
+      y += prH + 5;
     }
     if(b.instructions){
       var instrLines = doc.splitTextToSize(b.instructions, contentW - 6);
@@ -4032,6 +4230,8 @@ async function loadBaseForCollecte(){
       state.base.contremarques = d.contremarques || [];
       state.base.livreurs = d.livreurs || [];
       state.base.vehicules = d.vehicules || [];
+      state.base.supplements = d.facturationSupplements || [];        // réglés dans Gestion Dépôt › Paramètres
+      state.base.facturationGrille = d.facturationGrille || {};
     }
   }catch(e){ console.error('Firestore loadBaseForCollecte error', e); }
 }

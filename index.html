@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>Gestion dépôt STLS</title>
-<meta name="app-version" content="2026.0146">
+<meta name="app-version" content="2026.0147">
 <script>
 // Diagnostic de démarrage : placé AVANT le code de l'application pour fonctionner même si celui-ci ne s'exécute pas.
 // Il affiche la version réellement chargée et la cause (erreur de script, SDK Firebase bloqué, démarrage qui n'aboutit pas).
@@ -1092,6 +1092,7 @@
         
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="deconnexion" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🔌</div><div style="font-weight:700;color:var(--ink);">Déconnexion forcée</div></button>
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="corbeille" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🗑️</div><div style="font-weight:700;color:var(--ink);">Corbeille</div></button>
+        <button type="button" class="submodule-tile" data-prefix="parametres" data-key="facturationsupp" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">💶</div><div style="font-weight:700;color:var(--ink);">Suppléments de facturation</div></button>
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="echellepoids" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🎨</div><div style="font-weight:700;color:var(--ink);">Échelle de poids de la carte</div></button>
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="nomapp" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🏷️</div><div style="font-weight:700;color:var(--ink);">Nom de l'application</div></button>
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="sieges" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🏛️</div><div style="font-weight:700;color:var(--ink);">Sièges</div></button>
@@ -1175,6 +1176,13 @@
       <p class="hint" style="margin:0 0 12px;">Commandes supprimées depuis "CDE en attente" ou "CDE en stock" — récupérables ici tant qu'elles ne sont pas effacées définitivement.</p>
       <div class="btn-row admin-only-vider" style="margin:0 0 12px;"><button class="btn danger" id="btnViderCorbeille" style="width:100%;">🗑 Vider la corbeille (tout supprimer définitivement)</button></div>
       <div id="trashList"></div>
+    </div>
+    </div>
+    <div class="submodule-content" id="sub-parametres-facturationsupp" style="display:none;">
+    <div class="card">
+      <h2>💶 Suppléments de facturation</h2>
+      <p class="hint" style="margin:0 0 12px;">Suppléments ajoutables sur un BL (Livraisons › Gérer le BL › Facturation). Ils s'ajoutent au tarif automatique ou au CA forcé. Le montant dépend du client : aucun montant fixe.</p>
+      <div id="factSuppCorps"></div>
     </div>
     </div>
     <div class="submodule-content" id="sub-parametres-echellepoids" style="display:none;">
@@ -13187,6 +13195,7 @@ Array.prototype.forEach.call(document.querySelectorAll('.submodule-tile'), funct
     showSubmodule(btn.getAttribute('data-prefix'), btn.getAttribute('data-key'));
     if(btn.getAttribute('data-key')==='tournees'){ showTourneesList(); }
     if(btn.getAttribute('data-key')==='echellepoids'){ echEdit = null; renderEchellePoids(); }
+    if(btn.getAttribute('data-key')==='facturationsupp'){ factParam = null; renderFactSupplements(); }
     if(btn.getAttribute('data-key')==='livreurs'){ renderLivreursList(); }
     if(btn.getAttribute('data-key')==='parcagence'){ renderParcVehiculesList(); }
     if(btn.getAttribute('data-key')==='destinations'){ renderDestinationsAdmin(); }
@@ -13791,6 +13800,87 @@ document.addEventListener('click', async function(ev){
   }
 });
 
+// ---------- Paramètres › Suppléments de facturation (liste + grille € HT par client) ----------
+// Stockés dans le document de l'agence (facturationSupplements, facturationGrille) ; lus par Livraisons sur chaque BL.
+var factParam = null;
+async function renderFactSupplements(){
+  var el = document.getElementById('factSuppCorps'); if(!el) return;
+  if(!factParam){
+    var d = {};
+    try{ if(fsReady()){ var sn = await configDocRef.get(); d = sn.exists ? sn.data() : {}; } }catch(e){ console.error('suppléments', e); }
+    factParam = { supplements: JSON.parse(JSON.stringify(d.facturationSupplements || [])), grille: JSON.parse(JSON.stringify(d.facturationGrille || {})) };
+  }
+  var admin = !!state.isAdmin, dis = admin ? '' : ' disabled';
+  var champ = 'width:100%;padding:7px 9px;border:1px solid var(--line-strong);border-radius:8px;font-size:14px;background:#fff;font-family:inherit;';
+  var sup = factParam.supplements, actifs = sup.filter(function(s){ return s.actif !== false; });
+  var clients = (state.base.clients || []).filter(clientEstActif).slice().sort(function(a, b){ return String(a.nom||'').localeCompare(String(b.nom||''), 'fr'); });
+  var h = (admin ? '' : '<div class="hint" style="margin-bottom:10px;">Seul un administrateur peut modifier les suppléments.</div>');
+  h += '<h3 style="font-size:14px;margin:0 0 6px;">Liste des suppléments</h3>';
+  h += sup.length ? sup.map(function(s, i){
+    return '<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;">'+
+      '<input type="text" data-fsup="libelle" data-i="'+i+'" value="'+escapeHtml(s.libelle||'')+'" placeholder="ex. Livraison RDC → étage" style="'+champ+'flex:1;"'+dis+'>'+
+      '<label style="display:flex;gap:5px;align-items:center;font-weight:400;font-size:13px;white-space:nowrap;margin:0;"><input type="checkbox" data-fsup="actif" data-i="'+i+'"'+(s.actif !== false ? ' checked' : '')+dis+'> actif</label>'+
+      (admin ? '<button type="button" class="btn ghost" data-fsup-suppr="'+i+'" title="Supprimer" style="width:40px;padding:6px 0;">🗑</button>' : '')+'</div>';
+  }).join('') : '<div class="hint" style="margin-bottom:6px;">Aucun supplément pour l\'instant.</div>';
+  if(admin) h += '<button type="button" class="btn ghost" id="btnFsupAjouter" style="width:auto;padding:7px 12px;">+ Ajouter un supplément</button>';
+  h += '<h3 style="font-size:14px;margin:16px 0 4px;">Montants € HT par client</h3><p class="hint" style="margin:0 0 8px;">Case vide : pas de montant prévu, il sera saisi sur le BL. Seuls les clients actifs et les suppléments actifs apparaissent.</p>';
+  if(!actifs.length || !clients.length) h += '<div class="hint">'+(!actifs.length ? 'Ajoute d\'abord un supplément actif.' : 'Aucun client actif.')+'</div>';
+  else {
+    h += '<div style="overflow:auto;border:1px solid var(--line);border-radius:9px;"><table style="border-collapse:collapse;width:100%;font-size:13px;"><thead><tr><th style="text-align:left;padding:7px 8px;position:sticky;left:0;background:#fafaf7;border-bottom:1px solid var(--line);">Client</th>'+
+      actifs.map(function(s){ return '<th style="padding:7px 8px;border-bottom:1px solid var(--line);background:#fafaf7;min-width:110px;">'+escapeHtml(s.libelle||'(sans nom)')+'</th>'; }).join('')+'</tr></thead><tbody>'+
+      clients.map(function(c){
+        var l = factParam.grille[c.code] || {};
+        return '<tr><td style="padding:5px 8px;border-bottom:1px solid var(--line);position:sticky;left:0;background:#fff;font-weight:600;">'+escapeHtml(c.nom||c.code)+'</td>'+
+          actifs.map(function(s){ var v = l[s.code]; return '<td style="padding:4px 6px;border-bottom:1px solid var(--line);"><input type="number" min="0" step="0.01" inputmode="decimal" data-fgr-client="'+escapeHtml(c.code)+'" data-fgr-supp="'+escapeHtml(s.code)+'" value="'+(v === undefined || v === null ? '' : v)+'" style="'+champ+'text-align:right;"'+dis+'></td>'; }).join('')+'</tr>';
+      }).join('')+'</tbody></table></div>';
+  }
+  h += '<div id="factSuppMsg" style="margin-top:8px;font-size:12.5px;"></div>';
+  if(admin) h += '<div class="btn-row"><button type="button" class="btn accent" id="btnFsupEnregistrer" style="width:100%;">Enregistrer</button></div>';
+  el.innerHTML = h;
+}
+document.addEventListener('input', function(ev){
+  if(!factParam || !ev.target.getAttribute) return;
+  var k = ev.target.getAttribute('data-fsup');
+  if(k === 'libelle'){ var s = factParam.supplements[+ev.target.getAttribute('data-i')]; if(s) s.libelle = ev.target.value; return; }
+  var cc = ev.target.getAttribute('data-fgr-client');
+  if(cc){
+    var sc = ev.target.getAttribute('data-fgr-supp'), v = ev.target.value;
+    factParam.grille[cc] = factParam.grille[cc] || {};
+    if(v === '') delete factParam.grille[cc][sc]; else factParam.grille[cc][sc] = Math.round(parseFloat(v)*100)/100;
+  }
+});
+document.addEventListener('change', function(ev){
+  if(!factParam || !ev.target.getAttribute) return;
+  if(ev.target.getAttribute('data-fsup') === 'actif'){ var s = factParam.supplements[+ev.target.getAttribute('data-i')]; if(s){ s.actif = ev.target.checked; renderFactSupplements(); } }
+  if(ev.target.getAttribute('data-fsup') === 'libelle') renderFactSupplements();   // met à jour les en-têtes de la grille
+});
+document.addEventListener('click', async function(ev){
+  if(!factParam || !ev.target.closest) return;
+  if(ev.target.closest('#btnFsupAjouter')){ factParam.supplements.push({ code: 'sup_'+Date.now().toString(36), libelle: '', actif: true }); renderFactSupplements(); return; }
+  var d = ev.target.closest('[data-fsup-suppr]');
+  if(d){
+    var s = factParam.supplements[+d.getAttribute('data-fsup-suppr')];
+    if(!s || !confirm('Supprimer le supplément « '+(s.libelle||'sans nom')+' » et ses montants ? Les BL qui l\'ont déjà gardent leur montant.')) return;
+    factParam.supplements.splice(+d.getAttribute('data-fsup-suppr'), 1);
+    Object.keys(factParam.grille).forEach(function(c){ delete factParam.grille[c][s.code]; });
+    renderFactSupplements(); return;
+  }
+  if(ev.target.closest('#btnFsupEnregistrer')){
+    var msg = document.getElementById('factSuppMsg');
+    if(!state.isAdmin){ msg.textContent = 'Réservé aux administrateurs'; return; }
+    var vide = factParam.supplements.find(function(s){ return !String(s.libelle||'').trim(); });
+    if(vide){ msg.style.color = 'var(--danger)'; msg.textContent = '⚠ Donne un libellé à chaque supplément'; return; }
+    factParam.supplements.forEach(function(s){ s.libelle = String(s.libelle).trim(); });
+    Object.keys(factParam.grille).forEach(function(c){ if(!Object.keys(factParam.grille[c]).length) delete factParam.grille[c]; });
+    try{
+      await configDocRef.set({ facturationSupplements: factParam.supplements, facturationGrille: factParam.grille }, { merge: true });
+      banner('Suppléments de facturation enregistrés');
+      renderFactSupplements();
+      setTimeout(function(){ var m = document.getElementById('factSuppMsg'); if(m){ m.style.color = 'var(--accent)'; m.textContent = '✓ Enregistré : Livraisons les propose sur les BL au prochain chargement.'; } }, 0);
+    }catch(e){ msg.style.color = 'var(--danger)'; msg.textContent = '⚠ Enregistrement impossible ('+((e && e.code) || 'erreur')+')'; }
+  }
+});
+
 // ---------- navigation par tuiles : adaptateur propre à Gestion Dépôt ----------
 // Relie le moteur aux écrans existants : une tuile « écran » appelle switchTab puis clique la tuile de sous-module
 // existante, exactement comme un utilisateur ; aucune logique métier n'est réécrite.
@@ -13953,7 +14043,7 @@ function migrerMenusVersTuiles(){
     S('familles', 'Familles et produits', '🛏️'), S('marchandises', 'Marchandises de la fiche', '📦'), S('livreurs', 'Livreurs', '🧑‍✈️'),
     S('tournees', 'Tournées de livraisons', '🛣️'), S('destinations', 'Destinations de sortie', '🚪'), S('depots', 'Dépôts', '📦'), S('sieges', 'Sièges', '🏛️'),
     S('parcagence', 'Parc agence', '🚐'), S('advalorem', 'Tarif ad valorem', '％'), S('ordreprelevement', 'Ordre de prélèvement', '🧭'),
-    S('etiquettestatuts', 'Étiquette des statuts', '🏷️'), S('emailtemplates', 'Modèles d\'e-mail', '✉️'), S('echellepoids', 'Échelle de poids de la carte', '🎨'), S('nomapp', 'Nom de l\'application', '🏷️')
+    S('etiquettestatuts', 'Étiquette des statuts', '🏷️'), S('emailtemplates', 'Modèles d\'e-mail', '✉️'), S('facturationsupp', 'Suppléments de facturation', '💶'), S('echellepoids', 'Échelle de poids de la carte', '🎨'), S('nomapp', 'Nom de l\'application', '🏷️')
   ]);
   var securite = T('securite', 'Sécurité', '🔒', C);
   L(securite, [S('securite', 'Comptes et rôles', '👥'), S('codesuppression', 'Mon code de suppression', '🔐'), S('deconnexion', 'Déconnexion forcée', '🔌')]);
@@ -14316,7 +14406,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0146';
+var APP_VERSION = '2026.0147';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
