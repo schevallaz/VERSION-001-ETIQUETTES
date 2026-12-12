@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>Gestion dépôt STLS</title>
-<meta name="app-version" content="2026.0148">
+<meta name="app-version" content="2026.0149">
 <script>
 // Diagnostic de démarrage : placé AVANT le code de l'application pour fonctionner même si celui-ci ne s'exécute pas.
 // Il affiche la version réellement chargée et la cause (erreur de script, SDK Firebase bloqué, démarrage qui n'aboutit pas).
@@ -1093,6 +1093,7 @@
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="deconnexion" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🔌</div><div style="font-weight:700;color:var(--ink);">Déconnexion forcée</div></button>
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="corbeille" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🗑️</div><div style="font-weight:700;color:var(--ink);">Corbeille</div></button>
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="facturationsupp" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">💶</div><div style="font-weight:700;color:var(--ink);">Suppléments de facturation</div></button>
+        <button type="button" class="submodule-tile" data-prefix="parametres" data-key="derogtypes" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🔓</div><div style="font-weight:700;color:var(--ink);">Types de dérogation</div></button>
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="echellepoids" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🎨</div><div style="font-weight:700;color:var(--ink);">Échelle de poids de la carte</div></button>
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="nomapp" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🏷️</div><div style="font-weight:700;color:var(--ink);">Nom de l'application</div></button>
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="sieges" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🏛️</div><div style="font-weight:700;color:var(--ink);">Sièges</div></button>
@@ -1183,6 +1184,13 @@
       <h2>💶 Suppléments de facturation</h2>
       <p class="hint" style="margin:0 0 12px;">Suppléments ajoutables sur un BL (Livraisons › Gérer le BL › Facturation). Ils s'ajoutent au tarif automatique ou au CA forcé. Le montant dépend du client : aucun montant fixe.</p>
       <div id="factSuppCorps"></div>
+    </div>
+    </div>
+    <div class="submodule-content" id="sub-parametres-derogtypes" style="display:none;">
+    <div class="card">
+      <h2>🔓 Types de dérogation</h2>
+      <p class="hint" style="margin:0 0 12px;">Blocages qu'un exploitant peut lever en tournée avec un code de libération (Livraisons › Tournées › Dérogations). Les deux types prévus peuvent être désactivés mais pas supprimés.</p>
+      <div id="derogTypesCorps"></div>
     </div>
     </div>
     <div class="submodule-content" id="sub-parametres-echellepoids" style="display:none;">
@@ -4845,6 +4853,7 @@ function renderClientsList(){
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">'+
         '<span>'+escapeHtml(c.nom)+' <span class="code">'+escapeHtml(c.code||'')+'</span>'+(actif ? '' : ' <span style="color:#9a6700;font-weight:700;font-size:12px;">INACTIF</span>')+'</span>'+
         '<span style="display:flex;align-items:center;gap:10px;"><label style="display:flex;align-items:center;gap:5px;font-weight:400;margin:0;font-size:13px;cursor:pointer;"><input type="checkbox" data-idx="'+idx+'" data-act="clientactif"'+(actif ? ' checked' : '')+' style="width:17px;height:17px;"> Client actif</label>'+
+        '<label title="Au chargement, une commande incomplète bloque le départ du chauffeur (dérogation par code de l\'exploitant)" style="display:flex;align-items:center;gap:5px;font-weight:400;margin:0;font-size:13px;cursor:pointer;"><input type="checkbox" data-idx="'+idx+'" data-act="incompletbloq"'+(c.incompleteBloquante ? ' checked' : '')+' style="width:17px;height:17px;"> Commande incomplète bloquante</label>'+
         '<button data-idx="'+idx+'" data-act="delclient">Suppr.</button></span>'+
       '</div>'+
       '<input type="email" data-idx="'+idx+'" data-act="clientemail" value="'+escapeHtml(c.email||'')+'" placeholder="Adresse mail du client" style="padding:7px 9px;border:1px solid var(--line-strong);border-radius:7px;font-size:13px;">'+
@@ -4865,6 +4874,15 @@ function renderClientsList(){
       try{ await saveBase(); }catch(e){ if(avant===undefined) delete c.actif; else c.actif = avant; cb.checked = !cb.checked; banner('⚠ Enregistrement impossible ('+((e && e.code)||'erreur')+')'); return; }
       renderClientsList(); populateClientFicheSelect(); refreshDatalists();
       banner(c.nom+(cb.checked ? ' : client actif, de nouveau proposé dans les listes' : ' : client inactif, il n\'est plus proposé dans les listes de choix'));
+    });
+  });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-act="incompletbloq"]'), function(cb){
+    cb.addEventListener('change', async function(){
+      var c = state.base.clients[parseInt(cb.getAttribute('data-idx'),10)]; if(!c) return;
+      var avant = c.incompleteBloquante;
+      if(cb.checked) c.incompleteBloquante = true; else delete c.incompleteBloquante;
+      try{ await saveBase(); }catch(e){ if(avant) c.incompleteBloquante = true; else delete c.incompleteBloquante; cb.checked = !cb.checked; banner('⚠ Enregistrement impossible ('+((e && e.code)||'erreur')+')'); return; }
+      banner(c.nom+(cb.checked ? ' : une commande incomplète bloque le départ (dérogation par code)' : ' : une commande incomplète ne bloque plus le départ'));
     });
   });
   Array.prototype.forEach.call(el.querySelectorAll('[data-act="clientemail"]'), function(input){
@@ -13196,6 +13214,7 @@ Array.prototype.forEach.call(document.querySelectorAll('.submodule-tile'), funct
     if(btn.getAttribute('data-key')==='tournees'){ showTourneesList(); }
     if(btn.getAttribute('data-key')==='echellepoids'){ echEdit = null; renderEchellePoids(); }
     if(btn.getAttribute('data-key')==='facturationsupp'){ factParam = null; renderFactSupplements(); }
+    if(btn.getAttribute('data-key')==='derogtypes'){ derogParam = null; renderDerogTypes(); }
     if(btn.getAttribute('data-key')==='livreurs'){ renderLivreursList(); }
     if(btn.getAttribute('data-key')==='parcagence'){ renderParcVehiculesList(); }
     if(btn.getAttribute('data-key')==='destinations'){ renderDestinationsAdmin(); }
@@ -13881,6 +13900,52 @@ document.addEventListener('click', async function(ev){
   }
 });
 
+// ---------- Paramètres › Types de dérogation (code de libération en tournée) ----------
+var DEROG_TYPES_SYSTEME = [
+  { code: 'port_retour_sans_reprise', libelle: 'Port retour : livrer sans reprendre l\'article', actif: true, systeme: true },
+  { code: 'chargement_incomplet', libelle: 'Chargement incomplet : départ autorisé', actif: true, systeme: true }
+];
+var derogParam = null;
+async function renderDerogTypes(){
+  var el = document.getElementById('derogTypesCorps'); if(!el) return;
+  if(!derogParam){
+    var d = {};
+    try{ if(fsReady()){ var sn = await configDocRef.get(); d = sn.exists ? sn.data() : {}; } }catch(e){ console.error('types de dérogation', e); }
+    var l = JSON.parse(JSON.stringify(d.derogationTypes || []));
+    DEROG_TYPES_SYSTEME.forEach(function(t){ if(!l.some(function(x){ return x.code === t.code; })) l.unshift(JSON.parse(JSON.stringify(t))); });
+    derogParam = l;
+  }
+  var admin = !!state.isAdmin, dis = admin ? '' : ' disabled';
+  var champ = 'padding:7px 9px;border:1px solid var(--line-strong);border-radius:8px;font-size:14px;background:#fff;font-family:inherit;';
+  el.innerHTML = (admin ? '' : '<div class="hint" style="margin-bottom:10px;">Seul un administrateur peut modifier la liste.</div>')+
+    derogParam.map(function(t, i){
+      return '<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;">'+
+        '<input type="text" data-dty="libelle" data-i="'+i+'" value="'+escapeHtml(t.libelle||'')+'" style="'+champ+'flex:1;"'+dis+'>'+
+        '<label style="display:flex;gap:5px;align-items:center;font-weight:400;font-size:13px;white-space:nowrap;margin:0;"><input type="checkbox" data-dty="actif" data-i="'+i+'"'+(t.actif !== false ? ' checked' : '')+dis+'> actif</label>'+
+        (admin && !t.systeme ? '<button type="button" class="btn ghost" data-dty-suppr="'+i+'" style="width:40px;padding:6px 0;">🗑</button>' : '<span style="width:40px;font-size:11px;color:var(--ink-soft);text-align:center;">'+(t.systeme ? 'prévu' : '')+'</span>')+
+      '</div>';
+    }).join('')+
+    (admin ? '<button type="button" class="btn ghost" id="btnDtyAjouter" style="width:auto;padding:7px 12px;">+ Ajouter un type</button>' : '')+
+    '<div id="derogTypesMsg" style="margin-top:8px;font-size:12.5px;"></div>'+
+    (admin ? '<div class="btn-row"><button type="button" class="btn accent" id="btnDtyEnregistrer" style="width:100%;">Enregistrer</button></div>' : '');
+}
+document.addEventListener('input', function(ev){ if(derogParam && ev.target.getAttribute && ev.target.getAttribute('data-dty') === 'libelle'){ var t = derogParam[+ev.target.getAttribute('data-i')]; if(t) t.libelle = ev.target.value; } });
+document.addEventListener('change', function(ev){ if(derogParam && ev.target.getAttribute && ev.target.getAttribute('data-dty') === 'actif'){ var t = derogParam[+ev.target.getAttribute('data-i')]; if(t) t.actif = ev.target.checked; } });
+document.addEventListener('click', async function(ev){
+  if(!derogParam || !ev.target.closest) return;
+  if(ev.target.closest('#btnDtyAjouter')){ derogParam.push({ code: 'derog_'+Date.now().toString(36), libelle: '', actif: true }); renderDerogTypes(); return; }
+  var d = ev.target.closest('[data-dty-suppr]');
+  if(d){ derogParam.splice(+d.getAttribute('data-dty-suppr'), 1); renderDerogTypes(); return; }
+  if(ev.target.closest('#btnDtyEnregistrer')){
+    var msg = document.getElementById('derogTypesMsg');
+    if(derogParam.some(function(t){ return !String(t.libelle||'').trim(); })){ msg.style.color = 'var(--danger)'; msg.textContent = '⚠ Donne un libellé à chaque type'; return; }
+    derogParam.forEach(function(t){ t.libelle = String(t.libelle).trim(); });
+    try{ await configDocRef.set({ derogationTypes: derogParam }, { merge: true }); banner('Types de dérogation enregistrés'); renderDerogTypes();
+      setTimeout(function(){ var m = document.getElementById('derogTypesMsg'); if(m){ m.style.color = 'var(--accent)'; m.textContent = '✓ Enregistré : envoyé aux chauffeurs avec leur prochaine tournée.'; } }, 0); }
+    catch(e){ msg.style.color = 'var(--danger)'; msg.textContent = '⚠ Enregistrement impossible ('+((e && e.code) || 'erreur')+')'; }
+  }
+});
+
 // ---------- navigation par tuiles : adaptateur propre à Gestion Dépôt ----------
 // Relie le moteur aux écrans existants : une tuile « écran » appelle switchTab puis clique la tuile de sous-module
 // existante, exactement comme un utilisateur ; aucune logique métier n'est réécrite.
@@ -14043,7 +14108,7 @@ function migrerMenusVersTuiles(){
     S('familles', 'Familles et produits', '🛏️'), S('marchandises', 'Marchandises de la fiche', '📦'), S('livreurs', 'Livreurs', '🧑‍✈️'),
     S('tournees', 'Tournées de livraisons', '🛣️'), S('destinations', 'Destinations de sortie', '🚪'), S('depots', 'Dépôts', '📦'), S('sieges', 'Sièges', '🏛️'),
     S('parcagence', 'Parc agence', '🚐'), S('advalorem', 'Tarif ad valorem', '％'), S('ordreprelevement', 'Ordre de prélèvement', '🧭'),
-    S('etiquettestatuts', 'Étiquette des statuts', '🏷️'), S('emailtemplates', 'Modèles d\'e-mail', '✉️'), S('facturationsupp', 'Suppléments de facturation', '💶'), S('echellepoids', 'Échelle de poids de la carte', '🎨'), S('nomapp', 'Nom de l\'application', '🏷️')
+    S('etiquettestatuts', 'Étiquette des statuts', '🏷️'), S('emailtemplates', 'Modèles d\'e-mail', '✉️'), S('facturationsupp', 'Suppléments de facturation', '💶'), S('derogtypes', 'Types de dérogation', '🔓'), S('echellepoids', 'Échelle de poids de la carte', '🎨'), S('nomapp', 'Nom de l\'application', '🏷️')
   ]);
   var securite = T('securite', 'Sécurité', '🔒', C);
   L(securite, [S('securite', 'Comptes et rôles', '👥'), S('codesuppression', 'Mon code de suppression', '🔐'), S('deconnexion', 'Déconnexion forcée', '🔌')]);
@@ -14406,7 +14471,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0148';
+var APP_VERSION = '2026.0149';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
