@@ -365,6 +365,36 @@ h3.sub:first-child{margin-top:0}
 .depot-form .field input,.depot-form .field select{background:var(--surface)}
 .tag-bad{background:transparent;border-color:var(--danger);color:var(--danger)}
 
+/* ---- v4.8 : factures fournisseurs / clients ---- */
+.grid-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 16px}
+.fac-tuiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.fac-tuile{all:unset;box-sizing:border-box;cursor:pointer;border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--surface-2);display:flex;flex-direction:column;gap:3px}
+.fac-tuile:hover{border-color:var(--ink-2)} .fac-tuile:focus-visible{outline:2px solid var(--focus)}
+.fac-tuile-ic{font-size:26px} .fac-tuile-t{font-weight:700}
+.fac-tuile b{font-family:"Bricolage Grotesque",system-ui,sans-serif;font-size:24px}
+.fac-tuile small{color:var(--ink-3);font-size:12.5px} .fac-tuile small.neg,.neg{color:var(--danger)}
+.fac-drop{border:2px dashed var(--line);border-radius:12px;padding:22px;display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;background:var(--surface-2)}
+.fac-drop.over{border-color:var(--olive);background:var(--olive-soft)}
+.fac-drop small{color:var(--ink-3)} .fac-drop-btns{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.fac-drop label.btn{cursor:pointer}
+.fac-act{white-space:nowrap} .fac-act .btn{margin:1px 0;text-decoration:none}
+dialog.fac-dlg{width:min(1100px,calc(100vw - 16px));max-height:calc(100vh - 16px)}
+.fac-dlg-in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);max-height:calc(100vh - 20px)}
+.fac-apercu{background:var(--surface-2);border-right:1px solid var(--line);overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding:10px;min-height:300px}
+.fac-apercu img{max-width:100%;height:auto;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.15)}
+.fac-apercu iframe{width:100%;height:70vh;border:0;background:#fff}
+.fac-form{padding:20px 22px;overflow:auto} .fac-form h2{margin-top:0}
+.fac-lu{font-size:10.5px;font-weight:600;background:var(--ochre-soft);color:var(--ochre-ink);border-radius:5px;padding:1px 5px;vertical-align:1px}
+.fac-alertes{background:var(--ochre-soft);color:var(--ochre-ink);border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:13px;display:flex;flex-direction:column;gap:3px}
+.fac-delais{display:flex;gap:10px;flex-wrap:wrap;margin-top:4px} .fac-delais .linkbtn{margin:0;font-size:12.5px}
+.fac-regle{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin:4px 0 8px} .fac-regle .field{min-width:150px}
+.fac-regle .chk{display:flex;gap:6px;align-items:center;padding-bottom:10px;font-weight:600}
+.fac-texte{margin:6px 0 12px;font-size:12.5px} .fac-texte pre{white-space:pre-wrap;max-height:220px;overflow:auto;background:var(--surface-2);padding:8px;border-radius:6px}
+.fac-attente{display:flex;flex-direction:column;align-items:center;gap:10px;padding:60px 10px;color:var(--ink-2)}
+.fac-spin{width:34px;height:34px;border:3px solid var(--line);border-top-color:var(--ink);border-radius:50%;animation:facspin 1s linear infinite}
+@keyframes facspin{to{transform:rotate(360deg)}}
+@media (max-width:760px){ .fac-dlg-in{grid-template-columns:1fr} .fac-apercu{border-right:0;border-bottom:1px solid var(--line);max-height:38vh;min-height:0} .grid-3,.fac-tuiles{grid-template-columns:1fr} }
+
 /* ---- v3.7 : règlements reçus, récapitulatif comptable ---- */
 .recu{border:1px solid var(--line);border-radius:8px;padding:12px;background:var(--surface-2)}
 .recu .field input{background:var(--surface)}
@@ -497,7 +527,7 @@ const firebaseConfig = {
 const COLLECTION = "fichesSuivi";
 const PARAMS_COL = "fichesSuiviParams";
 const CATALOGUE_COL = "fichesSuiviCatalogue";
-const VERSION = "4.7";
+const VERSION = "4.8";
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail }
@@ -1506,6 +1536,7 @@ function margeBlock(c,p){
         ${fi(c,`${pc}.pose`,"Sous-traitance pose HT",{...nf,hint:p.steps.s9.poseur?`Poseur : ${esc(p.steps.s9.poseur)}`:"Poseur"})}
       </div>
       ${m.has?margeTable(m):`<p class="journal-empty">Saisissez d’abord le devis (étape 2 ou 4) pour calculer la marge.</p>`}
+      ${facProjetHtml(c,p)}
       ${cumul}
     </div></div>`;
 }
@@ -1656,7 +1687,7 @@ function renderFiche(c){
 function renderMain(){
   const app=$("#app"), main=$("#main");
   if(selId==="__params"){ app.classList.add("has-sel"); main.innerHTML=renderParams(); return; }
-  if(selId==="__compta"){ app.classList.add("has-sel"); main.innerHTML=renderCompta(); return; }
+  if(selId==="__compta"){ app.classList.add("has-sel"); main.innerHTML = facVue ? renderFactures(facVue) : renderCompta(); return; }
   if(selId==="__catalogue"){ app.classList.add("has-sel"); main.innerHTML=renderCatalogue(); return; }
   const c=current();
   app.classList.toggle("has-sel", !!c);
@@ -1669,7 +1700,7 @@ function rerenderKeep(){
   renderMain(); $("#main").scrollTop=top;
   if(id){ const el=document.getElementById(id); if(el){ el.focus({preventScroll:true}); try{ if(pos!=null) el.setSelectionRange(pos,pos);}catch(_){} } }
 }
-function select(id){ flushPending(); selId=id; selProj=null; addingProject=false; editingEntry=null; openStep=null; suiviFilter="all"; renderList(); renderMain(); $("#main").scrollTop=0; }
+function select(id){ flushPending(); facVue=null; selId=id; selProj=null; addingProject=false; editingEntry=null; openStep=null; suiviFilter="all"; renderList(); renderMain(); $("#main").scrollTop=0; }
 /* ---------- Récapitulatif comptable ---------- */
 let comptaMode="mois", comptaDate=null;
 function periode(){
@@ -1723,6 +1754,8 @@ function renderCompta(){
       </div>
     </section>
 
+    ${renderFacTuiles()}
+
     <section class="block"><h2>Encaissements</h2>
       ${D.enc.length?`<div class="dv-wrap"><table class="dv">
         <thead><tr><th>Date</th><th>Client</th><th>Projet</th><th>Échéance</th><th>Mode</th><th>Montant TTC</th></tr></thead>
@@ -1769,6 +1802,452 @@ function exportCompta(){
   const blob=new Blob(["\ufeff"+L.join("\r\n")],{type:"text/csv;charset=utf-8"});
   const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=`recap-comptable-${slug(D.pr.label)}.csv`;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
+
+/* ---------- Factures fournisseurs et clients (v4.8) ----------
+   Une facture = un document dans fichesSuiviFactures + son fichier (PDF ou photo) dans Storage.
+   Lecture automatique dans le navigateur : texte du PDF (pdf.js), sinon reconnaissance de caractères (Tesseract.js).
+   Tout ce qui est lu passe par un formulaire de contrôle avant d'être enregistré. */
+const FACTURES_COL = "fichesSuiviFactures";
+const PDFJS_URL = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+const PDFJS_WORKER = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+const TESS_URL = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
+let factures = [], unsubFac = null, facVue = null, facFiltre = "ouvertes", facQuery = "", facFile = [], facEdit = null;
+const FAC_SENS = { fournisseur:{titre:"Factures fournisseurs", tiers:"Fournisseur", regle:"Payée", aRegler:"À payer", verbe:"payer", icone:"🧾"},
+                   client:{titre:"Factures clients", tiers:"Client", regle:"Encaissée", aRegler:"À encaisser", verbe:"encaisser", icone:"📄"} };
+
+function facChargerScript(url, test){
+  return new Promise((ok, ko)=>{
+    if(test()) return ok();
+    const s=document.createElement("script"); s.src=url; s.onload=()=>ok(); s.onerror=()=>ko(new Error("chargement impossible : "+url));
+    document.head.appendChild(s);
+  });
+}
+const facNorm = s => String(s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\u00a0|\u202f/g," ");
+const facISO = d => d.toISOString().slice(0,10);
+function facAjoutJours(iso, n){ const d=new Date(iso+"T12:00:00"); d.setDate(d.getDate()+n); return facISO(d); }
+function facFinDeMois(iso){ const d=new Date(iso+"T12:00:00"); return facISO(new Date(d.getFullYear(), d.getMonth()+1, 0, 12)); }
+
+/* ---- lecture du document ---- */
+async function facTexteDepuisFichier(file, progres){
+  if(file.type==="application/pdf"){
+    await facChargerScript(PDFJS_URL, ()=>window.pdfjsLib);
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+    const pdf = await window.pdfjsLib.getDocument({data: await file.arrayBuffer()}).promise;
+    let texte="";
+    for(let i=1;i<=Math.min(pdf.numPages,3);i++){
+      const page=await pdf.getPage(i), tc=await page.getTextContent();
+      // reconstitue les lignes à partir de la position verticale des morceaux de texte
+      const lignes=new Map();
+      tc.items.forEach(it=>{ const y=Math.round(it.transform[5]/3); const l=lignes.get(y)||[]; l.push({x:it.transform[4], s:it.str}); lignes.set(y,l); });
+      texte += [...lignes.entries()].sort((a,b)=>b[0]-a[0]).map(([,l])=>l.sort((a,b)=>a.x-b.x).map(x=>x.s).join(" ").replace(/\s+/g," ").trim()).filter(Boolean).join("\n")+"\n";
+    }
+    const apercu = await facRendrePage(pdf, 1.6);
+    if(texte.replace(/\s/g,"").length > 40) return {texte, apercu, methode:"pdf"};
+    // PDF scanné (une image sans texte) : reconnaissance de caractères sur la première page
+    progres && progres("PDF scanné : lecture de l’image…");
+    const canvas = await facRendrePage(pdf, 2.4, true);
+    return {texte: await facOCR(canvas, progres), apercu, methode:"ocr"};
+  }
+  const url=URL.createObjectURL(file);
+  return {texte: await facOCR(file, progres), apercu:url, methode:"ocr"};
+}
+async function facRendrePage(pdf, echelle, canvasSeul){
+  const page=await pdf.getPage(1), vp=page.getViewport({scale:echelle});
+  const cv=document.createElement("canvas"); cv.width=vp.width; cv.height=vp.height;
+  await page.render({canvasContext:cv.getContext("2d"), viewport:vp}).promise;
+  return canvasSeul ? cv : cv.toDataURL("image/jpeg", .82);
+}
+async function facOCR(image, progres){
+  await facChargerScript(TESS_URL, ()=>window.Tesseract);
+  const worker = await window.Tesseract.createWorker("fra", 1, { logger: m=>{ if(m.status==="recognizing text" && progres) progres(`Lecture de la photo… ${Math.round(m.progress*100)} %`); } });
+  try{ const r=await worker.recognize(image); return r.data.text||""; }
+  finally{ worker.terminate(); }
+}
+
+/* ---- analyse du texte ---- */
+function facMontant(s){
+  let t=String(s).replace(/[\s\u00a0\u202f€]/g,"").replace(/EUR/i,"");
+  if(t.includes(",") && t.includes(".")) t = t.lastIndexOf(",")>t.lastIndexOf(".") ? t.replace(/\./g,"").replace(",",".") : t.replace(/,/g,"");
+  else if(t.includes(",")) t=t.replace(",",".");
+  else if(/^\d{1,3}(\.\d{3})+$/.test(t)) t=t.replace(/\./g,"");
+  const n=parseFloat(t); return isNaN(n)?null:Math.round(n*100)/100;
+}
+const FAC_RE_MONTANT = /-?\d{1,3}(?:[ .\u00a0\u202f]\d{3})*[.,]\d{2}(?!\d)|-?\d+[.,]\d{2}(?!\d)/g;
+const FAC_MOIS = {janvier:1,fevrier:2,mars:3,avril:4,mai:5,juin:6,juillet:7,aout:8,septembre:9,octobre:10,novembre:11,decembre:12};
+function facDatesDe(ligne){
+  const res=[], n=facNorm(ligne);
+  let m; const re=/(\d{1,2})\s*[\/.\-]\s*(\d{1,2})\s*[\/.\-]\s*(\d{4}|\d{2})(?!\d)/g;
+  while((m=re.exec(n))){ let [, j, mo, a]=m; a=a.length===2?"20"+a:a; if(+mo>=1&&+mo<=12&&+j>=1&&+j<=31) res.push(`${a}-${String(mo).padStart(2,"0")}-${String(j).padStart(2,"0")}`); }
+  const re2=/(\d{1,2})(?:er)?\s+(janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)\s+(\d{4})/g;
+  while((m=re2.exec(n))) res.push(`${m[3]}-${String(FAC_MOIS[m[2]]).padStart(2,"0")}-${String(m[1]).padStart(2,"0")}`);
+  return res.filter(d=>d>="2000-01-01" && d<="2100-12-31");
+}
+function facMontantApres(lignes, cles){
+  for(const cle of cles){
+    for(let i=0;i<lignes.length;i++){
+      const n=facNorm(lignes[i]); const pos=n.indexOf(cle);
+      if(pos<0) continue;
+      const apres=lignes[i].slice(pos);   // seulement après le mot-clé, sur la même ligne
+      const sur=apres.match(FAC_RE_MONTANT);
+      if(sur && sur.length) return facMontant(sur[sur.length-1]);
+      const suiv=(lignes[i+1]||"").match(FAC_RE_MONTANT);
+      if(suiv && suiv.length) return facMontant(suiv[0]);
+    }
+  }
+  return null;
+}
+function facConnus(sens){
+  const noms=new Set(factures.filter(f=>f.sens===sens && f.tiers).map(f=>f.tiers));
+  if(sens==="fournisseur") (catalogue||[]).forEach(a=>{ if(a.fournisseur) noms.add(a.fournisseur); });
+  else clients.forEach(c=>{ const n=nomFiche(c); if(n) noms.add(n); if(c.raisonSociale) noms.add(c.raisonSociale); });
+  return [...noms].filter(n=>n && n.trim().length>=3);
+}
+function facDelaiHabituel(sens, tiers){
+  if(!tiers) return null;
+  const d=factures.filter(f=>f.sens===sens && facNorm(f.tiers)===facNorm(tiers) && f.dateFacture && f.dateEcheance)
+    .map(f=>Math.round((new Date(f.dateEcheance)-new Date(f.dateFacture))/864e5)).filter(x=>x>=0 && x<=180).sort((a,b)=>a-b);
+  return d.length ? d[Math.floor(d.length/2)] : null;
+}
+function facAnalyser(texte, sens){
+  const lignes=String(texte||"").replace(/\r/g,"").split("\n").map(l=>l.replace(/\s+/g," ").trim()).filter(Boolean);
+  const plat=facNorm(lignes.join("\n"));
+  const r={lus:{}, alertes:[]};
+  // tiers : d'abord un nom déjà connu présent dans le texte (le plus long l'emporte)
+  const connu=facConnus(sens).filter(n=>plat.includes(facNorm(n))).sort((a,b)=>b.length-a.length)[0];
+  if(connu){ r.tiers=connu; r.lus.tiers=true; }
+  else if(sens==="fournisseur"){
+    const l=lignes.slice(0,12).find(x=>/[a-z]{3}/i.test(x) && !/stls|ma maison plaisir|facture|invoice|date|page|^n[°o]/i.test(facNorm(x)) && x.length<=60);
+    if(l){ r.tiers=l.replace(/[|:;]+$/,"").trim(); r.lus.tiers=true; r.alertes.push(`${FAC_SENS[sens].tiers} deviné : à vérifier`); }
+  }
+  // numéro
+  const mn = plat.match(/n[°o]\s*(?:de\s*)?facture\s*[:.#]?\s*([a-z0-9][a-z0-9\-\/_.]{2,})/i)
+          || plat.match(/facture\s*(?:n[°o]|num(?:ero)?|no\.?|#)\s*[:.]?\s*([a-z0-9][a-z0-9\-\/_.]{2,})/i)
+          || plat.match(/(?:facture|invoice)\s*[:.]?\s*([a-z]{0,4}\d[a-z0-9\-\/_.]{2,})/i);
+  if(mn){ const brut=lignes.join("\n"); const i=facNorm(brut).indexOf(mn[1]); r.numero=(i>=0?brut.substr(i,mn[1].length):mn[1]).toUpperCase(); r.lus.numero=true; }
+  // dates
+  const MOTS_ECH=["date d'echeance","date d echeance","echeance","a payer avant","a regler avant","payable le","payable avant","date limite","date de reglement","due date","avant le"];
+  for(let i=0;i<lignes.length && !r.dateEcheance;i++){
+    const n=facNorm(lignes[i]); if(!MOTS_ECH.some(m=>n.includes(m))) continue;
+    const ds=facDatesDe(lignes[i]).concat(facDatesDe(lignes[i+1]||""));
+    if(ds.length){ r.dateEcheance=ds[ds.length>1 && n.includes("echeance")?ds.length-1:0]; r.lus.dateEcheance=true; }
+  }
+  const MOTS_DATE=["date de facture","date facture","facture du","date d'emission","date :","date:","le "];
+  for(let i=0;i<lignes.length && !r.dateFacture;i++){
+    const n=facNorm(lignes[i]); if(!MOTS_DATE.some(m=>n.includes(m)) || MOTS_ECH.some(m=>n.includes(m))) continue;
+    const ds=facDatesDe(lignes[i]).filter(d=>d!==r.dateEcheance); if(ds.length){ r.dateFacture=ds[0]; r.lus.dateFacture=true; }
+  }
+  if(!r.dateFacture){ const ds=lignes.flatMap(facDatesDe).filter(d=>d!==r.dateEcheance); if(ds.length){ r.dateFacture=ds[0]; r.lus.dateFacture=true; } }
+  if(r.dateFacture && r.dateEcheance && r.dateEcheance<r.dateFacture){ const x=r.dateFacture; r.dateFacture=r.dateEcheance; r.dateEcheance=x; }
+  // échéance déduite des conditions de paiement
+  if(!r.dateEcheance && r.dateFacture){
+    let m;
+    if((m=plat.match(/(\d{2,3})\s*j(?:ours|rs)?\.?\s*(?:fin de mois|fdm)/))){ r.dateEcheance=facFinDeMois(facAjoutJours(r.dateFacture,+m[1])); r.lus.dateEcheance=true; r.alertes.push(`Échéance calculée : ${m[1]} jours fin de mois`); }
+    else if((m=plat.match(/(?:a|sous)\s*(\d{2,3})\s*j(?:ours|rs)?\b/))){ r.dateEcheance=facAjoutJours(r.dateFacture,+m[1]); r.lus.dateEcheance=true; r.alertes.push(`Échéance calculée : ${m[1]} jours`); }
+    else if(/a reception|comptant|paiement immediat/.test(plat)){ r.dateEcheance=r.dateFacture; r.lus.dateEcheance=true; r.alertes.push("Échéance : paiement à réception"); }
+  }
+  // montants
+  r.ttc=facMontantApres(lignes,["net a payer","total ttc","montant ttc","total t.t.c","total a payer","montant a payer","reste a payer","solde a payer","montant total"]);
+  r.ht=facMontantApres(lignes,["total ht","montant ht","total h.t","net ht","base ht","sous-total ht","total hors taxe"]);
+  r.tva=facMontantApres(lignes,["total tva","montant tva","total t.v.a","tva "]);
+  if(r.ttc!=null) r.lus.ttc=true; if(r.ht!=null) r.lus.ht=true; if(r.tva!=null) r.lus.tva=true;
+  if(r.ttc==null && r.ht!=null && r.tva!=null){ r.ttc=Math.round((r.ht+r.tva)*100)/100; r.lus.ttc=true; }
+  if(r.tva==null && r.ht!=null && r.ttc!=null && r.ttc>=r.ht){ r.tva=Math.round((r.ttc-r.ht)*100)/100; r.lus.tva=true; }
+  if(r.ht==null && r.ttc!=null && r.tva!=null){ r.ht=Math.round((r.ttc-r.tva)*100)/100; r.lus.ht=true; }
+  if(r.ttc==null){ const tous=(lignes.join("\n").match(FAC_RE_MONTANT)||[]).map(facMontant).filter(x=>x!=null); if(tous.length){ r.ttc=Math.max(...tous); r.alertes.push("Montant TTC deviné (le plus grand montant du document) : à vérifier"); } }
+  if(r.ht!=null && r.tva!=null && r.ttc!=null && Math.abs(r.ht+r.tva-r.ttc)>0.05) r.alertes.push("HT + TVA ne donne pas le TTC : vérifie les montants");
+  // échéance habituelle de ce tiers
+  if(!r.dateEcheance && r.dateFacture){ const dl=facDelaiHabituel(sens, r.tiers); if(dl!=null){ r.dateEcheance=facAjoutJours(r.dateFacture, dl); r.alertes.push(`Échéance non trouvée : délai habituel de ${r.tiers} (${dl} jours) appliqué`); } }
+  if(!r.dateEcheance) r.alertes.push("Échéance non trouvée : à saisir");
+  if(!r.ttc) r.alertes.push("Montant TTC non trouvé : à saisir");
+  // facture client : rattachement proposé à la fiche du même nom
+  if(sens==="client" && r.tiers){ const c=clients.find(x=>facNorm(nomFiche(x))===facNorm(r.tiers) || facNorm(x.raisonSociale)===facNorm(r.tiers)); const p=c && projList(c)[0]; if(p) r.lien=`${c.id}|${p.id}`; }
+  return r;
+}
+
+/* ---- état des montants ---- */
+const facOuverte = f => !f.regle;
+const facRetard = f => facOuverte(f) && f.dateEcheance && f.dateEcheance < today();
+function facTranches(){
+  const t=today(), j7=facAjoutJours(t,7), j30=facAjoutJours(t,30), j90=facAjoutJours(t,90);
+  const tr=[["En retard",f=>f.dateEcheance && f.dateEcheance<t],["Dans les 7 jours",f=>f.dateEcheance>=t && f.dateEcheance<=j7],
+            ["Du 8e au 30e jour",f=>f.dateEcheance>j7 && f.dateEcheance<=j30],["Du 31e au 90e jour",f=>f.dateEcheance>j30 && f.dateEcheance<=j90],
+            ["Au-delà de 90 jours",f=>f.dateEcheance>j90],["Sans échéance",f=>!f.dateEcheance]];
+  return tr.map(([label,test])=>{
+    const sorties=factures.filter(f=>f.sens==="fournisseur" && facOuverte(f) && test(f)).reduce((s,f)=>s+(+f.ttc||0),0);
+    const entrees=factures.filter(f=>f.sens==="client" && facOuverte(f) && test(f)).reduce((s,f)=>s+(+f.ttc||0),0);
+    return {label, sorties, entrees};
+  });
+}
+function facResume(sens){
+  const ouv=factures.filter(f=>f.sens===sens && facOuverte(f));
+  return {n:ouv.length, total:ouv.reduce((s,f)=>s+(+f.ttc||0),0), retard:ouv.filter(facRetard), j7:ouv.filter(f=>f.dateEcheance>=today() && f.dateEcheance<=facAjoutJours(today(),7))};
+}
+function renderFacTuiles(){
+  const F=facResume("fournisseur"), C=facResume("client"), T=facTranches();
+  const tuile=(sens,R)=>{ const s=FAC_SENS[sens];
+    return `<button type="button" class="fac-tuile" data-fac-vue="${sens}">
+      <span class="fac-tuile-ic">${s.icone}</span><span class="fac-tuile-t">${s.titre}</span>
+      <b>${eur(R.total)}</b><small>${s.aRegler.toLowerCase()} · ${R.n} facture${R.n>1?"s":""}</small>
+      ${R.retard.length?`<small class="neg">${R.retard.length} en retard : ${eur(R.retard.reduce((x,f)=>x+(+f.ttc||0),0))}</small>`:`<small>Aucun retard</small>`}
+    </button>`; };
+  const totS=T.reduce((s,x)=>s+x.sorties,0), totE=T.reduce((s,x)=>s+x.entrees,0);
+  return `<section class="block"><h2>Factures et trésorerie</h2>
+    <div class="fac-tuiles">${tuile("fournisseur",F)}${tuile("client",C)}</div>
+    <div class="dv-wrap" style="margin-top:14px"><table class="dv">
+      <thead><tr><th>Échéance</th><th>À payer (fournisseurs)</th><th>À encaisser (clients)</th><th>Solde</th></tr></thead>
+      <tbody>${T.map(x=>`<tr class="${x.label==="En retard"&&(x.sorties||x.entrees)?"late":""}"><td>${x.label}</td><td>${eur(x.sorties)}</td><td>${eur(x.entrees)}</td><td class="${x.entrees-x.sorties<0?"neg":""}">${eur(x.entrees-x.sorties)}</td></tr>`).join("")}</tbody>
+      <tfoot><tr><td>Total non réglé</td><td>${eur(totS)}</td><td>${eur(totE)}</td><td class="${totE-totS<0?"neg":""}">${eur(totE-totS)}</td></tr></tfoot></table></div>
+    <p class="route-hint">Montants TTC des factures non réglées, classés par date d’échéance. Les échéances des projets (tableau « À encaisser » plus bas) ne sont pas reprises ici.</p>
+  </section>`;
+}
+
+/* ---- écran d'une catégorie ---- */
+function facProjetLabel(lien){
+  if(!lien) return "";
+  const [cid,pid]=lien.split("|"), c=clients.find(x=>x.id===cid), p=c && projList(c).find(x=>x.id===pid);
+  return c ? `${nomFiche(c)||"Sans nom"}${p?" – "+projLabel(c,p):""}` : "";
+}
+function renderFactures(sens){
+  const s=FAC_SENS[sens], R=facResume(sens), q=facNorm(facQuery);
+  let liste=factures.filter(f=>f.sens===sens);
+  if(facFiltre==="ouvertes") liste=liste.filter(facOuverte); else if(facFiltre==="reglees") liste=liste.filter(f=>f.regle);
+  if(q) liste=liste.filter(f=>facNorm([f.tiers,f.numero,f.note,facProjetLabel(f.lien),f.ttc].join(" ")).includes(q));
+  liste.sort((a,b)=>facFiltre==="reglees" ? String(b.regleLe||"").localeCompare(String(a.regleLe||"")) : String(a.dateEcheance||"9999").localeCompare(String(b.dateEcheance||"9999")));
+  const total=liste.reduce((x,f)=>x+(+f.ttc||0),0);
+  return `<div class="sheet">
+    <button class="btn ghost" data-fac-retour style="margin-bottom:12px">‹ Récapitulatif comptable</button>
+    <div class="top"><div class="top-left"><h1 style="font-size:32px">${s.icone} ${s.titre}</h1>
+      <div class="quick"><span>${s.aRegler} : ${eur(R.total)} · ${R.n} facture${R.n>1?"s":""}${R.retard.length?` · <b class="neg">${R.retard.length} en retard</b>`:""}</span></div></div>
+      <div class="top-actions"><button class="btn" data-fac-ics>📅 Toutes les échéances dans l’agenda (.ics)</button></div></div>
+
+    <section class="block">
+      <div class="fac-drop" id="facDrop" data-fac-sens="${sens}">
+        <b>Glisse ici tes factures (PDF ou photos)</b>
+        <span>ou</span>
+        <span class="fac-drop-btns">
+          <label class="btn primary">📷 Prendre en photo<input type="file" accept="image/*" capture="environment" data-fac-fichier hidden></label>
+          <label class="btn">📂 Choisir des fichiers<input type="file" accept="application/pdf,image/*" multiple data-fac-fichier hidden></label>
+          <button type="button" class="btn ghost" data-fac-manuel>Saisir sans document</button>
+        </span>
+        <small>Le montant, les dates et le ${s.tiers.toLowerCase()} sont lus automatiquement, puis tu contrôles avant d’enregistrer.</small>
+      </div>
+    </section>
+
+    <section class="block">
+      <div class="cpt-bar">
+        <div class="seg" role="group" aria-label="Filtre">${[["ouvertes",s.aRegler],["reglees",s.regle+"s"],["toutes","Toutes"]].map(([k,l])=>`<button type="button" data-fac-filtre="${k}" aria-pressed="${facFiltre===k}">${l}</button>`).join("")}</div>
+        <input type="search" id="facQ" placeholder="Rechercher (${s.tiers.toLowerCase()}, n°, projet…)" value="${esc(facQuery)}" style="flex:1;min-width:200px">
+      </div>
+      ${liste.length?`<div class="dv-wrap"><table class="dv">
+        <thead><tr><th>Échéance</th><th>${s.tiers}</th><th>N°</th><th>Date</th><th>TTC</th><th>Projet</th><th></th></tr></thead>
+        <tbody>${liste.map(f=>`<tr class="${facRetard(f)?"late":""}">
+          <td>${f.dateEcheance?fmtD(f.dateEcheance):"<span class='muted'>à saisir</span>"}${f.regle?`<br><small class="muted">${s.regle.toLowerCase()} le ${fmtD(f.regleLe)}</small>`:""}</td>
+          <td>${esc(f.tiers||"–")}</td><td>${esc(f.numero||"")}</td><td>${f.dateFacture?fmtD(f.dateFacture):""}</td><td><b>${eur(+f.ttc||0)}</b></td>
+          <td>${f.lien?`<button type="button" class="linkbtn" style="margin:0" data-open-fiche="${esc(f.lien)}">${esc(facProjetLabel(f.lien))}</button>`:""}</td>
+          <td class="fac-act">
+            <button type="button" class="btn small" data-fac-ouvrir="${f.id}">Contrôler</button>
+            ${f.regle?"":`<button type="button" class="btn small" data-fac-regler="${f.id}">✓ ${s.regle}</button>`}
+            ${!f.regle&&f.dateEcheance?`<a class="btn small" href="${facLienGoogle(f)}" target="_blank" rel="noopener" data-fac-agenda="${f.id}" title="Ajouter à Google Agenda">📅${f.agenda?" ✓":""}</a>`:""}
+            ${f.fichier?`<a class="btn small" href="${esc(f.fichier.url)}" target="_blank" rel="noopener" title="Voir le document">📎</a>`:""}
+          </td></tr>`).join("")}</tbody>
+        <tfoot><tr><td colspan="4">Total</td><td>${eur(total)}</td><td colspan="2"></td></tr></tfoot></table></div>`
+      :`<p class="journal-empty">Aucune facture ${facFiltre==="ouvertes"?s.aRegler.toLowerCase():""} ici.</p>`}
+      <p class="route-hint">Le bouton 📅 ouvre Google Agenda avec l’échéance déjà remplie : il suffit d’enregistrer. Le fichier .ics ajoute d’un coup toutes les échéances non réglées, avec un rappel la veille à 9 h (Google Agenda › Paramètres › Importer).</p>
+    </section>
+  </div>`;
+}
+
+/* ---- agenda ---- */
+function facTitreAgenda(f){ const s=FAC_SENS[f.sens]; return `${s.aRegler} : ${f.tiers||s.tiers} ${eur(+f.ttc||0)}`; }
+function facDetailsAgenda(f){ return [`Facture ${f.numero||"sans n°"}${f.dateFacture?" du "+fmtD(f.dateFacture):""}`, `Montant TTC : ${eur(+f.ttc||0)}`, f.lien?`Projet : ${facProjetLabel(f.lien)}`:"", f.note||"", "Suivi clients – STLS"].filter(Boolean).join("\n"); }
+function facLienGoogle(f){
+  const d=f.dateEcheance.replace(/-/g,""), d2=facAjoutJours(f.dateEcheance,1).replace(/-/g,"");
+  return "https://calendar.google.com/calendar/render?action=TEMPLATE&text="+encodeURIComponent(facTitreAgenda(f))+"&dates="+d+"/"+d2+"&details="+encodeURIComponent(facDetailsAgenda(f));
+}
+function facExportIcs(sens){
+  const liste=factures.filter(f=>f.sens===sens && facOuverte(f) && f.dateEcheance);
+  if(!liste.length){ toast("Aucune échéance non réglée à exporter."); return; }
+  const e=s=>String(s).replace(/\\/g,"\\\\").replace(/;/g,"\\;").replace(/,/g,"\\,").replace(/\n/g,"\\n");
+  const st=new Date().toISOString().replace(/[-:]/g,"").slice(0,15)+"Z";
+  const L=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//STLS//Suivi clients//FR","CALSCALE:GREGORIAN"];
+  liste.forEach(f=>{ L.push("BEGIN:VEVENT",`UID:facture-${f.id}@stls`,`DTSTAMP:${st}`,`DTSTART;VALUE=DATE:${f.dateEcheance.replace(/-/g,"")}`,
+    `DTEND;VALUE=DATE:${facAjoutJours(f.dateEcheance,1).replace(/-/g,"")}`,`SUMMARY:${e(facTitreAgenda(f))}`,`DESCRIPTION:${e(facDetailsAgenda(f))}`,
+    "BEGIN:VALARM","ACTION:DISPLAY",`DESCRIPTION:${e(facTitreAgenda(f))}`,"TRIGGER:-PT15H","END:VALARM","END:VEVENT"); });
+  L.push("END:VCALENDAR");
+  const blob=new Blob([L.join("\r\n")],{type:"text/calendar;charset=utf-8"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=`echeances-${sens}s-${today()}.ics`;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+  toast(`${liste.length} échéance${liste.length>1?"s":""} exportée${liste.length>1?"s":""}`);
+}
+
+/* ---- import et contrôle ---- */
+async function facImporter(files, sens){
+  const ok=[...files].filter(f=>/^image\/|application\/pdf/.test(f.type));
+  if(ok.length<files.length) toast("Seuls les PDF et les photos sont acceptés.");
+  facFile.push(...ok.map(f=>({file:f, sens})));
+  if(!facDlg().open) facSuivant();
+}
+async function facSuivant(){
+  const job=facFile.shift(); if(!job) return;
+  facOuvrirDialogue({sens:job.sens}, {chargement:true, fichier:job.file});
+  try{
+    const lu=await facTexteDepuisFichier(job.file, m=>{ const el=document.getElementById("facEtat"); if(el) el.textContent=m; });
+    const an=facAnalyser(lu.texte, job.sens);
+    facOuvrirDialogue({sens:job.sens, tiers:an.tiers||"", numero:an.numero||"", dateFacture:an.dateFacture||"", dateEcheance:an.dateEcheance||"",
+      ht:an.ht, tva:an.tva, ttc:an.ttc, lien:an.lien||""}, {fichier:job.file, apercu:lu.apercu, lus:an.lus, alertes:an.alertes, texte:lu.texte});
+  }catch(e){
+    console.error(e);
+    facOuvrirDialogue({sens:job.sens}, {fichier:job.file, apercu:job.file.type.startsWith("image/")?URL.createObjectURL(job.file):null,
+      alertes:["Lecture automatique impossible ("+(e.message||"erreur")+") : saisis les informations à la main."]});
+  }
+}
+function facDlg(){
+  let d=document.getElementById("facDlg");
+  if(!d){ d=document.createElement("dialog"); d.id="facDlg"; d.className="fac-dlg"; document.body.appendChild(d);
+    d.addEventListener("click", facClicDialogue); d.addEventListener("input", facSaisieDialogue);
+    d.addEventListener("close", ()=>{ facEdit=null; setTimeout(facSuivant, 50); }); }
+  return d;
+}
+function facOuvrirDialogue(f, o={}){
+  const d=facDlg(), s=FAC_SENS[f.sens||"fournisseur"];
+  facEdit={f:{...f}, o};
+  const lus=o.lus||{}, badge=k=>lus[k]?` <span class="fac-lu" title="Lu automatiquement : vérifie">lu</span>`:"";
+  const val=v=>v==null?"":v;
+  const doublon = f.numero && factures.find(x=>x.id!==f.id && x.sens===f.sens && facNorm(x.tiers)===facNorm(f.tiers) && facNorm(x.numero)===facNorm(f.numero));
+  const alertes=(o.alertes||[]).concat(doublon?[`Une facture ${f.numero} de ${f.tiers} existe déjà (${eur(+doublon.ttc||0)})`]:[]);
+  const projets=clients.flatMap(c=>projList(c).map(p=>({v:`${c.id}|${p.id}`, l:`${nomFiche(c)||"Sans nom"} – ${projLabel(c,p)}`}))).sort((a,b)=>a.l.localeCompare(b.l,"fr"));
+  let apercu="";
+  if(o.chargement) apercu=`<div class="fac-attente"><div class="fac-spin"></div><p id="facEtat">Lecture du document…</p></div>`;
+  else if(o.apercu) apercu=`<img src="${o.apercu}" alt="Aperçu de la facture">`;
+  else if(f.fichier) apercu = /^image\//.test(f.fichier.type) ? `<img src="${esc(f.fichier.url)}" alt="Facture">` : `<iframe src="${esc(f.fichier.url)}" title="Facture"></iframe><a class="linkbtn" href="${esc(f.fichier.url)}" target="_blank" rel="noopener">Ouvrir le PDF dans un onglet</a>`;
+  else apercu=`<p class="muted" style="padding:20px">Aucun document joint.</p>`;
+  d.innerHTML=`<div class="fac-dlg-in">
+    <div class="fac-apercu">${apercu}</div>
+    <div class="fac-form">
+      <h2>${f.id?"Contrôler la facture":"Nouvelle facture"} <small class="muted">${s.titre.toLowerCase()}</small></h2>
+      ${o.chargement?`<p class="route-hint">Lecture en cours, patiente quelques secondes…</p>`:""}
+      ${alertes.length?`<div class="fac-alertes">${alertes.map(a=>`<div>⚠ ${esc(a)}</div>`).join("")}</div>`:""}
+      <div class="grid-2">
+        <div class="field"><label>Type</label><select id="fac-sens"><option value="fournisseur"${f.sens==="fournisseur"?" selected":""}>Facture fournisseur (à payer)</option><option value="client"${f.sens==="client"?" selected":""}>Facture client (à encaisser)</option></select></div>
+        <div class="field"><label>${s.tiers}${badge("tiers")}</label><input id="fac-tiers" list="fac-tiers-dl" value="${esc(val(f.tiers))}"><datalist id="fac-tiers-dl">${facConnus(f.sens||"fournisseur").map(n=>`<option value="${esc(n)}">`).join("")}</datalist></div>
+        <div class="field"><label>N° de facture${badge("numero")}</label><input id="fac-numero" value="${esc(val(f.numero))}"></div>
+        <div class="field"><label>Date de facture${badge("dateFacture")}</label><input id="fac-dateFacture" type="date" value="${esc(val(f.dateFacture))}"></div>
+        <div class="field"><label>Date d’échéance${badge("dateEcheance")}</label><input id="fac-dateEcheance" type="date" value="${esc(val(f.dateEcheance))}">
+          <div class="fac-delais">${[["0","À réception"],["30","30 j"],["45","45 j"],["60","60 j"],["30f","30 j fin de mois"],["45f","45 j fin de mois"]].map(([k,l])=>`<button type="button" class="linkbtn" data-fac-delai="${k}">${l}</button>`).join("")}</div></div>
+        <div class="field"><label>Rattacher à un projet (facultatif)</label><select id="fac-lien"><option value="">— Aucun —</option>${projets.map(p=>`<option value="${esc(p.v)}"${p.v===f.lien?" selected":""}>${esc(p.l)}</option>`).join("")}</select></div>
+      </div>
+      <div class="grid-3">
+        <div class="field"><label>Montant HT${badge("ht")}</label><input id="fac-ht" type="number" step="0.01" inputmode="decimal" value="${val(f.ht)}"></div>
+        <div class="field"><label>TVA${badge("tva")}</label><input id="fac-tva" type="number" step="0.01" inputmode="decimal" value="${val(f.tva)}"></div>
+        <div class="field"><label>Montant TTC${badge("ttc")}</label><input id="fac-ttc" type="number" step="0.01" inputmode="decimal" value="${val(f.ttc)}"></div>
+      </div>
+      <div class="fac-regle">
+        <label class="chk"><input type="checkbox" id="fac-regle"${f.regle?" checked":""}> ${s.regle}</label>
+        <div class="field"><label>le</label><input id="fac-regleLe" type="date" value="${esc(val(f.regleLe))}"></div>
+        <div class="field"><label>Mode</label><select id="fac-mode">${["","Virement","Prélèvement","Chèque","Carte","Espèces","LCR / traite"].map(m=>`<option${m===(f.mode||"")?" selected":""}>${m}</option>`).join("")}</select></div>
+      </div>
+      <div class="field"><label>Note</label><textarea id="fac-note" rows="2">${esc(val(f.note))}</textarea></div>
+      ${o.texte?`<details class="fac-texte"><summary>Texte lu dans le document</summary><pre>${esc(o.texte.slice(0,6000))}</pre></details>`:""}
+      <div class="dlg-actions">
+        ${f.id?`<button type="button" class="btn danger" data-fac-suppr>Supprimer</button>`:""}
+        <span style="flex:1"></span>
+        <button type="button" class="btn ghost" data-fac-annuler>${facFile.length?"Ignorer":"Annuler"}</button>
+        <button type="button" class="btn primary" data-fac-enreg${o.chargement?" disabled":""}>Enregistrer${facFile.length?` (encore ${facFile.length})`:""}</button>
+      </div>
+    </div></div>`;
+  if(!d.open) d.showModal();
+}
+function facLireFormulaire(){
+  const g=id=>document.getElementById(id), n=id=>{ const v=g(id).value; return v===""?null:Math.round(parseFloat(v)*100)/100; };
+  return { sens:g("fac-sens").value, tiers:g("fac-tiers").value.trim(), numero:g("fac-numero").value.trim(), dateFacture:g("fac-dateFacture").value,
+    dateEcheance:g("fac-dateEcheance").value, lien:g("fac-lien").value, ht:n("fac-ht"), tva:n("fac-tva"), ttc:n("fac-ttc"),
+    regle:g("fac-regle").checked, regleLe:g("fac-regle").checked ? (g("fac-regleLe").value||today()) : "", mode:g("fac-mode").value, note:g("fac-note").value.trim() };
+}
+function facSaisieDialogue(e){
+  const id=e.target.id;
+  if(id==="fac-ht" || id==="fac-tva"){   // TTC recalculé tant qu'il n'a pas été saisi à la main
+    const ht=parseFloat(document.getElementById("fac-ht").value), tva=parseFloat(document.getElementById("fac-tva").value), ttc=document.getElementById("fac-ttc");
+    if(!isNaN(ht) && !isNaN(tva) && (ttc.value==="" || ttc.dataset.auto==="1")){ ttc.value=(Math.round((ht+tva)*100)/100).toFixed(2); ttc.dataset.auto="1"; }
+  }
+  if(id==="fac-ttc") e.target.dataset.auto="";
+  if(id==="fac-regle" && e.target.checked && !document.getElementById("fac-regleLe").value) document.getElementById("fac-regleLe").value=today();
+}
+async function facClicDialogue(e){
+  const t=e.target, d=facDlg();
+  const dl=t.closest("[data-fac-delai]");
+  if(dl){ const base=document.getElementById("fac-dateFacture").value||today(), k=dl.dataset.facDelai, j=parseInt(k,10);
+    document.getElementById("fac-dateEcheance").value = k.endsWith("f") ? facFinDeMois(facAjoutJours(base,j)) : facAjoutJours(base,j); return; }
+  if(t.closest("[data-fac-annuler]")){ d.close(); return; }
+  if(t.closest("[data-fac-suppr]")){
+    const f=facEdit.f; if(!confirm(`Supprimer la facture ${f.numero||""} de ${f.tiers||"?"} ?`)) return;
+    try{ await deleteDoc(doc(db,FACTURES_COL,f.id)); if(f.fichier?.path){ try{ await deleteObject(sref(storage,f.fichier.path)); }catch(_){} } toast("Facture supprimée"); d.close(); }
+    catch(err){ toast(err?.code==="permission-denied"?"Seul un administrateur peut supprimer une facture.":"Suppression impossible."); }
+    return; }
+  const enr=t.closest("[data-fac-enreg]");
+  if(enr){
+    const v=facLireFormulaire();
+    if(!v.tiers){ toast(`Indique le ${FAC_SENS[v.sens].tiers.toLowerCase()}.`); document.getElementById("fac-tiers").focus(); return; }
+    if(v.ttc==null){ toast("Indique le montant TTC."); document.getElementById("fac-ttc").focus(); return; }
+    enr.disabled=true;
+    const ancien=facEdit.f, id=ancien.id||uid(), o=facEdit.o;
+    const data={...v, ...stamp()};
+    if(!ancien.id){ data.createdAt=new Date().toISOString(); data.createdBy=me?.email||""; data.lecture=o.lus?Object.keys(o.lus):[]; }
+    try{
+      if(o.fichier){
+        toast("Envoi du document…", 20000);
+        const f=await compress(o.fichier), ext=(f.name.split(".").pop()||"bin").toLowerCase();
+        const path=`${FACTURES_COL}/${id}/${Date.now()}-${slug(f.name.replace(/\.\w+$/,""))}.${ext}`;
+        await uploadBytes(sref(storage,path), f, {contentType:f.type});
+        data.fichier={name:f.name, path, url:await getDownloadURL(sref(storage,path)), type:f.type, size:f.size};
+      }
+      if(ancien.id) await updateDoc(doc(db,FACTURES_COL,id), JSON.parse(JSON.stringify(data)));
+      else await setDoc(doc(db,FACTURES_COL,id), JSON.parse(JSON.stringify(data)));
+      toast("Facture enregistrée"); d.close();
+    }catch(err){
+      console.error(err); enr.disabled=false;
+      toast(err?.code==="permission-denied" ? "Accès refusé : ajoute la règle « fichesSuiviFactures »." :
+            err?.code==="storage/unauthorized" ? "Envoi refusé : ajoute la règle Storage « fichesSuiviFactures »." : "Enregistrement impossible.", 6000);
+    }
+  }
+}
+async function facMarquerReglee(id){
+  const f=factures.find(x=>x.id===id); if(!f) return;
+  if(!confirm(`${FAC_SENS[f.sens].regle} aujourd’hui : ${f.tiers} ${eur(+f.ttc||0)} ?`)) return;
+  await safe(updateDoc(doc(db,FACTURES_COL,id), {regle:true, regleLe:today(), ...stamp()}));
+}
+
+/* ---- événements de l'écran ---- */
+$("#main").addEventListener("click", e=>{
+  if(selId!=="__compta") return;
+  const t=e.target;
+  const v=t.closest("[data-fac-vue]"); if(v){ facVue=v.dataset.facVue; facFiltre="ouvertes"; facQuery=""; rerenderKeep(); $("#main").scrollTop=0; return; }
+  if(t.closest("[data-fac-retour]")){ facVue=null; rerenderKeep(); return; }
+  const fl=t.closest("[data-fac-filtre]"); if(fl){ facFiltre=fl.dataset.facFiltre; rerenderKeep(); return; }
+  if(t.closest("[data-fac-ics]")){ facExportIcs(facVue); return; }
+  if(t.closest("[data-fac-manuel]")){ facOuvrirDialogue({sens:facVue}); return; }
+  const ou=t.closest("[data-fac-ouvrir]"); if(ou){ const f=factures.find(x=>x.id===ou.dataset.facOuvrir); if(f) facOuvrirDialogue(f); return; }
+  const rg=t.closest("[data-fac-regler]"); if(rg){ facMarquerReglee(rg.dataset.facRegler); return; }
+  const ag=t.closest("[data-fac-agenda]"); if(ag){ const id=ag.dataset.facAgenda; updateDoc(doc(db,FACTURES_COL,id),{agenda:{le:new Date().toISOString(), par:me?.email||""}}).catch(()=>{}); }
+});
+$("#main").addEventListener("change", e=>{
+  if(selId!=="__compta" || !e.target.matches("[data-fac-fichier]")) return;
+  facImporter(e.target.files, facVue); e.target.value="";
+});
+$("#main").addEventListener("input", e=>{
+  if(selId!=="__compta" || e.target.id!=="facQ") return;
+  facQuery=e.target.value; rerenderKeep();
+});
+["dragenter","dragover"].forEach(ev=>$("#main").addEventListener(ev, e=>{ const z=e.target.closest&&e.target.closest("#facDrop"); if(!z) return; e.preventDefault(); z.classList.add("over"); }));
+$("#main").addEventListener("dragleave", e=>{ const z=e.target.closest&&e.target.closest("#facDrop"); if(z && !z.contains(e.relatedTarget)) z.classList.remove("over"); });
+$("#main").addEventListener("drop", e=>{ const z=e.target.closest&&e.target.closest("#facDrop"); if(!z) return; e.preventDefault(); z.classList.remove("over"); facImporter(e.dataTransfer.files, z.dataset.facSens); });
+
+/* ---- factures fournisseurs rattachées à un projet (bloc « Coûts et marge ») ---- */
+function facProjetHtml(c,p){
+  const l=factures.filter(f=>f.sens==="fournisseur" && f.lien===`${c.id}|${p.id}`);
+  if(!l.length) return "";
+  const ht=l.reduce((s,f)=>s+(f.ht!=null?+f.ht:(+f.ttc||0)),0);
+  return `<p class="route-hint" style="margin:10px 0 0">🧾 Factures fournisseurs rattachées : ${l.length} · ${eur(ht)} HT (${l.map(f=>esc(f.tiers)+(f.numero?" "+esc(f.numero):"")).join(", ")}). À reporter dans les coûts ci-dessus si besoin.</p>`;
 }
 
 /* ---------- Catalogue produits ---------- */
@@ -3014,7 +3493,7 @@ $("#logoutBtn").addEventListener("click", ()=>{ flushPending(); signOut(auth); }
 
 onAuthStateChanged(auth, user=>{
   me=user;
-  if(unsub){ unsub(); unsub=null; } if(unsubP){ unsubP(); unsubP=null; } if(unsubCat){ unsubCat(); unsubCat=null; }
+  if(unsub){ unsub(); unsub=null; } if(unsubP){ unsubP(); unsubP=null; } if(unsubCat){ unsubCat(); unsubCat=null; } if(unsubFac){ unsubFac(); unsubFac=null; }
   if(!user){ clients=[]; selId=null; selProj=null; $("#login").hidden=false; $("#app").hidden=true; setTimeout(()=>$("#lg-email").focus(),0); return; }
   $("#login").hidden=true; $("#app").hidden=false; $("#whoEmail").textContent=user.email;
   renderMain();
@@ -3023,6 +3502,10 @@ onAuthStateChanged(auth, user=>{
     if(selId==="__catalogue" && !fieldFocused()) rerenderKeep();
     else if(catPick){ const r=document.getElementById("catres"); if(r) r.innerHTML=catResultsHtml(); }
   }, err=>{ console.error(err); if(err.code==="permission-denied") toast("Catalogue inaccessible : ajoutez la règle « fichesSuiviCatalogue ».",6000); });
+  unsubFac = onSnapshot(collection(db,FACTURES_COL), snap=>{
+    factures = snap.docs.map(d=>({id:d.id, ...d.data()}));
+    if(selId==="__compta" && !fieldFocused() && !facDlg().open) rerenderKeep();
+  }, err=>{ console.error(err); if(err.code==="permission-denied") toast("Factures inaccessibles : ajoutez la règle « fichesSuiviFactures ».",6000); });
   unsubP = onSnapshot(doc(db,PARAMS_COL,"config"), snap=>{
     paramsExist=snap.exists();
     P = {...structuredClone(DEFAULT_PARAMS), ...(snap.exists()?snap.data():{})};
@@ -3038,7 +3521,7 @@ onAuthStateChanged(auth, user=>{
     // enregistre une seule fois la conversion des anciennes fiches au format « plusieurs projets »
     clients.filter(c=>c._migrate).forEach(c=>{ delete c._migrate;
       updateFields(c.id,{projets:JSON.parse(JSON.stringify(c.projets)), suivis:JSON.parse(JSON.stringify(c.suivis))}); });
-    if(selId && selId!=="__params" && !clients.some(c=>c.id===selId)) selId=null;
+    if(selId && !String(selId).startsWith("__") && !clients.some(c=>c.id===selId)) selId=null;   // les écrans « __… » (paramètres, comptabilité, catalogue) ne sont pas des fiches
     renderList();
     if(!typing && !dlg.open){ const top=$("#main").scrollTop; renderMain(); $("#main").scrollTop=top; }
   }, err=>{ console.error(err); toast(err.code==="permission-denied" ? "Accès refusé : vérifiez les règles Firestore." : "Connexion aux fiches perdue. Rechargez la page."); });
