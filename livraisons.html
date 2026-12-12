@@ -559,7 +559,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0052';
+var APP_VERSION = '2026.0053';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1748,6 +1748,42 @@ document.addEventListener('change', function(ev){
   if(k === 'instanceId'){ derog.form.bl = ''; renderDerogations(); }
 });
 document.addEventListener('input', function(ev){ if(ev.target.getAttribute && ev.target.getAttribute('data-derogf') === 'commentaire' && derog.form) derog.form.commentaire = ev.target.value; });
+
+// ---------- calcul d'itinéraire selon le mode choisi dans Gestion Dépôt › Paramètres (copie identique dans livraisons.html, fiche/index.html, magasin/index.html) ----------
+// Service d'itinéraire de l'IGN (Géoplateforme) : trajet le plus court ou le plus rapide, avec ou sans autoroute.
+// S'il ne répond pas, repli sur l'itinéraire le plus rapide d'OSRM (comportement d'avant).
+var ITI_MODES = {
+  court: { libelle: 'Trajet le plus court', optimisation: 'shortest', sansAutoroute: false },
+  rapide: { libelle: 'Trajet le plus rapide', optimisation: 'fastest', sansAutoroute: false },
+  court_sans_autoroute: { libelle: 'Trajet le plus court sans autoroute', optimisation: 'shortest', sansAutoroute: true },
+  rapide_sans_autoroute: { libelle: 'Trajet le plus rapide sans autoroute', optimisation: 'fastest', sansAutoroute: true }
+};
+var ITI_MODE_DEFAUT = 'court';
+function itiMode(m){ return ITI_MODES[m] ? m : ITI_MODE_DEFAUT; }
+function itiLibelle(m){ return ITI_MODES[itiMode(m)].libelle; }
+function itiDelai(p, ms){ return Promise.race([p, new Promise(function(_, ko){ setTimeout(function(){ ko(new Error('délai dépassé')); }, ms || 15000); })]); }
+// points : [{ lon, lat }, …] dans l'ordre → { km, min, legs: [{ km, min }], geo, mode, source: 'ign' | 'osrm' }
+async function itiRoute(points, mode, geometrie){
+  mode = itiMode(mode);
+  var M = ITI_MODES[mode], p = points.map(function(x){ return x.lon+','+x.lat; });
+  try{
+    var url = 'https://data.geopf.fr/navigation/itineraire?resource=bdtopo-pgr&profile=car&optimization='+M.optimisation+
+      '&start='+p[0]+'&end='+p[p.length - 1]+(p.length > 2 ? '&intermediates='+p.slice(1, -1).join('|') : '')+
+      '&distanceUnit=kilometer&timeUnit=minute&getSteps=false&getBbox=false&geometryFormat=geojson'+
+      (M.sansAutoroute ? '&constraints='+encodeURIComponent(JSON.stringify({ constraintType: 'banned', key: 'wayType', operator: '=', value: 'autoroute' })) : '');
+    var r = await itiDelai(fetch(url), 15000), j = await r.json();
+    if(!r.ok || typeof j.distance !== 'number') throw new Error('itinéraire IGN indisponible');
+    var legs = (j.portions || []).map(function(x){ return { km: +x.distance || 0, min: +x.duration || 0 }; });
+    if(legs.length !== p.length - 1){ if(p.length > 2) throw new Error('tronçons IGN incomplets'); legs = [{ km: j.distance, min: j.duration }]; }   // sans le détail des tronçons : repli OSRM
+    return { km: Math.round(j.distance*10)/10, min: j.duration, legs: legs, geo: geometrie === false ? null : j.geometry, mode: mode, source: 'ign' };
+  }catch(e){
+    var r2 = await itiDelai(fetch('https://router.project-osrm.org/route/v1/driving/'+p.join(';')+'?overview='+(geometrie === false ? 'false' : 'full&geometries=geojson')), 15000), j2 = await r2.json();
+    if(!r2.ok || !j2.routes || !j2.routes[0]) throw new Error('itinéraire indisponible');
+    return { km: Math.round(j2.routes[0].distance/100)/10, min: j2.routes[0].duration/60, legs: j2.routes[0].legs.map(function(l){ return { km: l.distance/1000, min: l.duration/60 }; }),
+      geo: j2.routes[0].geometry || null, mode: 'rapide', source: 'osrm' };
+  }
+}
+// ---------- fin du calcul d'itinéraire ----------
 
 // ---------- Facturation, bloc 2 : écran préparatif avec blocage ----------
 // BL livrés sur la période. Un BL sans valeur (tarif / CA forcé) ni motif de valeur 0 est bloqué, et son client
@@ -4598,7 +4634,8 @@ async function loadBaseForCollecte(){
       state.base.vehicules = d.vehicules || [];
       state.base.supplements = d.facturationSupplements || [];        // réglés dans Gestion Dépôt › Paramètres
       state.base.facturationGrille = d.facturationGrille || {};
-      state.base.derogationTypes = d.derogationTypes || [];             // types de dérogation en tournée (bloc 3)
+      state.base.derogationTypes = d.derogationTypes || [];
+      state.base.itineraires = d.itineraires || {};                     // modes d'itinéraire par usage (Paramètres › Modes d'itinéraire)             // types de dérogation en tournée (bloc 3)
     }
   }catch(e){ console.error('Firestore loadBaseForCollecte error', e); }
 }
@@ -5460,6 +5497,12 @@ function frRetoursDispo(inst){
   }).sort(function(a, b){ return (a.dateCollecte===inst.date ? 0 : 1)-(b.dateCollecte===inst.date ? 0 : 1) || (a.dateCollecte||'').localeCompare(b.dateCollecte||''); });
 }
 function frVehicule(){ return (state.base.vehicules||[]).find(function(v){ return v.id===(FR && FR.vehiculeId); }) || null; }
+// durées de route : à la vitesse moyenne du véhicule si elle est renseignée (Parc agence), sinon celles de l'itinéraire
+function frRouteAjustee(){
+  var r = FR && FR.route, v = frVehicule(), vit = v && +v.vitesseMoyenne;
+  if(!r || !(vit > 0)) return r;
+  return Object.assign({}, r, { min: r.km/vit*60, vitesse: vit, legs: (r.legs||[]).map(function(l){ return { km: l.km, min: l.km/vit*60 }; }) });
+}
 function frContexte(inst){
   var ctx = { bls:{}, collectes:{}, capaKg:0, capaM3:0 }, v = frVehicule();
   if(v){ ctx.capaKg = frNum(v.chargeUtile); ctx.capaM3 = frNum(v.volumeUtile); }
@@ -5571,7 +5614,7 @@ function frEtapeHtml(e, idx, sim, leg, eta, modif, dansPool){
 function frHeureMin(m){ m = Math.round(m); return String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(m%60).padStart(2,'0'); }
 // heures estimées : départ + trajets + temps sur place + pauses (attente si on arrive avant le créneau RDV)
 function frHeures(inst, complet, sim){
-  var r = FR.route, p = FR.params, ref = inst.referentiel || {}, etas = [], t = hhmmToMin(p.heureDepart || ref.heureDebut || '08:00') || 480, pauses = 0;
+  var r = frRouteAjustee(), p = FR.params, ref = inst.referentiel || {}, etas = [], t = hhmmToMin(p.heureDepart || ref.heureDebut || '08:00') || 480, pauses = 0;
   complet.forEach(function(e, i){
     if(i>0 && r && r.legs && r.legs[i-1]) t += r.legs[i-1].min;
     etas.push(r && r.legs ? frHeureMin(t) : '');
@@ -5590,12 +5633,13 @@ function frRendre(){
   if(!inst){ card.style.display = 'none'; FR = null; return; }
   if(FR.map){ try{ FR.map.remove(); }catch(e){} FR.map = null; }
   var modif = instanceModifiable(inst), complet = frComplet(), ctx = frContexte(inst), sim = frSimuler(complet, ctx);
-  var r = FR.route, p = FR.params, ref = inst.referentiel || {}, v = frVehicule();
+  var r = frRouteAjustee(), p = FR.params, ref = inst.referentiel || {}, v = frVehicule();
   var he = frHeures(inst, complet, sim), etas = he.etas, finTournee = he.fin;
   var h = '<h2>🗺️ Feuille de route — '+escapeHtml(inst.tourneeId)+' du '+escapeHtml(fmtDateLong(inst.date))+'</h2>';
   h += '<div id="frMap" style="height:320px;border-radius:10px;border:1px solid var(--line-strong);margin-bottom:10px;"></div>';
   h += '<div style="font-size:14px;margin-bottom:8px;">'+(r ? '🛣️ <strong>'+String(r.km).replace('.', ',')+' km prévus</strong> · '+frHeureMin(r.min)+' de route'+(he.pauses ? ' · '+he.pauses+' min de pause' : '')+(finTournee ? ' · retour agence ≈ '+finTournee : '') : (FR.calcul ? '🛣️ Calcul de l\'itinéraire…' : '🛣️ Itinéraire non calculé'))+
     (sim.nbErreurs ? ' · <span style="color:#c0392b;font-weight:700;">'+sim.nbErreurs+' alerte(s)</span>' : ' · <span style="color:var(--accent);font-weight:600;">ordre cohérent</span>')+'</div>';
+  if(r) h += '<div class="sub" style="margin:-4px 0 6px;">🧭 '+escapeHtml(itiLibelle(r.mode))+(r.source === 'osrm' ? ' (service IGN indisponible : itinéraire le plus rapide de secours)' : '')+(r.vitesse ? ' · durées à '+r.vitesse+' km/h, vitesse moyenne du véhicule' : '')+'</div>';
   if(FR.sansCoord && FR.sansCoord.length) h += '<div class="sub" style="color:#9a6700;">⚠ Adresse non trouvée sur la carte : '+FR.sansCoord.map(escapeHtml).join(', ')+' (exclue du calcul des km)</div>';
   sim.alertes.forEach(function(a){ h += '<div class="sub" style="color:#c0392b;font-weight:600;">⚠ '+escapeHtml(a)+'</div>'; });
   var vehs = (state.base.vehicules||[]).filter(function(x){ return x.actif!==false; });
@@ -5644,13 +5688,11 @@ async function frItineraire(){
   FR.sansCoord = sans; FR.calcul = false;
   if(pts.length < 2){ FR.route = null; frRendre(); return; }
   try{
-    var url = 'https://router.project-osrm.org/route/v1/driving/'+pts.map(function(p){ return p.lon+','+p.lat; }).join(';')+'?overview=full&geometries=geojson';
-    var rep = await lapDelai(fetch(url), 15000), j = await rep.json();
-    if(!rep.ok || !j.routes || !j.routes[0]) throw new Error('itinéraire');
+    var it = await itiRoute(pts, (state.base.itineraires || {}).tournees);   // mode choisi dans Gestion Dépôt › Paramètres › Modes d'itinéraire
     if(!FR || FR.jeton!==jeton) return;
     var legs = []; for(var k=0;k<complet.length-1;k++) legs.push({ km:0, min:0 });
-    j.routes[0].legs.forEach(function(l, n){ var a = idx[n+1]-1; legs[a] = { km:l.distance/1000, min:l.duration/60 }; });   // tronçon compté à l'arrivée sur l'étape suivante (après une éventuelle pause)   // tronçon sans coordonnées : 0
-    FR.route = { km:Math.round(j.routes[0].distance/100)/10, min:j.routes[0].duration/60, legs:legs, geo:j.routes[0].geometry };
+    it.legs.forEach(function(l, n){ var a = idx[n+1]-1; legs[a] = { km:l.km, min:l.min }; });   // tronçon compté à l'arrivée sur l'étape suivante (après une éventuelle pause)   // tronçon sans coordonnées : 0
+    FR.route = { km:it.km, min:it.min, legs:legs, geo:it.geo, mode:it.mode, source:it.source };
   }catch(e){ console.error('itinéraire tournée', e); FR.route = null; FR.erreurRoute = true; }
   frRendre();
 }
@@ -5720,7 +5762,7 @@ async function frEnregistrer(btn){
   var retoursApres = FR.etapes.filter(frRetourFacultatif).map(function(e){ return e.collecte; });
   inst.feuilleRoute = {
     etapes:FR.etapes.map(function(e){ return e.type==='pause' ? { type:'pause', minutes:frNum(e.minutes), id:e.id } : e.type==='agence' ? { type:'agence', role:'passage', id:e.id } : (e.type==='chargement' ? { type:'chargement', collecte:e.collecte } : { type:'livraison', bl:e.bl }); }),
-    vehiculeId:FR.vehiculeId||'', params:FR.params, kmPrevus:FR.route ? FR.route.km : null, minutesRoute:FR.route ? Math.round(FR.route.min) : null,
+    vehiculeId:FR.vehiculeId||'', params:FR.params, kmPrevus:FR.route ? FR.route.km : null, minutesRoute:FR.route ? Math.round(frRouteAjustee().min) : null, modeItineraire:FR.route ? FR.route.mode : null,
     nbAlertes:sim.nbErreurs, majLe:now, majPar:par,
     heures:(function(){ var c = frComplet(), hh = frHeures(inst, c, null), o = {}; c.forEach(function(e, i){ if(hh.etas[i]) o[frCle(e)] = hh.etas[i]; }); return o; })()
   };
@@ -5988,12 +6030,12 @@ async function lapGeocoder(adresse1, cp, ville){
   var res = f && f.geometry ? { lon:f.geometry.coordinates[0], lat:f.geometry.coordinates[1], score:(f.properties||{}).score||0, type:(f.properties||{}).type||'', label:(f.properties||{}).label||'' } : null;
   lapGeoCache[cle] = res; return res;
 }
-// itinéraire le plus rapide (OSRM, profil voiture) : distance en km
+// distance Lapeyre : mode réglé dans Paramètres › Modes d'itinéraire (par défaut le plus rapide, règle de facturation Lapeyre)
+function lapModeItineraire(){ return (state.base.itineraires || {}).lapeyre || 'rapide'; }
 async function lapItineraireKm(a, b){
-  var cle = [a.lon, a.lat, b.lon, b.lat].join(','); if(lapRouteCache[cle]) return lapRouteCache[cle];
-  var r = await lapDelai(fetch('https://router.project-osrm.org/route/v1/driving/'+a.lon+','+a.lat+';'+b.lon+','+b.lat+'?overview=false'));
-  var j = await r.json(); if(!r.ok || !j.routes || !j.routes[0]) throw new Error('itineraire');
-  var res = { km:Math.round(j.routes[0].distance/100)/10, minutes:Math.round(j.routes[0].duration/60) };
+  var cle = [a.lon, a.lat, b.lon, b.lat, lapModeItineraire()].join(','); if(lapRouteCache[cle]) return lapRouteCache[cle];
+  var it = await itiRoute([a, b], lapModeItineraire(), false);
+  var res = { km:it.km, minutes:Math.round(it.min), mode:it.mode };
   lapRouteCache[cle] = res; return res;
 }
 // distance toujours calculée depuis l'adresse du magasin, même en retour au dépôt
@@ -6009,8 +6051,8 @@ async function lapDistanceLigne(i){
     var it = await lapItineraireKm(depart, arrivee);
     if(l.kmSource==='manuel') return;   // saisi à la main pendant le calcul
     l.km = String(it.km); l.kmSource = 'itineraire';
-    l.kmInfo = it.km+' km · '+it.minutes+' min (itinéraire le plus rapide)'+(arrivee.score < 0.6 || arrivee.type==='municipality' ? ' — ⚠ adresse approximative ('+arrivee.label+'), à vérifier' : '');
-    l.distance = { km:it.km, minutes:it.minutes, source:'itineraire', depart:[a.adresse1, a.cp, a.ville].filter(Boolean).join(' '), arrivee:arrivee.label, scoreAdresse:arrivee.score, calculeLe:new Date().toISOString() };
+    l.kmInfo = it.km+' km · '+it.minutes+' min ('+itiLibelle(it.mode).toLowerCase()+')'+(arrivee.score < 0.6 || arrivee.type==='municipality' ? ' — ⚠ adresse approximative ('+arrivee.label+'), à vérifier' : '');
+    l.distance = { km:it.km, minutes:it.minutes, source:'itineraire', mode:it.mode, depart:[a.adresse1, a.cp, a.ville].filter(Boolean).join(' '), arrivee:arrivee.label, scoreAdresse:arrivee.score, calculeLe:new Date().toISOString() };
   }catch(e){ l.km = ''; l.kmSource = ''; l.kmInfo = '⚠ distance non calculée ('+((e && e.message)||'erreur')+') : saisis-la'; }
   lapMajTarifLigne(i);
 }
