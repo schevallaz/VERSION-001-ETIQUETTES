@@ -107,6 +107,22 @@
   .liv-carte-btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line-strong);background:#fff;border-radius:9px;padding:7px 12px;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;}
   .liv-badge{display:inline-block;min-width:20px;padding:1px 6px;border-radius:10px;background:var(--accent);color:#fff;font-size:12px;text-align:center;}
   .liv-pt,.liv-cluster{background:none;border:0;}
+  .fact-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px;}
+  .fact-kpis div{border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;}
+  .fact-kpis b{font-size:19px;} .fact-kpis small{color:var(--ink-soft);font-size:12px;}
+  .neg{color:#c0392b;}
+  .fact-h3{font-size:14px;margin:14px 0 8px;}
+  .fact-bloc{border:1px solid #f0b4ad;background:#fffafa;border-radius:10px;padding:10px;margin-bottom:8px;}
+  .fact-bloc .hd{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13.5px;margin-bottom:8px;}
+  .fact-corr{display:flex;gap:6px;flex-wrap:wrap;align-items:center;}
+  .fact-client{border:1px solid var(--line);border-radius:10px;margin-bottom:8px;padding:0 10px;}
+  .fact-client summary{display:grid;grid-template-columns:minmax(0,1.5fr) auto auto minmax(0,1.3fr);gap:10px;align-items:center;padding:10px 0;cursor:pointer;font-size:13.5px;}
+  .fact-client summary .nom{font-weight:700;}
+  .fact-tab{width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:8px;}
+  .fact-tab th{text-align:left;color:var(--ink-soft);font-weight:600;border-bottom:1px solid var(--line);padding:5px 4px;}
+  .fact-tab td{border-bottom:1px solid var(--line);padding:5px 4px;}
+  .fact-tab tr.bloque td{color:#c0392b;}
+  @media (max-width:600px){ .fact-kpis{grid-template-columns:1fr 1fr;} .fact-client summary{grid-template-columns:1fr auto;} }
   .fact-modes{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:4px 0 8px;}
   .fact-mode{display:flex;gap:8px;align-items:flex-start;border:1px solid var(--line-strong);border-radius:9px;padding:8px;cursor:pointer;font-weight:400;margin:0;}
   .fact-mode.on{border-color:var(--accent);background:#eef6f3;}
@@ -198,6 +214,7 @@
     <button class="tab-btn" data-tab="collecte">Collecte marchandise</button>
     <button class="tab-btn" data-tab="bl">Bons de Livraison</button>
     <button class="tab-btn" data-tab="bc">Bons de Collecte</button>
+    <button class="tab-btn" data-tab="facturation">Facturation</button>
   </nav>
   <div id="navFil" class="card" style="display:none;padding:10px 14px;font-size:13px;"></div>
   <div id="navRefusLivr" class="card" style="display:none;"><h2>Accès non prévu</h2><p class="hint" style="margin:0 0 12px;">La navigation publiée ne donne accès à aucun écran de Livraisons pour ton rôle.</p><a href="index.html" class="btn ghost" style="width:auto;text-decoration:none;">← Accueil</a></div>
@@ -296,6 +313,20 @@
   </section>
 
   <!-- ===== TAB: BONS DE COLLECTE ===== -->
+  <section id="tab-facturation" style="display:none;">
+    <div class="card">
+      <h2>💶 Préparation de la facturation</h2>
+      <p class="hint" style="margin:0 0 12px;">BL livrés sur le mois. Aucun BL ne part en facturation sans valeur (tarif, CA forcé) ni motif de valeur 0 (port payé, port retour, port en service).</p>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
+        <button type="button" class="liv-fl" data-factmois="-1" title="Mois précédent">‹</button>
+        <input type="month" id="factMois" style="padding:7px 9px;border:1px solid var(--line-strong);border-radius:8px;font:inherit;font-size:14px;">
+        <button type="button" class="liv-fl" data-factmois="1" title="Mois suivant">›</button>
+        <select id="factClient" style="flex:1;min-width:180px;padding:8px 9px;border:1px solid var(--line-strong);border-radius:8px;font:inherit;font-size:14px;background:#fff;"></select>
+      </div>
+      <div id="factPrepCorps"></div>
+    </div>
+  </section>
+
   <section id="tab-bc" style="display:none;">
     <div class="card">
       <h2>📋 Bons de Collecte</h2>
@@ -518,7 +549,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0050';
+var APP_VERSION = '2026.0051';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1544,6 +1575,163 @@ document.addEventListener('click', async function(ev){
   }
 });
 
+// ---------- Facturation, bloc 2 : écran préparatif avec blocage ----------
+// BL livrés sur la période. Un BL sans valeur (tarif / CA forcé) ni motif de valeur 0 est bloqué, et son client
+// avec lui : le client n'est facturable qu'une fois tous ses BL corrigés. La correction se fait ici, sans quitter l'écran.
+var factPrep = (function(){ var d = new Date(); return { mois: d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'), client: '', voirPrepares: false }; })();
+function factDateLivraison(b){ return (b.livraison && b.livraison.le ? String(b.livraison.le).slice(0, 10) : '') || b.dateLivraisonPrevue || ''; }
+function factBLsPeriode(){
+  return state.bons.filter(function(b){ return b.statut === 'livre' && factDateLivraison(b).slice(0, 7) === factPrep.mois; });
+}
+function factCleClient(b){ var c = factClientDuBL(b); return c ? c.code : ''; }
+function renderFacturationTab(){
+  var el = document.getElementById('factPrepCorps'); if(!el) return;
+  document.getElementById('factMois').value = factPrep.mois;
+  var tous = factBLsPeriode(), groupes = {};
+  tous.forEach(function(b){
+    var k = factCleClient(b), c = factClientDuBL(b);
+    if(!groupes[k]) groupes[k] = { code: k, nom: c ? (c.nom || c.code) : 'Client à déterminer', bls: [] };
+    groupes[k].bls.push(b);
+  });
+  var liste = Object.keys(groupes).map(function(k){
+    var g = groupes[k];
+    g.calc = g.bls.map(function(b){ return { b: b, r: factCalcul(b) }; });
+    g.bloques = g.calc.filter(function(x){ return x.r.statut === 'bloque'; });
+    g.total = g.calc.reduce(function(s, x){ return s + (x.r.statut === 'ok' ? x.r.totalHt : 0); }, 0);
+    g.prepare = g.bls.length && g.bls.every(function(b){ return b.facturation && b.facturation.preparation && b.facturation.preparation.mois === factPrep.mois; });
+    return g;
+  }).sort(function(a, b){ return (b.bloques.length ? 1 : 0) - (a.bloques.length ? 1 : 0) || a.nom.localeCompare(b.nom, 'fr'); });
+  // filtre client
+  var sel = document.getElementById('factClient'), opts = '<option value="">Tous les clients</option>'+liste.map(function(g){ return '<option value="'+escapeHtml(g.code || '__sans')+'"'+((g.code || '__sans') === factPrep.client ? ' selected' : '')+'>'+escapeHtml(g.nom)+'</option>'; }).join('');
+  if(sel.innerHTML !== opts) sel.innerHTML = opts;
+  if(factPrep.client) liste = liste.filter(function(g){ return (g.code || '__sans') === factPrep.client; });
+  var nbBloques = liste.reduce(function(s, g){ return s + g.bloques.length; }, 0);
+  var clientsOk = liste.filter(function(g){ return !g.bloques.length && g.code; });
+  var totalOk = clientsOk.reduce(function(s, g){ return s + g.total; }, 0);
+  var h = '<div class="fact-kpis">'+
+    '<div><b>'+tous.length+'</b><small>BL livrés sur la période</small></div>'+
+    '<div class="'+(nbBloques ? 'neg' : '')+'"><b>'+nbBloques+'</b><small>BL bloqués</small></div>'+
+    '<div><b>'+clientsOk.length+' / '+liste.length+'</b><small>clients facturables</small></div>'+
+    '<div><b>'+factEur(totalOk)+'</b><small>HT facturable</small></div></div>';
+  if(!tous.length) h += '<div class="empty">Aucun BL livré sur cette période.</div>';
+  // BL bloqués, avec correction sur place
+  var bloques = []; liste.forEach(function(g){ g.bloques.forEach(function(x){ bloques.push(x); }); });
+  if(bloques.length){
+    h += '<h3 class="fact-h3 neg">⛔ BL bloqués ('+bloques.length+') — à corriger avant facturation</h3>';
+    h += bloques.map(function(x){ return factLigneBloqueeHtml(x.b, x.r); }).join('');
+  }
+  // clients
+  h += liste.length ? '<h3 class="fact-h3">Par client</h3>' : '';
+  h += liste.map(function(g){
+    var etat = !g.code ? '<span class="neg">⛔ client à déterminer</span>' : (g.bloques.length ? '<span class="neg">⛔ '+g.bloques.length+' BL bloqué'+(g.bloques.length > 1 ? 's' : '')+' : non facturable</span>' : (g.prepare ? '<span style="color:var(--accent);">✓ préparé</span>' : '<span style="color:var(--accent);">✅ facturable</span>'));
+    return '<details class="fact-client"'+(factPrep.client ? ' open' : '')+'><summary><span class="nom">'+escapeHtml(g.nom)+'</span><span>'+g.bls.length+' BL</span><span><b>'+factEur(g.total)+'</b> HT</span>'+etat+'</summary>'+
+      '<table class="fact-tab"><thead><tr><th>Livré le</th><th>BL</th><th>Contremarque</th><th>Facturation</th><th style="text-align:right;">€ HT</th></tr></thead><tbody>'+
+      g.calc.map(function(x){
+        var b = x.b, r = x.r;
+        return '<tr class="'+(r.statut === 'bloque' ? 'bloque' : '')+'"><td>'+fmtDate(factDateLivraison(b))+'</td><td><button type="button" class="liv-auj fact-voir" data-numero="'+escapeHtml(b.numero)+'">'+escapeHtml(b.numero)+'</button></td><td>'+escapeHtml(b.contremarque||'—')+'</td>'+
+          '<td>'+(r.statut === 'bloque' ? '⛔ '+escapeHtml(r.raison) : escapeHtml(r.libelle))+'</td><td style="text-align:right;">'+(r.statut === 'ok' ? factEur(r.totalHt) : (r.statut === 'zero' ? '0,00 €' : '—'))+'</td></tr>';
+      }).join('')+'</tbody></table>'+
+      (g.code && !g.bloques.length ? '<div class="btn-row" style="margin-top:6px;"><button type="button" class="btn ghost" data-fact-export="'+escapeHtml(g.code)+'" style="width:100%;">⬇ Export CSV de ce client</button>'+
+        (g.prepare ? '' : '<button type="button" class="btn accent" data-fact-preparer="'+escapeHtml(g.code)+'" style="width:100%;">Marquer préparé pour facturation</button>')+'</div>' : '')+
+      '</details>';
+  }).join('');
+  if(clientsOk.length > 1) h += '<div class="btn-row"><button type="button" class="btn ghost" data-fact-export="*" style="width:100%;">⬇ Export CSV de tous les clients facturables</button></div>';
+  h += '<p class="hint" style="margin-top:10px;">Un client reste non facturable tant qu\'un de ses BL est bloqué. « Marquer préparé » note sur chaque BL du client qu\'il est prêt pour la facture du mois (la facture elle-même se fait dans ton logiciel de facturation, à partir de l\'export).</p>';
+  el.innerHTML = h;
+}
+function factLigneBloqueeHtml(b, r){
+  var f = b.facturation || {}, champ = 'padding:7px 9px;border:1px solid var(--line-strong);border-radius:8px;font-size:13.5px;background:#fff;font-family:inherit;';
+  var c = factClientDuBL(b), n = escapeHtml(b.numero);
+  var clients = (state.base.clients || []).filter(function(x){ return x.actif !== false; });
+  return '<div class="fact-bloc" data-numero="'+n+'">'+
+    '<div class="hd"><span><b>BL '+n+'</b> · '+escapeHtml(b.contremarque||'—')+' · livré le '+fmtDate(factDateLivraison(b))+' · '+escapeHtml(c ? c.nom : 'client à déterminer')+'</span><span class="neg">⛔ '+escapeHtml(r.raison)+'</span></div>'+
+    '<div class="fact-corr">'+
+      (!c ? '<select data-fc="clientCode" style="'+champ+'"><option value="">Client facturé…</option>'+clients.map(function(x){ return '<option value="'+escapeHtml(x.code)+'">'+escapeHtml(x.nom||x.code)+'</option>'; }).join('')+'</select>' : '')+
+      '<select data-fc="mode" style="'+champ+'">'+FACT_MODES.map(function(m){ return '<option value="'+m[0]+'"'+((f.mode||'standard') === m[0] ? ' selected' : '')+'>'+m[1]+'</option>'; }).join('')+'</select>'+
+      '<input data-fc="valeur" style="'+champ+'flex:1;min-width:150px;" '+factPlaceholder(f.mode||'standard', f)+'>'+
+      '<button type="button" class="btn accent" data-fc-enreg style="width:auto;padding:7px 14px;">Corriger</button>'+
+      '<button type="button" class="btn ghost fact-voir" data-numero="'+n+'" style="width:auto;padding:7px 12px;" title="Ouvrir le BL complet (suppléments, port retour…)">Ouvrir le BL</button>'+
+    '</div></div>';
+}
+function factPlaceholder(mode, f){
+  if(mode === 'standard') return 'type="number" min="0" step="0.01" inputmode="decimal" placeholder="CA forcé € HT" value="'+(f.caForceHt != null ? f.caForceHt : '')+'"';
+  if(mode === 'port_paye') return 'type="text" placeholder="Tiers payeur" value="'+escapeHtml(f.tiersPayeur||'')+'"';
+  if(mode === 'port_retour') return 'type="text" placeholder="Article repris" value="'+escapeHtml(f.articleRepris||'')+'"';
+  return 'type="text" placeholder="Motif (ex. SAV agence)" value="'+escapeHtml(f.motif||'')+'"';
+}
+async function factCorriger(bloc){
+  var numero = bloc.getAttribute('data-numero'), b = state.bons.find(function(x){ return x.numero === numero; });
+  if(!b) return;
+  var f = JSON.parse(JSON.stringify(b.facturation || {})), mode = bloc.querySelector('[data-fc="mode"]').value, v = bloc.querySelector('[data-fc="valeur"]').value.trim();
+  var cs = bloc.querySelector('[data-fc="clientCode"]');
+  if(cs && cs.value) f.clientCode = cs.value;
+  if(!f.clientCode){ var c0 = factClientDuBL(b); if(c0) f.clientCode = c0.code; }
+  f.mode = mode; if(!Array.isArray(f.supplements)) f.supplements = [];
+  if(mode === 'standard') f.caForceHt = v === '' ? null : Math.round(parseFloat(v)*100)/100;
+  else { f.caForceHt = null; f.supplements = []; }
+  if(mode === 'port_paye') f.tiersPayeur = v;
+  if(mode === 'port_retour'){ f.articleRepris = v; f.reglement = f.reglement || 'amont'; f.payeur = f.payeur || 'client'; }
+  if(mode === 'en_service') f.motif = v;
+  var c = (state.base.clients || []).find(function(x){ return x.code === f.clientCode; });
+  f.clientNom = c ? (c.nom || '') : '';
+  f.majPar = currentIdentity() || ''; f.majLe = new Date().toISOString();
+  var r = factCalcul(Object.assign({}, b, { facturation: f }));
+  f.etat = r.statut; f.totalHt = r.statut === 'ok' ? r.totalHt : 0;
+  var patch = { facturation: f }; if(mode === 'port_retour') patch.reprise = true;
+  await saveBonPatch(numero, patch);
+  banner(r.statut === 'bloque' ? 'BL '+numero+' encore bloqué : '+r.raison : 'BL '+numero+' corrigé : intégré à la facturation');
+  renderFacturationTab();
+}
+function factExportCsv(code){
+  var lignes = [['Client', 'Code client', 'Date de livraison', 'BL', 'Contremarque', 'Mode', 'Base', 'Montant base HT', 'Suppléments HT', 'Total HT', 'Détail']];
+  factBLsPeriode().forEach(function(b){
+    var c = factClientDuBL(b); if(!c || (code !== '*' && c.code !== code)) return;
+    var r = factCalcul(b), f = b.facturation || {}; if(r.statut === 'bloque') return;
+    var mode = (FACT_MODES.find(function(m){ return m[0] === (f.mode||'standard'); }) || [])[1] || '';
+    var supps = (f.supplements||[]).map(function(s){ return s.libelle+' '+factEur(s.montantHt); }).join(' + ');
+    lignes.push([c.nom || '', c.code, factDateLivraison(b), b.numero, b.contremarque || '', mode, r.source || '', r.statut === 'ok' ? r.base.toFixed(2).replace('.', ',') : '0,00',
+      r.statut === 'ok' ? r.supplements.toFixed(2).replace('.', ',') : '0,00', r.statut === 'ok' ? r.totalHt.toFixed(2).replace('.', ',') : '0,00', r.statut === 'zero' ? r.libelle : supps]);
+  });
+  var csv = '﻿'+lignes.map(function(l){ return l.map(function(x){ x = String(x == null ? '' : x); return /[;"\n]/.test(x) ? '"'+x.replace(/"/g, '""')+'"' : x; }).join(';'); }).join('\r\n');
+  var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = 'facturation-'+factPrep.mois+(code === '*' ? '' : '-'+code)+'.csv'; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
+}
+async function factMarquerPrepare(code){
+  var bls = factBLsPeriode().filter(function(b){ return factCleClient(b) === code; });
+  if(bls.some(function(b){ return factCalcul(b).statut === 'bloque'; })){ banner('Ce client a encore des BL bloqués'); return; }
+  if(!confirm('Marquer les '+bls.length+' BL de ce client comme préparés pour la facturation de '+factPrep.mois+' ?')) return;
+  var le = new Date().toISOString(), par = currentIdentity() || '';
+  for(var i = 0; i < bls.length; i++){
+    var f = JSON.parse(JSON.stringify(bls[i].facturation || {})), r = factCalcul(bls[i]);
+    f.preparation = { mois: factPrep.mois, le: le, par: par }; f.etat = r.statut; f.totalHt = r.statut === 'ok' ? r.totalHt : 0;
+    if(!f.clientCode) f.clientCode = code;
+    await saveBonPatch(bls[i].numero, { facturation: f });
+  }
+  banner(bls.length+' BL préparés pour la facturation');
+  renderFacturationTab();
+}
+document.addEventListener('change', function(ev){
+  if(ev.target.id === 'factMois' && ev.target.value){ factPrep.mois = ev.target.value; renderFacturationTab(); return; }
+  if(ev.target.id === 'factClient'){ factPrep.client = ev.target.value; renderFacturationTab(); return; }
+  if(ev.target.getAttribute && ev.target.getAttribute('data-fc') === 'mode'){
+    var bloc = ev.target.closest('.fact-bloc'), b = state.bons.find(function(x){ return x.numero === bloc.getAttribute('data-numero'); });
+    var inp = bloc.querySelector('[data-fc="valeur"]'), tmp = document.createElement('div');
+    tmp.innerHTML = '<input data-fc="valeur" style="'+inp.getAttribute('style')+'" '+factPlaceholder(ev.target.value, (b && b.facturation) || {})+'>';
+    inp.replaceWith(tmp.firstChild);
+  }
+});
+document.addEventListener('click', function(ev){
+  if(!ev.target.closest) return;
+  var c = ev.target.closest('[data-fc-enreg]'); if(c){ factCorriger(c.closest('.fact-bloc')); return; }
+  var v = ev.target.closest('#tab-facturation .fact-voir'); if(v){ openBonFiche(v.getAttribute('data-numero')); return; }
+  var x = ev.target.closest('[data-fact-export]'); if(x){ factExportCsv(x.getAttribute('data-fact-export')); return; }
+  var p = ev.target.closest('[data-fact-preparer]'); if(p){ factMarquerPrepare(p.getAttribute('data-fact-preparer')); return; }
+  var m = ev.target.closest('[data-factmois]');
+  if(m){ var d = new Date(factPrep.mois+'-15T12:00:00'); d.setMonth(d.getMonth() + parseInt(m.getAttribute('data-factmois'), 10)); factPrep.mois = d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); renderFacturationTab(); }
+});
+
+
 
 // ---------- échelle de poids de la carte des livraisons (copie identique dans index.html et livraisons.html) ----------
 // Paliers { min, max (null = sans limite), couleur } ; avec « dégradé », la couleur glisse en continu d'un palier au suivant.
@@ -1740,7 +1928,7 @@ document.getElementById('emporteSearch').addEventListener('input', renderEmporte
 Array.prototype.forEach.call(document.querySelectorAll('.tab-btn'), function(btn){
   btn.addEventListener('click', function(){
     var name = btn.getAttribute('data-tab');
-    ['alivrer','emporte','rdv','tournees','collecte','bl','bc'].forEach(function(t){
+    ['alivrer','emporte','rdv','tournees','collecte','bl','bc','facturation'].forEach(function(t){
       document.getElementById('tab-'+t).style.display = (t===name)?'block':'none';
     });
     Array.prototype.forEach.call(document.querySelectorAll('.tab-btn'), function(b){
@@ -1752,6 +1940,7 @@ Array.prototype.forEach.call(document.querySelectorAll('.tab-btn'), function(btn
     if(name==='tournees'){ renderTourneesDispo(); renderTourneesPlanifiees(); }
     if(name==='bl') renderBonsTab();
     if(name==='bc') renderCollectesTab();
+    if(name==='facturation') renderFacturationTab();
     if(name==='collecte'){ renderCollecteList(); renderPartenairesList(); renderCollecteSourceFields(); renderCollecteDestFields(); }
   });
 });
@@ -2374,7 +2563,7 @@ function roleCompte(a){ if(!a) return 'agent_depot'; if(ROLES_COMPTE.some(functi
 
 // ---------- navigation par tuiles : adaptateur propre à Livraisons ----------
 // Une tuile vise un onglet par livraisons.html#tab=… ; l'accueil en tuiles vit dans Gestion Dépôt (index.html).
-var NAV_ONGLETS_LIVR = ['alivrer','emporte','rdv','tournees','collecte','bl','bc'];
+var NAV_ONGLETS_LIVR = ['alivrer','emporte','rdv','tournees','collecte','bl','bc','facturation'];
 function navOngletAutoriseLivr(t){
   if(!navActive() || navRole() === 'manager') return true;
   return !!(nav.cibles['url:livraisons.html#tab='+t] || nav.cibles['url:livraisons.html']);

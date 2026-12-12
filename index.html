@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>Gestion dépôt STLS</title>
-<meta name="app-version" content="2026.0147">
+<meta name="app-version" content="2026.0148">
 <script>
 // Diagnostic de démarrage : placé AVANT le code de l'application pour fonctionner même si celui-ci ne s'exécute pas.
 // Il affiche la version réellement chargée et la cause (erreur de script, SDK Firebase bloqué, démarrage qui n'aboutit pas).
@@ -14023,7 +14023,7 @@ function migrerMenusVersTuiles(){
     T('livraisons.alivrer', 'Commandes à livrer', '🚚', U('livraisons.html#tab=alivrer')), T('livraisons.emporte', 'Commandes emporté', '🛍️', U('livraisons.html#tab=emporte')),
     T('livraisons.rdv', 'Prise de RDV', '📞', U('livraisons.html#tab=rdv')), T('livraisons.tournees', 'Tournées', '🗺️', U('livraisons.html#tab=tournees')),
     T('livraisons.collecte', 'Collecte marchandise', '📦', U('livraisons.html#tab=collecte')),
-    T('livraisons.bl', 'Bons de Livraison', '🧾', U('livraisons.html#tab=bl')), T('livraisons.bc', 'Bons de Collecte', '📋', U('livraisons.html#tab=bc'))
+    T('livraisons.bl', 'Bons de Livraison', '🧾', U('livraisons.html#tab=bl')), T('livraisons.bc', 'Bons de Collecte', '📋', U('livraisons.html#tab=bc')), T('livraisons.facturation', 'Préparation facturation', '💶', U('livraisons.html#tab=facturation'), { roles: ['manager'] })
   ]);
   var exploitation = T('exploitation', 'Exploitation', '🚚', C, { roles: ['exploitant'] });
   L(exploitation, [planning, activite, T('contremarques', 'Contremarques', '🏠', E('contremarques'), { module: 'contremarques' }), clients, livraisons, suivi]);
@@ -14406,7 +14406,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0147';
+var APP_VERSION = '2026.0148';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
