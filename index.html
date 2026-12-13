@@ -988,7 +988,7 @@
   <!-- ===== TAB: TABLEAU DE BORD HEBDOMADAIRE ===== -->
   <section id="tab-kpi" style="display:none;">
     <div class="card">
-      <h2>📊 Tableau de bord hebdomadaire</h2>
+      <h2>📊 Tableau de bord</h2>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
         <button class="btn ghost" id="kpiPrev" style="width:auto;padding:8px 14px;">‹</button>
         <div id="kpiSemaineLabel" style="text-align:center;font-weight:700;flex:1;"></div>
@@ -996,8 +996,21 @@
       </div>
       <div class="btn-row" style="margin-top:0;">
         <button class="btn ghost" id="kpiToday" style="width:auto;">Cette semaine</button>
+        <button class="btn ghost" id="kpiPlageBtn" style="width:auto;">📅 De date à date</button>
         <button class="btn ghost" id="kpiRefresh" style="width:auto;">↻ Actualiser</button>
         <button class="btn accent" id="btnKpiPdf" style="width:auto;">📄 Rapport PDF</button>
+      </div>
+      <div id="kpiPlage" style="display:none;margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:10px;background:#faf9f4;">
+        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;">
+          <div class="field" style="margin:0;"><label for="kpiDu">Du</label><input type="date" id="kpiDu"></div>
+          <div class="field" style="margin:0;"><label for="kpiAu">Au</label><input type="date" id="kpiAu"></div>
+          <button class="btn accent" id="kpiPlageOk" style="width:auto;">Afficher</button>
+        </div>
+        <div class="btn-row" style="margin-top:6px;">
+          <button class="btn ghost" data-kpi-raccourci="mois" style="width:auto;padding:6px 10px;font-size:13px;">Ce mois-ci</button>
+          <button class="btn ghost" data-kpi-raccourci="moisPrec" style="width:auto;padding:6px 10px;font-size:13px;">Mois précédent</button>
+          <button class="btn ghost" data-kpi-raccourci="annee" style="width:auto;padding:6px 10px;font-size:13px;">Depuis le 1er janvier</button>
+        </div>
       </div>
       <div id="kpiAvert" class="hint" style="margin-top:8px;"></div>
     </div>
@@ -5834,6 +5847,15 @@ document.getElementById('invListe').addEventListener('click', function(ev){ var 
 // Semaine = lundi → dimanche (heure locale). Chaque indicateur est comparé à la semaine précédente.
 // « En ce moment » = photo à l'instant, indépendante de la semaine affichée.
 var kpiLundi = '', kpiDonnees = null, kpiCharge = 0, kpiCourant = null;
+var kpiPlage = null;   // { du, au } : affichage de date à date ; null = semaine (lundi → dimanche)
+function kpiNbJours(du, au){ return joursEntreDates(du, au) + 1; }
+function kpiPeriode(){
+  if(kpiPlage) return { debut: kpiPlage.du, fin: kpiPlage.au, plage: true };
+  if(!kpiLundi) kpiLundi = lundiDe(isoLocal(new Date()));
+  return { debut: kpiLundi, fin: plusJours(kpiLundi, 6), plage: false };
+}
+function kpiLibPrec(){ return kpiPlage ? 'période préc.' : 'sem. préc.'; }
+function fmtEurKpi(x){ return (Math.round(x*100)/100).toLocaleString('fr-FR', { minimumFractionDigits:2, maximumFractionDigits:2 })+' €'; }
 function p2(n){ return String(n).padStart(2,'0'); }
 function isoLocal(d){ return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate()); }
 function jourLocal(v){ if(!v) return ''; var t = String(v); if(/^\d{4}-\d{2}-\d{2}$/.test(t)) return t; var d = new Date(t); return isNaN(d.getTime()) ? '' : isoLocal(d); }
@@ -5849,22 +5871,24 @@ function nombreDe(v){ var n = parseFloat(String(v==null ? '' : v).replace(',', '
 function fmtNb(x, dec){ return (Math.round(x * Math.pow(10, dec||0)) / Math.pow(10, dec||0)).toLocaleString('fr-FR', { minimumFractionDigits:0, maximumFractionDigits:dec||0 }); }
 function fmtJourCourt(iso){ var q = iso.split('-'); return q[2]+'/'+q[1]; }
 
-function kpiPourSemaine(D, lundi){
-  var fin = plusJours(lundi, 6), aujourdhui = isoLocal(new Date()), refAge = fin < aujourdhui ? fin : aujourdhui;
+function kpiPourSemaine(D, lundi, finPeriode){
+  var fin = finPeriode || plusJours(lundi, 6), aujourdhui = isoLocal(new Date()), refAge = fin < aujourdhui ? fin : aujourdhui;
+  var nbJ = Math.max(1, Math.min(366, kpiNbJours(lundi, fin))), listeJ = []; for(var q = 0; q < nbJ; q++) listeJ.push(q);
   var r = { lundi:lundi, fin:fin, recues:{ n:0, colis:0, poids:0 }, sorties:{ n:0, parDest:{} }, stock:{ n:0, colis:0, poids:0, ageMoy:0, plus30:0, plus60:0 },
     cmr:{ recues:0, avecCmr:0 }, avaries:{ commandes:0, colis:0 }, delaiSortie:{ n:0, somme:0 }, blCrees:0, blLivres:0, retours:0, collectesCreees:0, tournees:{ n:0, bl:0 },
-    jours:[0,1,2,3,4,5,6].map(function(i){ return { jour:plusJours(lundi, i), recues:0, sorties:0, livres:0 }; }) };
+    ca:{ ht:0, valorises:0, aZero:0, sansMontant:0 },   // chiffre d'affaires HT des BL livrés sur la période (montant enregistré à la facturation du BL)
+    jours:listeJ.map(function(i){ return { jour:plusJours(lundi, i), recues:0, sorties:0, livres:0 }; }) };
   function slot(j){ var i = r.jours.findIndex(function(x){ return x.jour===j; }); return i>=0 ? r.jours[i] : null; }
   var ageSomme = 0;
   D.index.filter(function(e){ return !e.deletedAt; }).forEach(function(e){
     var rj = jourLocal(e.receivedAt), xj = jourLocal(e.exitedAt);
     if(rj && rj>=lundi && rj<=fin){
-      r.recues.n++; r.recues.colis += nombreDe(e.colis); r.recues.poids += nombreDe(e.poids); slot(rj).recues++;
+      r.recues.n++; r.recues.colis += nombreDe(e.colis); r.recues.poids += nombreDe(e.poids); if(slot(rj)) slot(rj).recues++;
       r.cmr.recues++; if(e.cmrRecu) r.cmr.avecCmr++;
       if(e.avarieCount > 0){ r.avaries.commandes++; r.avaries.colis += e.avarieCount; }
     }
     if(xj && xj>=lundi && xj<=fin){
-      r.sorties.n++; slot(xj).sorties++;
+      r.sorties.n++; if(slot(xj)) slot(xj).sorties++;
       var dest = e.sortieDestinationLibelle || (e.sortieBP ? 'BP' : 'Hors bon de préparation');
       r.sorties.parDest[dest] = (r.sorties.parDest[dest]||0) + 1;
       if(typeof e.exitDaysStored==='number'){ r.delaiSortie.n++; r.delaiSortie.somme += e.exitDaysStored; }
@@ -5880,7 +5904,13 @@ function kpiPourSemaine(D, lundi){
   (D.instances||[]).forEach(function(i){ if(i.date && i.date>=lundi && i.date<=fin){ r.tournees.n++; ids[i.id] = true; } });
   (D.bls||[]).forEach(function(b){
     var c = jourLocal(b.createdAt); if(c && c>=lundi && c<=fin) r.blCrees++;
-    var lv = jourLocal(b.livraison && b.livraison.le); if(lv && lv>=lundi && lv<=fin){ r.blLivres++; slot(lv).livres++; }
+    var lv = jourLocal(b.livraison && b.livraison.le); if(lv && lv>=lundi && lv<=fin){
+      r.blLivres++; var sl = slot(lv); if(sl) sl.livres++;
+      var f = b.facturation || {};
+      if(f.etat === 'zero') r.ca.aZero++;
+      else if(f.etat === 'ok' && typeof f.totalHt === 'number'){ r.ca.ht += f.totalHt; r.ca.valorises++; }
+      else r.ca.sansMontant++;
+    }
     var rt = jourLocal(b.retourDepot && b.retourDepot.le); if(rt && rt>=lundi && rt<=fin) r.retours++;
     if(b.affectation && ids[b.affectation.instanceId]) r.tournees.bl++;
   });
@@ -5933,17 +5963,19 @@ async function chargerDonneesKpi(force){
 }
 function deltaKpi(cur, prev, o){
   o = o || {}; var d = cur - prev, u = o.unite || '';
-  if(Math.abs(d) < 0.05) return '<span class="kpi-d" style="color:var(--ink-soft);">= semaine préc.</span>';
+  if(Math.abs(d) < 0.05) return '<span class="kpi-d" style="color:var(--ink-soft);">= '+kpiLibPrec()+'</span>';
   var bon = o.inverse ? d < 0 : d > 0, c = o.neutre ? 'var(--ink-soft)' : (bon ? 'var(--accent)' : 'var(--danger)');
-  return '<span class="kpi-d" style="color:'+c+';">'+(d>0?'▲ +':'▼ ')+fmtNb(d, o.dec||0)+u+' vs sem. préc.</span>';
+  return '<span class="kpi-d" style="color:'+c+';">'+(d>0?'▲ +':'▼ ')+fmtNb(d, o.dec||0)+u+' vs '+kpiLibPrec()+'</span>';
 }
 function carteKpi(titre, valeur, sous, delta){
   return '<div style="border:1px solid var(--line);border-radius:12px;padding:12px;background:#fff;"><div class="hint" style="font-size:12px;margin:0;">'+escapeHtml(titre)+'</div>'+
     '<div style="font-size:26px;font-weight:800;line-height:1.15;margin:2px 0;">'+valeur+'</div>'+(sous?'<div class="hint" style="margin:0;font-size:12px;">'+sous+'</div>':'')+(delta?'<div style="font-size:12px;margin-top:3px;">'+delta+'</div>':'')+'</div>';
 }
 function graphiqueKpi(sem){
+  if(sem.jours.length > 31) return '<p class="hint" style="margin:0;">Le détail jour par jour s\'affiche pour une période de 31 jours au plus ('+sem.jours.length+' jours sélectionnés).</p>';
   var max = 1; sem.jours.forEach(function(j){ max = Math.max(max, j.recues, j.sorties, j.livres); });
-  var noms = ['Lun','Mar','Mer','Jeu','Ven','Sam','Dim'], coul = { recues:'#0f6b57', sorties:'#2563eb', livres:'#e8792e' };
+  var nomsJ = ['Dim','Lun','Mar','Mer','Jeu','Ven','Sam'], coul = { recues:'#0f6b57', sorties:'#2563eb', livres:'#e8792e' };
+  var noms = sem.jours.map(function(j){ var q = j.jour.split('-'); return nomsJ[new Date(+q[0], +q[1]-1, +q[2]).getDay()]; });
   var barres = sem.jours.map(function(j, i){
     function b(k){ return '<div title="'+k+' : '+j[k]+'" style="width:9px;background:'+coul[k]+';height:'+Math.max(2, Math.round(j[k]/max*70))+'px;border-radius:2px 2px 0 0;"></div>'; }
     return '<div style="flex:1;text-align:center;"><div style="display:flex;align-items:flex-end;justify-content:center;gap:2px;height:76px;">'+b('recues')+b('sorties')+b('livres')+'</div>'+
@@ -5953,26 +5985,35 @@ function graphiqueKpi(sem){
 }
 function librairieDest(parDest){ var k = Object.keys(parDest).sort(function(a,b){ return parDest[b]-parDest[a]; }); return k.length ? k.slice(0,3).map(function(x){ return escapeHtml(x)+' '+parDest[x]; }).join(' · ') : ''; }
 async function afficherKpi(force){
-  var ajd = isoLocal(new Date()); if(!kpiLundi) kpiLundi = lundiDe(ajd);
+  var ajd = isoLocal(new Date()), per = kpiPeriode(), nbJ = kpiNbJours(per.debut, per.fin);
   var D = await chargerDonneesKpi(force);
-  var sem = kpiPourSemaine(D, kpiLundi), prec = kpiPourSemaine(D, plusJours(kpiLundi, -7)), inst = kpiInstantane(D), courante = (kpiLundi === lundiDe(ajd));
-  kpiCourant = { sem:sem, prec:prec, inst:inst, courante:courante };
-  var w = semaineISO(kpiLundi);
-  document.getElementById('kpiSemaineLabel').innerHTML = 'Semaine '+w.semaine+' · '+w.annee+'<div class="hint" style="margin:0;font-weight:400;">du '+fmtJourCourt(sem.lundi)+' au '+fmtJourCourt(sem.fin)+'/'+sem.fin.slice(0,4)+(courante?' · en cours':'')+'</div>';
-  document.getElementById('kpiNext').disabled = courante || kpiLundi > lundiDe(ajd);
+  var sem = kpiPourSemaine(D, per.debut, per.fin), prec = kpiPourSemaine(D, plusJours(per.debut, -nbJ), plusJours(per.debut, -1)), inst = kpiInstantane(D);
+  var courante = per.plage ? (per.debut <= ajd && ajd <= per.fin) : (per.debut === lundiDe(ajd));
+  kpiCourant = { sem:sem, prec:prec, inst:inst, courante:courante, plage:per.plage, nbJ:nbJ };
+  var w = semaineISO(per.debut);
+  if(per.plage) document.getElementById('kpiSemaineLabel').innerHTML = 'Du '+fmtJourCourt(per.debut)+'/'+per.debut.slice(0,4)+' au '+fmtJourCourt(per.fin)+'/'+per.fin.slice(0,4)+
+    '<div class="hint" style="margin:0;font-weight:400;">'+nbJ+' jour'+(nbJ>1?'s':'')+' · comparé aux '+nbJ+' jours précédents</div>';
+  else document.getElementById('kpiSemaineLabel').innerHTML = 'Semaine '+w.semaine+' · '+w.annee+'<div class="hint" style="margin:0;font-weight:400;">du '+fmtJourCourt(sem.lundi)+' au '+fmtJourCourt(sem.fin)+'/'+sem.fin.slice(0,4)+(courante?' · en cours':'')+'</div>';
+  document.getElementById('kpiNext').disabled = per.fin >= ajd;
+  document.getElementById('kpiToday').classList.toggle('accent', !per.plage && courante);
+  document.getElementById('kpiPlageBtn').classList.toggle('accent', per.plage);
   document.getElementById('kpiAvert').textContent = D.manques.length ? '⚠ Données indisponibles : '+D.manques.join(', ')+'. Les chiffres correspondants sont incomplets.' : '';
   var cmrPct = sem.cmr.recues ? Math.round(sem.cmr.avecCmr / sem.cmr.recues * 100) : null, cmrPrec = prec.cmr.recues ? Math.round(prec.cmr.avecCmr / prec.cmr.recues * 100) : null;
+  var caSous = sem.ca.valorises+' BL livré'+(sem.ca.valorises>1?'s':'')+' valorisé'+(sem.ca.valorises>1?'s':'')+(sem.ca.valorises ? ' · moyenne '+fmtEurKpi(sem.ca.ht / sem.ca.valorises) : '')+
+    (sem.ca.aZero ? '<br>'+sem.ca.aZero+' à 0 € (port payé, en service…)' : '')+
+    (sem.ca.sansMontant ? '<br><span style="color:var(--danger);">⚠ '+sem.ca.sansMontant+' BL livré'+(sem.ca.sansMontant>1?'s':'')+' sans facturation enregistrée : CA incomplet</span>' : '');
   var cartes = [
+    '<div style="grid-column:1 / -1;">'+carteKpi('Chiffre d\'affaires € HT (BL livrés)', fmtEurKpi(sem.ca.ht), caSous, deltaKpi(sem.ca.ht, prec.ca.ht, { unite:' €', dec:2 }))+'</div>',
     carteKpi('Commandes reçues', sem.recues.n, fmtNb(sem.recues.colis)+' colis · '+fmtNb(sem.recues.poids, 1)+' kg', deltaKpi(sem.recues.n, prec.recues.n)),
     carteKpi('Commandes sorties', sem.sorties.n, librairieDest(sem.sorties.parDest), deltaKpi(sem.sorties.n, prec.sorties.n)),
     carteKpi('BL livrés', sem.blLivres, sem.blCrees+' BL créé(s)', deltaKpi(sem.blLivres, prec.blLivres)),
     carteKpi('Retours au dépôt', sem.retours, 'livraisons non abouties', deltaKpi(sem.retours, prec.retours, { inverse:true })),
-    carteKpi('Au dépôt (fin de semaine)', sem.stock.n, fmtNb(sem.stock.colis)+' colis · '+fmtNb(sem.stock.poids, 1)+' kg<br>âge moyen '+fmtNb(sem.stock.ageMoy, 1)+' j', deltaKpi(sem.stock.n, prec.stock.n, { neutre:true })),
+    carteKpi(per.plage ? 'Au dépôt (fin de période)' : 'Au dépôt (fin de semaine)', sem.stock.n, fmtNb(sem.stock.colis)+' colis · '+fmtNb(sem.stock.poids, 1)+' kg<br>âge moyen '+fmtNb(sem.stock.ageMoy, 1)+' j', deltaKpi(sem.stock.n, prec.stock.n, { neutre:true })),
     carteKpi('CMR reçu', cmrPct===null ? '—' : cmrPct+' %', sem.cmr.avecCmr+' / '+sem.cmr.recues+' commandes reçues', cmrPct===null || cmrPrec===null ? '' : deltaKpi(cmrPct, cmrPrec, { unite:' pt' })),
     carteKpi('Avaries', sem.avaries.commandes, sem.avaries.colis+' colis concerné(s)', deltaKpi(sem.avaries.commandes, prec.avaries.commandes, { inverse:true })),
     carteKpi('Délai moyen de stockage', sem.delaiSortie.n ? fmtNb(sem.delaiSortie.somme / sem.delaiSortie.n, 1)+' j' : '—', 'des '+sem.delaiSortie.n+' commande(s) sortie(s)', sem.delaiSortie.n && prec.delaiSortie.n ? deltaKpi(sem.delaiSortie.somme / sem.delaiSortie.n, prec.delaiSortie.somme / prec.delaiSortie.n, { inverse:true, dec:1, unite:' j' }) : ''),
     carteKpi('Enlèvements créés', sem.collectesCreees, 'collectes marchandise', deltaKpi(sem.collectesCreees, prec.collectesCreees)),
-    carteKpi('Tournées de la semaine', sem.tournees.n, sem.tournees.bl+' BL affecté(s)', deltaKpi(sem.tournees.n, prec.tournees.n, { neutre:true }))
+    carteKpi(per.plage ? 'Tournées de la période' : 'Tournées de la semaine', sem.tournees.n, sem.tournees.bl+' BL affecté(s)', deltaKpi(sem.tournees.n, prec.tournees.n, { neutre:true }))
   ].join('');
   var al = kpiAlertes(sem, inst), icone = { ko:'❌', warn:'⚠️' }, coul = { ko:'var(--danger)', warn:'#9a6700' };
   var alertes = al.length ? al.map(function(a){ return '<div class="base-row" style="display:block;border-left:4px solid '+coul[a.n]+';padding-left:10px;margin-bottom:8px;"><div><strong>'+icone[a.n]+' '+escapeHtml(a.t)+'</strong></div><div class="hint" style="margin-top:2px;">'+escapeHtml(a.c)+'</div></div>'; }).join('') : '<div class="hint">✅ Rien à signaler.</div>';
@@ -5983,9 +6024,9 @@ async function afficherKpi(force){
   ].map(function(x){ return '<div class="base-row"><span>'+escapeHtml(x[0])+'</span><strong>'+escapeHtml(String(x[1]))+'</strong></div>'; }).join('');
   document.getElementById('kpiBody').innerHTML =
     '<div class="card"><h2 style="font-size:15px;">À surveiller</h2>'+alertes+'</div>'+
-    '<div class="card"><h2 style="font-size:15px;">Indicateurs de la semaine</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">'+cartes+'</div></div>'+
+    '<div class="card"><h2 style="font-size:15px;">Indicateurs '+(per.plage ? 'de la période' : 'de la semaine')+'</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">'+cartes+'</div></div>'+
     '<div class="card"><h2 style="font-size:15px;">Activité jour par jour</h2>'+graphiqueKpi(sem)+'</div>'+
-    '<div class="card"><h2 style="font-size:15px;">En ce moment</h2><p class="hint" style="margin:0 0 8px;">Photo à l\'instant, quelle que soit la semaine affichée.</p>'+enCeMoment+'</div>'+
+    '<div class="card"><h2 style="font-size:15px;">En ce moment</h2><p class="hint" style="margin:0 0 8px;">Photo à l\'instant, quelle que soit la période affichée.</p>'+enCeMoment+'</div>'+
     '<div class="card"><h2 style="font-size:15px;">Comment lire ces chiffres</h2><p class="hint" style="margin:0;">Une semaine va du lundi au dimanche. « Au dépôt » = commandes reçues et pas encore sorties à la fin de la semaine (un retour au dépôt est compté depuis la première réception : estimation). Les variations comparent à la semaine précédente ; ▲ vert = amélioration, ▼ rouge = dégradation (pour les retours, avaries et délais, une baisse est favorable).</p></div>';
 }
 function genererRapportKpiPdf(){
@@ -5995,19 +6036,20 @@ function genererRapportKpiPdf(){
   var doc = new window.jspdf.jsPDF({ unit:'mm', format:'a4' }), M = 14, y = 16, W = 210;
   function T(t, x, yy, o){ o = o||{}; doc.setFont('helvetica', o.bold?'bold':'normal'); doc.setFontSize(o.size||9.5); doc.setTextColor.apply(doc, o.color||[17,24,39]); doc.text(String(t), x, yy, o.align?{align:o.align}:undefined); }
   var ag = (state.agenciesList||[]).find(function(a){ return a.code===state.currentAgencyCode; }) || {};
-  T('STLS', M, y, { bold:true, size:22 }); T('Tableau de bord hebdomadaire', W-M, y-5, { bold:true, size:14, align:'right' });
-  T('Semaine '+w.semaine+' · '+w.annee+' — du '+autFr(sem.lundi)+' au '+autFr(sem.fin), W-M, y+1, { size:10, align:'right', color:[95,100,110] });
+  T('STLS', M, y, { bold:true, size:22 }); T(k.plage ? 'Tableau de bord' : 'Tableau de bord hebdomadaire', W-M, y-5, { bold:true, size:14, align:'right' });
+  T((k.plage ? k.nbJ+' jours' : 'Semaine '+w.semaine+' · '+w.annee)+' — du '+autFr(sem.lundi)+' au '+autFr(sem.fin), W-M, y+1, { size:10, align:'right', color:[95,100,110] });
   T('Dépôt '+(state.currentAgencyCode||'')+(ag.name ? ' — '+ag.name : ''), W-M, y+6.5, { size:9, align:'right', color:[95,100,110] });
   doc.setDrawColor(15,110,86); doc.setLineWidth(0.6); doc.line(M, y+10, W-M, y+10); y += 18;
   function entete(titre){ doc.setFillColor(31,41,55); doc.roundedRect(M, y, W-2*M, 6, 1, 1, 'F'); T(titre.toUpperCase(), M+3, y+4.2, { bold:true, size:8.5, color:[255,255,255] }); y += 9; }
-  entete('Indicateurs de la semaine');
-  T('Indicateur', M+1, y, { bold:true, size:8.5, color:[95,100,110] }); T('Semaine', 118, y, { bold:true, size:8.5, color:[95,100,110], align:'right' }); T('Sem. préc.', 148, y, { bold:true, size:8.5, color:[95,100,110], align:'right' }); T('Évolution', W-M-1, y, { bold:true, size:8.5, color:[95,100,110], align:'right' }); y += 2;
+  entete(k.plage ? 'Indicateurs de la période' : 'Indicateurs de la semaine');
+  T('Indicateur', M+1, y, { bold:true, size:8.5, color:[95,100,110] }); T(k.plage ? 'Période' : 'Semaine', 118, y, { bold:true, size:8.5, color:[95,100,110], align:'right' }); T(k.plage ? 'Pér. préc.' : 'Sem. préc.', 148, y, { bold:true, size:8.5, color:[95,100,110], align:'right' }); T('Évolution', W-M-1, y, { bold:true, size:8.5, color:[95,100,110], align:'right' }); y += 2;
   var cmrP = sem.cmr.recues ? Math.round(sem.cmr.avecCmr/sem.cmr.recues*100) : null, cmrQ = prec.cmr.recues ? Math.round(prec.cmr.avecCmr/prec.cmr.recues*100) : null;
   var dm = sem.delaiSortie.n ? sem.delaiSortie.somme/sem.delaiSortie.n : null, dq = prec.delaiSortie.n ? prec.delaiSortie.somme/prec.delaiSortie.n : null;
   var lignes = [
+    ['Chiffre d\'affaires HT des BL livrés (€)', sem.ca.ht, prec.ca.ht, 2, ''], ['   BL livrés sans facturation enregistrée', sem.ca.sansMontant, prec.ca.sansMontant, 0, ''],
     ['Commandes reçues', sem.recues.n, prec.recues.n, 0, ''], ['   colis reçus', sem.recues.colis, prec.recues.colis, 0, ''], ['   poids reçu (kg)', sem.recues.poids, prec.recues.poids, 1, ''],
     ['Commandes sorties', sem.sorties.n, prec.sorties.n, 0, ''], ['BL livrés', sem.blLivres, prec.blLivres, 0, ''], ['BL créés', sem.blCrees, prec.blCrees, 0, ''], ['Retours au dépôt', sem.retours, prec.retours, 0, ''],
-    ['Commandes au dépôt (fin de semaine)', sem.stock.n, prec.stock.n, 0, ''], ['   âge moyen (jours)', sem.stock.ageMoy, prec.stock.ageMoy, 1, ''],
+    [k.plage ? 'Commandes au dépôt (fin de période)' : 'Commandes au dépôt (fin de semaine)', sem.stock.n, prec.stock.n, 0, ''], ['   âge moyen (jours)', sem.stock.ageMoy, prec.stock.ageMoy, 1, ''],
     ['CMR reçu (% des commandes reçues)', cmrP, cmrQ, 0, ' %'], ['Avaries (commandes)', sem.avaries.commandes, prec.avaries.commandes, 0, ''],
     ['Délai moyen de stockage des sorties (j)', dm, dq, 1, ''], ['Enlèvements créés', sem.collectesCreees, prec.collectesCreees, 0, ''], ['Tournées', sem.tournees.n, prec.tournees.n, 0, '']
   ];
@@ -6026,12 +6068,37 @@ function genererRapportKpiPdf(){
   al.forEach(function(a){ var lg = doc.splitTextToSize((a.n==='ko' ? '[URGENT] ' : '• ')+a.t+' — '+a.c, W-2*M-4); doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.setTextColor(a.n==='ko' ? 192 : 17, a.n==='ko' ? 57 : 24, a.n==='ko' ? 43 : 39); doc.text(lg, M+2, y); y += 4.6*lg.length + 1; });
   doc.setDrawColor(229,231,235); doc.setLineWidth(0.25); doc.line(M, 281, W-M, 281);
   T('Rapport généré le '+autFr(isoLocal(new Date()))+' par '+currentIdentity()+' — '+STLS_ENTREPRISE.nom, W/2, 285, { size:6.8, color:[95,100,110], align:'center' });
-  doc.save('Tableau_de_bord_S'+w.semaine+'_'+w.annee+'_depot'+(state.currentAgencyCode||'')+'.pdf');
+  doc.save('Tableau_de_bord_'+(k.plage ? sem.lundi.replace(/-/g, '_')+'_au_'+sem.fin.replace(/-/g, '_') : 'S'+w.semaine+'_'+w.annee)+'_depot'+(state.currentAgencyCode||'')+'.pdf');
   banner('Rapport généré');
 }
-document.getElementById('kpiPrev').addEventListener('click', function(){ kpiLundi = plusJours(kpiLundi || lundiDe(isoLocal(new Date())), -7); afficherKpi(false); });
-document.getElementById('kpiNext').addEventListener('click', function(){ var n = plusJours(kpiLundi, 7); if(n <= lundiDe(isoLocal(new Date()))){ kpiLundi = n; afficherKpi(false); } });
-document.getElementById('kpiToday').addEventListener('click', function(){ kpiLundi = lundiDe(isoLocal(new Date())); afficherKpi(false); });
+function kpiDecaler(sens){   // semaine : ± 7 jours ; de date à date : ± la longueur de la période
+  if(kpiPlage){ var n = kpiNbJours(kpiPlage.du, kpiPlage.au) * sens; kpiPlage = { du: plusJours(kpiPlage.du, n), au: plusJours(kpiPlage.au, n) }; kpiMajChampsPlage(); }
+  else kpiLundi = plusJours(kpiLundi || lundiDe(isoLocal(new Date())), 7 * sens);
+  afficherKpi(false);
+}
+function kpiMajChampsPlage(){ if(kpiPlage){ document.getElementById('kpiDu').value = kpiPlage.du; document.getElementById('kpiAu').value = kpiPlage.au; } }
+function kpiAppliquerPlage(du, au){
+  if(!du || !au){ banner('Choisis les deux dates'); return; }
+  if(au < du){ var t = du; du = au; au = t; }
+  if(kpiNbJours(du, au) > 366){ banner('Période limitée à 366 jours'); return; }
+  kpiPlage = { du: du, au: au }; kpiMajChampsPlage(); afficherKpi(false);
+}
+document.getElementById('kpiPrev').addEventListener('click', function(){ kpiDecaler(-1); });
+document.getElementById('kpiNext').addEventListener('click', function(){ if(!this.disabled) kpiDecaler(1); });
+document.getElementById('kpiToday').addEventListener('click', function(){ kpiPlage = null; kpiLundi = lundiDe(isoLocal(new Date())); document.getElementById('kpiPlage').style.display = 'none'; afficherKpi(false); });
+document.getElementById('kpiPlageBtn').addEventListener('click', function(){
+  var z = document.getElementById('kpiPlage'), ouvrir = z.style.display === 'none';
+  z.style.display = ouvrir ? 'block' : 'none';
+  if(ouvrir && !document.getElementById('kpiDu').value){ var p = kpiPeriode(); document.getElementById('kpiDu').value = p.debut; document.getElementById('kpiAu').value = p.fin; }
+  if(ouvrir) document.getElementById('kpiDu').focus();
+});
+document.getElementById('kpiPlageOk').addEventListener('click', function(){ kpiAppliquerPlage(document.getElementById('kpiDu').value, document.getElementById('kpiAu').value); });
+Array.prototype.forEach.call(document.querySelectorAll('[data-kpi-raccourci]'), function(b){ b.addEventListener('click', function(){
+  var a = isoLocal(new Date()), q = a.split('-'), k = b.getAttribute('data-kpi-raccourci');
+  if(k === 'mois') kpiAppliquerPlage(q[0]+'-'+q[1]+'-01', a);
+  else if(k === 'moisPrec'){ var d1 = new Date(+q[0], +q[1]-2, 1), d2 = new Date(+q[0], +q[1]-1, 0); kpiAppliquerPlage(isoLocal(d1), isoLocal(d2)); }
+  else kpiAppliquerPlage(q[0]+'-01-01', a);
+}); });
 document.getElementById('kpiRefresh').addEventListener('click', function(){ afficherKpi(true); });
 document.getElementById('btnKpiPdf').addEventListener('click', genererRapportKpiPdf);
 
@@ -14660,7 +14727,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0156';
+var APP_VERSION = '2026.0157';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
