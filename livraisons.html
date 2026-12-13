@@ -575,7 +575,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0068';
+var APP_VERSION = '2026.0069';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -6385,7 +6385,7 @@ function frDetail(e){
     return lieu+(c && c.dateCollecte ? ' · enlèvement du '+escapeHtml(fmtDate(c.dateCollecte)) : '')+(pour.length ? ' · pour '+pour.map(function(b){ return 'BL '+escapeHtml(b.numero); }).join(', ') : (c ? ' · '+frNum(c.poidsEstime)+' kg' : ''));
   }
   var b = frBon(e.bl), r = (b && b.rdv) || {};
-  return lieu+' · '+(b ? frNum(b.poidsTotal) : 0)+' kg'+(r.creneauDebut ? ' · RDV '+escapeHtml(r.creneauDebut+(r.creneauFin ? '–'+r.creneauFin : '')) : '')+(b && b.estImperative ? ' · <span style="color:#c0392b;font-weight:700;">impératif</span>' : '');
+  return lieu+' · '+(b ? frNum(b.poidsTotal) : 0)+' kg · ⏱ '+fmtMinutes(frSejour(e, FR && FR.params))+' sur place'+(r.creneauDebut ? ' · RDV '+escapeHtml(r.creneauDebut+(r.creneauFin ? '–'+r.creneauFin : '')) : '')+(b && b.estImperative ? ' · <span style="color:#c0392b;font-weight:700;">impératif</span>' : '');
 }
 function frEtapeHtml(e, idx, sim, leg, eta, modif, dansPool){
   var s = sim || { erreurs:[], avertissements:[], charger:[], decharger:[] }, fixe = e.type==='agence' && e.role!=='passage';
@@ -6423,9 +6423,48 @@ function frHeures(inst, complet, sim){
       if(sim && r && r.legs && fin!==null && t > fin) sim.etapes[i].avertissements.push('arrivée estimée après la fin du créneau RDV ('+rd.creneauFin+')');
     }
     if(e.type==='pause'){ t += frNum(e.minutes); pauses += frNum(e.minutes); }
-    else if(i>0 && i<complet.length-1) t += e.type==='livraison' ? frNum(p.minLivraison) : (e.type==='chargement' ? frNum(p.minChargement) : frNum(p.minAgence));
+    else if(i>0 && i<complet.length-1) t += frSejour(e, p);
   });
   return { etas:etas, fin:r && r.legs ? frHeureMin(t) : '', pauses:pauses };
+}
+// temps passé sur une étape : pour une livraison, le temps du BL (poids, étage, ascenseur, montage) ;
+// « Min. livraison » ne sert plus que pour un BL dont le temps calculé est nul (sans poids)
+function frSejour(e, p){
+  p = p || {};
+  if(e.type==='pause') return frNum(e.minutes);
+  if(e.type==='livraison'){ var b = frBon(e.bl), t = b ? tempsBL(b).total : 0; return t > 0 ? t : frNum(p.minLivraison != null ? p.minLivraison : FR_PARAMS_DEFAUT.minLivraison); }
+  if(e.type==='chargement') return frNum(p.minChargement != null ? p.minChargement : FR_PARAMS_DEFAUT.minChargement);
+  return frNum(p.minAgence != null ? p.minAgence : FR_PARAMS_DEFAUT.minAgence);
+}
+// heures prévues d'une feuille de route enregistrée, recalculées avec les temps actuels des BL.
+// Les trajets sont ceux enregistrés (troncons) ; pour une feuille plus ancienne, ils sont retrouvés à partir
+// des heures enregistrées et des temps sur place de l'époque (sejours, sinon les minutes fixes de ses paramètres).
+function frHeuresActuelles(inst, complet){
+  var fr = inst.feuilleRoute || {}, hs = fr.heures || {}, p = fr.params || {}, out = {};
+  var cles = complet.map(frCle), h0 = hhmmToMin(hs[cles[0]]);
+  if(h0 === null) return hs;
+  var rdvDebut = function(e){ if(e.type !== 'livraison') return null; var b = frBon(e.bl); return hhmmToMin(((b && b.rdv) || {}).creneauDebut); };
+  var ancienSejour = function(e, i){
+    if(e.type === 'pause') return frNum(e.minutes);
+    if(i === 0 || i === complet.length-1) return 0;
+    if(fr.sejours && fr.sejours[cles[i]] != null) return frNum(fr.sejours[cles[i]]);
+    return e.type==='livraison' ? frNum(p.minLivraison != null ? p.minLivraison : 20) : (e.type==='chargement' ? frNum(p.minChargement != null ? p.minChargement : 20) : frNum(p.minAgence != null ? p.minAgence : 15));
+  };
+  var trajet = function(i){
+    if(fr.troncons && fr.troncons[cles[i]] != null) return frNum(fr.troncons[cles[i]]);
+    var a = hhmmToMin(hs[cles[i-1]]), b = hhmmToMin(hs[cles[i]]); if(a === null || b === null) return 0;
+    var deb = rdvDebut(complet[i-1]), dep = (deb !== null && a < deb ? deb : a) + ancienSejour(complet[i-1], i-1);
+    var d = b - dep; if(d < -720) d += 1440;   // passage de minuit
+    return Math.max(0, d);
+  };
+  var t = h0;
+  complet.forEach(function(e, i){
+    if(i > 0) t += trajet(i);
+    out[cles[i]] = frHeureMin(t);
+    var deb = rdvDebut(e); if(deb !== null && t < deb) t = deb;
+    if(e.type === 'pause' || (i > 0 && i < complet.length-1)) t += frSejour(e, p);
+  });
+  return out;
 }
 function frRendre(){
   var card = document.getElementById('frCard'), inst = state.instances.find(function(i){ return i.id===FR.instId; });
@@ -6446,7 +6485,7 @@ function frRendre(){
     vehs.map(function(x){ return '<option value="'+escapeHtml(x.id)+'"'+(x.id===FR.vehiculeId?' selected':'')+'>'+escapeHtml(x.immat+(x.libelle?' — '+x.libelle:'')+(x.chargeUtile ? ' · '+x.chargeUtile+' kg' : ' · charge utile ?')+(x.volumeUtile ? ' · '+x.volumeUtile+' m³' : ''))+'</option>'; }).join('')+'</select></div>'+
     '<div class="field"><label>Heure de départ</label><input type="time" id="frDepart" value="'+escapeHtml(p.heureDepart || ref.heureDebut || '08:00')+'" '+(modif?'':'disabled')+'></div></div>';
   if(v && !v.chargeUtile) h += '<div class="sub" style="color:#9a6700;">⚠ Charge utile non renseignée pour ce véhicule (Gestion Dépôt › Parc) : charge non contrôlée</div>';
-  h += '<div class="row3" style="display:flex;gap:6px;">'+[['minChargement','Min. chargement'],['minLivraison','Min. livraison'],['minAgence','Min. agence']].map(function(x){ return '<div class="field" style="flex:1;"><label style="font-size:11.5px;">'+x[1]+'</label><input type="number" min="0" class="fr-param" data-k="'+x[0]+'" value="'+escapeHtml(String(p[x[0]]))+'" '+(modif?'':'disabled')+' style="padding:7px;"></div>'; }).join('')+'</div>';
+  h += '<div class="row3" style="display:flex;gap:6px;">'+[['minChargement','Min. chargement'],['minLivraison','Min. livraison (BL sans poids)'],['minAgence','Min. agence']].map(function(x){ return '<div class="field" style="flex:1;"><label style="font-size:11.5px;">'+x[1]+'</label><input type="number" min="0" class="fr-param" data-k="'+x[0]+'" value="'+escapeHtml(String(p[x[0]]))+'" '+(modif?'':'disabled')+' style="padding:7px;"></div>'; }).join('')+'</div>';
   if(modif) h += '<div class="btn-row" style="gap:6px;"><button class="btn accent" id="frProposer" style="width:auto;">✨ Proposer un ordre</button><button class="btn ghost" id="frPassage" style="width:auto;">🏠 + Passage agence</button></div>'+
     '<div class="btn-row" style="gap:6px;align-items:center;flex-wrap:wrap;"><button class="btn ghost fr-pause" data-min="15" style="width:auto;">☕ Pause 15 min</button><button class="btn ghost fr-pause" data-min="30" style="width:auto;">☕ Pause 30 min</button>'+
       '<span style="display:inline-flex;gap:4px;align-items:center;"><input type="number" id="frPauseMin" min="5" step="5" value="'+escapeHtml(String(FR.pauseLibre||45))+'" style="width:70px;padding:7px;"> min <button class="btn ghost fr-pause" data-min="libre" style="width:auto;">☕ Ajouter</button></span></div>'+
@@ -6563,7 +6602,9 @@ async function frEnregistrer(btn){
     etapes:FR.etapes.map(function(e){ return e.type==='pause' ? { type:'pause', minutes:frNum(e.minutes), id:e.id } : e.type==='agence' ? { type:'agence', role:'passage', id:e.id } : (e.type==='chargement' ? { type:'chargement', collecte:e.collecte } : { type:'livraison', bl:e.bl }); }),
     vehiculeId:FR.vehiculeId||'', params:FR.params, kmPrevus:FR.route ? FR.route.km : null, minutesRoute:FR.route ? Math.round(frRouteAjustee().min) : null, modeItineraire:FR.route ? FR.route.mode : null,
     nbAlertes:sim.nbErreurs, majLe:now, majPar:par,
-    heures:(function(){ var c = frComplet(), hh = frHeures(inst, c, null), o = {}; c.forEach(function(e, i){ if(hh.etas[i]) o[frCle(e)] = hh.etas[i]; }); return o; })()
+    heures:(function(){ var c = frComplet(), hh = frHeures(inst, c, null), o = {}; c.forEach(function(e, i){ if(hh.etas[i]) o[frCle(e)] = hh.etas[i]; }); return o; })(),
+    troncons:(function(){ var c = frComplet(), r = frRouteAjustee(), o = {}; if(r && r.legs) c.forEach(function(e, i){ if(i > 0 && r.legs[i-1]) o[frCle(e)] = Math.round(r.legs[i-1].min*10)/10; }); return o; })(),
+    sejours:(function(){ var c = frComplet(), o = {}; c.forEach(function(e, i){ if(i > 0 && i < c.length-1 && e.type !== 'pause') o[frCle(e)] = frSejour(e, FR.params); }); return o; })()
   };
   inst.historique = (inst.historique||[]).concat([{ action:'feuille_de_route', par:par, le:now, km:inst.feuilleRoute.kmPrevus }]);
   try{
@@ -6633,14 +6674,14 @@ function frEtapesLivreur(inst, bons, enlevements){
   var ctx = { bls:{}, collectes:{} };
   bons.forEach(function(b){ ctx.bls[b.numero] = { poids:frNum(b.poidsTotal), poidsDepot:frPoidsDepot(b), volume:0, lieux:frLieuxBL(b) }; });
   etapes.forEach(function(e){ if(e.type==='chargement'){ var c = frCollecte(e.collecte); ctx.collectes[e.collecte] = { poids:0, retour:!!(c && c.destination==='retour_depot') }; } });
-  var sim = frSimuler(complet, ctx), a = frAgence();
+  var sim = frSimuler(complet, ctx), a = frAgence(), heuresAct = frHeuresActuelles(inst, complet);
   return complet.map(function(e, i){
     var s = sim.etapes[i], o = { n:i+1, type:e.type };
     if(e.type==='agence'){ o.role = e.role; o.nom = a.name||state.agencyName||''; o.adresse = { adresse1:a.adresse1||'', cp:a.cp||'', ville:a.ville||'' }; o.lat = typeof a.lat==='number' ? a.lat : null; o.lon = typeof a.lon==='number' ? a.lon : null; o.chargerBLs = s.charger; o.dechargerCollectes = s.decharger; o.lieuKey = s.charger.length ? 'depot' : ''; }
     else if(e.type==='chargement'){ o.collecte = e.collecte; o.lieuKey = 'collecte_'+e.collecte; }
     else if(e.type==='pause'){ o.minutes = frNum(e.minutes); }
     else o.bl = e.bl;
-    var hp = (inst.feuilleRoute.heures||{})[frCle(e)]; if(hp) o.heure = hp;
+    var hp = heuresAct[frCle(e)]; if(hp) o.heure = hp;
     return o;
   });
 }
