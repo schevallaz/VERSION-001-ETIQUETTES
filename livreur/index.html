@@ -460,29 +460,38 @@ function compresserImage(file, maxDim, qualite){
 }
 
 // ---------- file d'attente hors connexion : chaque entrée est un événement complet, avec sa photo/signature en base64 ----------
-function clePending(){ return 'stls_livreur_pending_'+token; }
-function listePending(){ try{ return JSON.parse(ls(clePending())||'[]'); }catch(e){ return []; } }
-function sauverPending(list){ ls(clePending(), JSON.stringify(list)); }
+// la file est rangée par lien : celle d'un ancien lien (renvoyé, expiré) est quand même vidée dès que l'appli est ouverte
+var PREFIXE_PENDING = 'stls_livreur_pending_';
+function clePending(tok){ return PREFIXE_PENDING+(tok||token); }
+function listePending(tok){ try{ return JSON.parse(ls(clePending(tok))||'[]'); }catch(e){ return []; } }
+function sauverPending(list, tok){ if(list.length) ls(clePending(tok), JSON.stringify(list)); else ls(clePending(tok), null); }
 function ajouterPending(entry){ var l=listePending(); l.push(entry); sauverPending(l); }
-function retirerPending(id){ sauverPending(listePending().filter(function(x){ return x.id!==id; })); }
-function nbPending(){ return listePending().length; }
+function retirerPending(id, tok){ sauverPending(listePending(tok).filter(function(x){ return x.id!==id; }), tok); }
+function tokensPending(){
+  var out = [];
+  try{ for(var i=0;i<localStorage.length;i++){ var k = localStorage.key(i); if(k && k.indexOf(PREFIXE_PENDING)===0) out.push(k.slice(PREFIXE_PENDING.length)); } }catch(e){}
+  if(token && out.indexOf(token)<0) out.push(token);
+  return out;
+}
+function nbPending(){ return tokensPending().reduce(function(s, t){ return s+listePending(t).length; }, 0); }
 
-async function envoyerEvenement(entry){
+async function envoyerEvenement(entry, tok){
+  tok = tok || token;
   try{
     var data = Object.assign({}, entry.data);
     if(entry.photoBase64){
       var blob = await (await fetch(entry.photoBase64)).blob();
-      var path = 'stls_livreur/'+token+'/preuves/'+entry.id+'.jpg';
+      var path = 'stls_livreur/'+tok+'/preuves/'+entry.id+'.jpg';
       await firebase.storage().ref(path).put(blob, { contentType:'image/jpeg' });
       data.photoPath = path;
     }
     if(entry.signatureBase64){
       var blob2 = await (await fetch(entry.signatureBase64)).blob();
-      var path2 = 'stls_livreur/'+token+'/signatures/'+entry.id+'.png';
+      var path2 = 'stls_livreur/'+tok+'/signatures/'+entry.id+'.png';
       await firebase.storage().ref(path2).put(blob2, { contentType:'image/png' });
       data.signaturePath = path2;
     }
-    await db.collection('stls_livreur').doc(token).collection('evenements').doc(entry.id)
+    await db.collection('stls_livreur').doc(tok).collection('evenements').doc(entry.id)
       .set(Object.assign({ id:entry.id, deviceId:deviceId(), dateHeureAppareil:entry.dateHeureAppareil }, data));
     return true;
   }catch(e){ console.error('envoyerEvenement error', e); return false; }
@@ -493,10 +502,13 @@ async function tenterSyncPending(){
   if(syncEnCours) return;
   syncEnCours = true;
   majBadgeSync();
-  var list = listePending();
-  for(var i=0;i<list.length;i++){
-    var ok = await envoyerEvenement(list[i]);
-    if(ok) retirerPending(list[i].id);
+  var toks = db ? tokensPending() : [];
+  for(var t=0;t<toks.length;t++){
+   var list = listePending(toks[t]);
+   for(var i=0;i<list.length;i++){
+    var ok = await envoyerEvenement(list[i], toks[t]);
+    if(ok) retirerPending(list[i].id, toks[t]);
+   }
     // un échec n'empêche plus les suivants d'être tentés : chacun a ses propres causes possibles
     // (un seul élément durablement bloqué ne doit jamais retenir tous ceux qui viennent après)
   }

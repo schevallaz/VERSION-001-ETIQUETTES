@@ -573,7 +573,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0055';
+var APP_VERSION = '2026.0056';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1632,16 +1632,25 @@ var SUIVI_PHASES = [
 ];
 function suiviInstances(){
   var du = livIsoAjout(todayIso(), -21), au = livIsoAjout(todayIso(), 14);
-  return (state.instances || []).filter(function(i){ return ['validee', 'en_cours'].indexOf(i.statut) >= 0 && i.date >= du && i.date <= au; });
+  return (state.instances || []).filter(function(i){
+    if(i.date < du || i.date > au) return false;
+    if(['validee', 'en_cours'].indexOf(i.statut) >= 0) return true;
+    // tournée repassée en préparation après l'envoi : ses retours chauffeur doivent quand même être vus
+    return i.statut === 'preparation' && suiviTokens(i).length > 0;
+  });
+}
+// tous les liens envoyés pour la tournée : un lien renvoyé (nouveau jeton) ne doit pas faire perdre ce qui a été fait avec l'ancien
+function suiviTokens(inst){
+  var t = (inst.envois||[]).map(function(e){ return e.token; }).filter(Boolean);
+  if(inst.lienActif && t.indexOf(inst.lienActif) < 0) t.push(inst.lienActif);
+  return t;
 }
 function suiviEcouter(){
   if(!fsReady()) return;
   var actifs = {};
-  suiviInstances().forEach(function(inst){
-    if(!inst.lienActif) return;
-    actifs[inst.lienActif] = true;
-    if(suivi.ecoutes[inst.lienActif]) return;
-    var tok = inst.lienActif;
+  suiviInstances().forEach(function(inst){ suiviTokens(inst).forEach(function(tok){
+    actifs[tok] = true;
+    if(suivi.ecoutes[tok]) return;
     suivi.ecoutes[tok] = db.collection('stls_livreur').doc(tok).collection('evenements').onSnapshot(function(snap){
       var l = []; snap.forEach(function(d){ var e = d.data(); e._id = d.id; l.push(e); });
       l.sort(function(a, b){ return String(a.dateHeureAppareil||'').localeCompare(String(b.dateHeureAppareil||'')); });
@@ -1649,10 +1658,15 @@ function suiviEcouter(){
       suiviSynchroDemarrage();
       renderSuiviTournees();
     }, function(err){ console.error('suivi des tournées', err); });
-  });
+  }); });
   Object.keys(suivi.ecoutes).forEach(function(t){ if(!actifs[t]){ try{ suivi.ecoutes[t](); }catch(e){} delete suivi.ecoutes[t]; } });
 }
-function suiviEvents(inst){ return (inst.lienActif && suivi.events[inst.lienActif]) || []; }
+function suiviEvents(inst){
+  var l = [];
+  suiviTokens(inst).forEach(function(t){ l = l.concat(suivi.events[t] || []); });
+  return l.sort(function(a, b){ return String(a.dateHeureAppareil||'').localeCompare(String(b.dateHeureAppareil||'')); });
+}
+var SUIVI_EVT_NEUTRES = ['lien_ouvert', 'acquittement_modification'];
 // résultat d'un BL d'après les événements : 'livre' | 'echec' | null (une « reprise » annule un échec)
 function suiviResultatBL(b, evs){
   if(b.statut === 'livre') return { etat: 'livre', manuel: true };
@@ -1662,8 +1676,8 @@ function suiviResultatBL(b, evs){
 }
 function suiviPhase(inst){
   var evs = suiviEvents(inst), bons = bonsDeInstance(inst);
-  if(!inst.lienActif) return inst.statut === 'validee' ? 'envoi' : (bons.length && bons.every(function(b){ return b.statut === 'livre'; }) ? 'retour' : 'encours');
-  var demarree = inst.statut === 'en_cours' || evs.some(function(e){ return e.type === 'tournee_demarree_livreur'; });
+  var demarree = inst.statut === 'en_cours' || evs.some(function(e){ return SUIVI_EVT_NEUTRES.indexOf(e.type) < 0; });
+  if(!suiviTokens(inst).length) return inst.statut === 'validee' ? 'envoi' : (bons.length && bons.every(function(b){ return b.statut === 'livre'; }) ? 'retour' : 'encours');
   if(!demarree) return 'attente';
   if(bons.length && bons.every(function(b){ return suiviResultatBL(b, evs); })) return 'retour';
   return 'encours';
@@ -1673,8 +1687,8 @@ var suiviSynchroEnCours = {};
 async function suiviSynchroDemarrage(){
   for(var i = 0; i < (state.instances||[]).length; i++){
     var inst = state.instances[i];
-    if(inst.statut !== 'validee' || !inst.lienActif || suiviSynchroEnCours[inst.id]) continue;
-    var dem = suiviEvents(inst).find(function(e){ return e.type === 'tournee_demarree_livreur'; });
+    if(inst.statut !== 'validee' || !suiviTokens(inst).length || suiviSynchroEnCours[inst.id]) continue;
+    var dem = suiviEvents(inst).find(function(e){ return SUIVI_EVT_NEUTRES.indexOf(e.type) < 0; });
     if(!dem) continue;
     suiviSynchroEnCours[inst.id] = true;
     try{ await transitionInstance(inst, 'en_cours', { demarrePar: (inst.livreur||{}).nom || 'Chauffeur', demarreLe: dem.dateHeureAppareil || new Date().toISOString() }, 'demarrage_livreur'); }
@@ -4729,6 +4743,12 @@ function alerteEnlevementHtml(numero, events, dejaRetire){
 var preuvesOuvert = {}, preuvesCache = {};
 
 // preuves d'un BL : cherchées dans le jeton actif de sa tournée, et dans tout jeton déjà envoyé (historique)
+function messageErreurPreuve(e){
+  var c = (e && e.code) || '';
+  if(c === 'storage/unauthorized') return 'Accès refusé par les règles Storage aux photos du livreur : publier storage-rules-v3 dans Firebase › Storage › Règles';
+  if(c === 'storage/object-not-found') return 'Fichier absent : la photo n\'a pas encore été envoyée par le téléphone du chauffeur';
+  return "Impossible d'ouvrir ce fichier : "+((e && e.message) || e);
+}
 async function chargerPreuvesBL(numero, instanceId){
   var inst = state.instances.find(function(i){ return i.id===instanceId; });
   if(!inst || !fsReady()) return [];
@@ -4762,8 +4782,9 @@ function preuveHtml(ev){
   if(ev.type==='reserves') extra = ev.aReserves ? '<div class="sub">'+escapeHtml(ev.description||'')+'</div>' : '<div class="sub">Aucune réserve</div>';
   if(ev.type==='signature_client' && ev.signataire) extra = '<div class="sub">Signataire : '+escapeHtml(ev.signataire)+'</div>';
   var media = '';
-  if(ev.photoPath) media = '<button class="btn ghost preuve-media" data-path="'+escapeHtml(ev.photoPath)+'" style="width:auto;">Voir la photo</button>';
-  if(ev.signaturePath) media = '<button class="btn ghost preuve-media" data-path="'+escapeHtml(ev.signaturePath)+'" style="width:auto;">Voir la signature</button>';
+  var mPath = ev.photoPath || ev.signaturePath;
+  if(mPath) media = '<img class="preuve-vignette" data-path="'+escapeHtml(mPath)+'" alt="" style="display:none;max-width:140px;max-height:140px;border:1px solid var(--line);border-radius:8px;cursor:zoom-in;background:#fff;">'+
+    '<button class="btn ghost preuve-media" data-path="'+escapeHtml(mPath)+'" style="width:auto;">'+(ev.photoPath ? 'Voir la photo' : 'Voir la signature')+'</button>';
   return '<div style="border-top:1px solid var(--line);padding:6px 0;">'+
     '<div class="sub" style="font-weight:600;">'+(EVT_LABELS[ev.type]||ev.type)+'</div>'+
     '<div class="sub">'+escapeHtml(fmtDateHeureFr(ev.dateHeureAppareil))+(gps?' · '+gps:'')+'</div>'+extra+
@@ -4812,7 +4833,17 @@ function wirePreuvesPanel(container){
     btn.addEventListener('click', async function(){
       if(!fsReady()){ banner('Connexion indisponible'); return; }
       try{ var url = await firebase.storage().ref(btn.getAttribute('data-path')).getDownloadURL(); window.open(url, '_blank'); }
-      catch(e){ banner("Impossible d'ouvrir ce fichier : "+(e.message||e)); }
+      catch(e){ banner(messageErreurPreuve(e)); }
+    });
+  });
+  // vignettes : chargées directement dans le panneau, un clic ouvre en grand
+  Array.prototype.forEach.call(container.querySelectorAll('.preuve-vignette'), function(img){
+    if(!fsReady() || typeof firebase.storage !== 'function') return;
+    firebase.storage().ref(img.getAttribute('data-path')).getDownloadURL().then(function(url){
+      img.src = url; img.style.display = 'block'; img.onclick = function(){ window.open(url, '_blank'); };
+    }).catch(function(e){
+      var d = document.createElement('div'); d.className = 'sub'; d.style.color = '#c0392b'; d.textContent = '⚠ '+messageErreurPreuve(e);
+      if(img.parentNode && !img.parentNode.querySelector('.preuve-err')){ d.classList.add('preuve-err'); img.parentNode.insertBefore(d, img); }
     });
   });
   Array.prototype.forEach.call(container.querySelectorAll('.preuve-sync-livre'), function(btn){
