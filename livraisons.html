@@ -575,7 +575,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0069';
+var APP_VERSION = '2026.0070';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -4241,6 +4241,16 @@ document.getElementById('tbCreate').addEventListener('click', async function(){
 
 // ---------- Phase 3 : contrôle global, validation, dérogation, statuts de la tournée ----------
 var planCtlOpen = {};   // tournées dont le contrôle est affiché
+// tournée envoyée au chauffeur : la carte est réduite à sa ligne de titre, dépliable à la demande
+var planDeplie = {};
+function tourneeEnvoyee(inst){ return !!suiviTokens(inst).length && inst.statut !== 'annulee'; }
+document.addEventListener('click', function(ev){
+  var b = ev.target.closest && ev.target.closest('.pl-deplier'); if(!b) return;
+  ev.preventDefault();
+  var id = b.getAttribute('data-id'); planDeplie[id] = !planDeplie[id];
+  renderTourneesPlanifiees();
+  var c = document.getElementById('plcard-'+id); if(c && c.scrollIntoView) c.scrollIntoView({ block: 'nearest' });
+});
 
 // Contrôle global d'une tournée planifiée. Seule la date impérative non respectée peut faire l'objet d'une dérogation justifiée ;
 // toute autre anomalie bloque la validation tant qu'elle n'est pas résolue.
@@ -4392,6 +4402,14 @@ function renderTourneesPlanifiees(){
         '<div class="hd"><span class="nom" style="color:var(--accent);font-weight:700;">'+(admin ? '<input type="checkbox" class="pl-suppr-sel" data-id="'+idA+'"'+(planSupprSel[inst.id] ? ' checked' : '')+' title="Cocher pour supprimer" style="width:18px;height:18px;margin-right:8px;vertical-align:middle;">' : '')+'🚛 '+escapeHtml(inst.tourneeId)+' — '+escapeHtml(fmtDateLong(inst.date))+'</span>'+
         '<span style="color:'+st.color+';font-weight:700;font-size:12.5px;">'+st.icon+' '+st.label+'</span></div>'+
         '<div class="sub">'+escapeHtml((TOURNEE_TYPE_LABELS[ref.type]||ref.type||'')+' '+(ref.heureDebut||'')+'–'+(ref.heureFin||''))+' · <strong>'+bons.length+' BL · '+kg.toFixed(1)+' kg · '+colis+' colis · ⏱ '+fmtMinutes(tSurPlace)+' sur place</strong>'+(nMontageVide ? ' <span style="color:#e8792e;">('+nMontageVide+' montage'+(nMontageVide>1?'s':'')+' sans temps)</span>' : '')+(enCours || inst.statut==='terminee' ? ' · '+nLivres+'/'+bons.length+' livré'+(nLivres>1?'s':'') : '')+'</div>';
+      if(tourneeEnvoyee(inst)){
+        var btnPli = '<button type="button" class="btn ghost pl-deplier" data-id="'+idA+'" style="width:auto;padding:4px 10px;font-size:12.5px;margin-top:6px;">'+(planDeplie[inst.id] ? '▴ Réduire' : '▾ Afficher le détail')+'</button>';
+        if(!planDeplie[inst.id]){
+          var nAv = avariesEnAttente(inst).length;
+          return h+(nAv ? '<div class="sub" style="color:#c0392b;font-weight:700;">📦 '+nAv+' colis avarié(s) au chargement : décision à prendre</div>' : '')+btnPli+'</div>';
+        }
+        h += btnPli;
+      }
       if(inst.validePar && ['validee','en_cours','terminee'].indexOf(inst.statut) >= 0) h += '<div class="sub" style="color:var(--ink-soft);">✅ Validée par '+escapeHtml(inst.validePar)+' le '+escapeHtml(fmtDate((inst.valideLe||'').slice(0,10)))+'</div>';
       h += demarrageLigneHtml(inst);
       if(avariesEnAttente(inst).length) h += '<div class="sub" style="color:#c0392b;font-weight:700;">📦 '+avariesEnAttente(inst).length+' colis avarié(s) au chargement : décision à prendre dans le suivi des tournées</div>';
