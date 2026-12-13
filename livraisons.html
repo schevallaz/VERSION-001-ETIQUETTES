@@ -575,7 +575,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0058';
+var APP_VERSION = '2026.0059';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1753,10 +1753,70 @@ function suiviCarteHtml(inst, phase){
         '<tr><td colspan="'+(phase === 'retour' ? 5 : 4)+'" style="padding:0;border:0;"><div id="suivi-preuves-'+escapeHtml(b.numero)+'" style="display:none;margin:4px 0 8px;"></div></td></tr>';
     }).join('')+'</tbody></table>';
     h += '<div class="sub">'+nbL+' livré'+(nbL > 1 ? 's' : '')+' · '+nbE+' échec'+(nbE > 1 ? 's' : '')+' · '+(bons.length - nbL - nbE)+' en attente</div>';
+    h += suiviRetourHtml(inst, evs);
     if(phase === 'retour') h += '<div class="btn-row"><button type="button" class="btn accent" data-suivi-valider="'+id+'" style="width:100%;">✅ Valider le retour de tournée</button></div>'+
       '<p class="hint" style="margin:4px 0 0;font-size:12px;">Les BL livrés passent « Livré » (et donc en facturation). Un BL en échec revient au dépôt (à valider à quai par le magasinier) ou redevient disponible pour une autre tournée. La tournée est ensuite terminée.</p>';
   }
   return h+'</div>';
+}
+// ---------- retour agence du chauffeur et ramasses ajoutées sur son trajet de retour ----------
+function suiviDernier(evs, type){ return evs.filter(function(e){ return e.type === type; }).slice(-1)[0] || null; }
+function suiviEtatRetour(evs){
+  var r = suiviDernier(evs, 'retour_agence'), a = suiviDernier(evs, 'arrivee_agence');
+  if(a && (!r || String(a.dateHeureAppareil) >= String(r.dateHeureAppareil))) return { etat: 'arrive', ev: a };
+  if(r) return { etat: 'en_route', ev: r };
+  return { etat: '', ev: null };
+}
+// ramasses « retour au dépôt » placées dans la tournée, avec leur état côté chauffeur
+function suiviRamasses(inst, evs){
+  var et = (inst.feuilleRoute && inst.feuilleRoute.etapes) || [];
+  return et.filter(function(e){ return e.type === 'chargement' && frRetourFacultatif(e); }).map(function(e){
+    var c = frCollecte(e.collecte) || {}, mine = evs.filter(function(x){ return x.bl === 'collecte_'+e.collecte; });
+    var fait = mine.some(function(x){ return x.type === 'enlevement_effectue'; }), imp = mine.some(function(x){ return x.type === 'enlevement_impossible'; });
+    return { numero: e.collecte, nom: c.sourceNom || ('Collecte '+e.collecte), ville: (c.sourceAdresse||{}).ville || '', etat: fait ? 'fait' : (imp ? 'impossible' : 'a_faire') };
+  });
+}
+function suiviRetourHtml(inst, evs){
+  var r = suiviEtatRetour(evs), id = escapeHtml(inst.id), h = '<div style="border-top:1px solid var(--line);margin-top:8px;padding-top:8px;">';
+  h += '<div class="sub" style="margin:0 0 4px;">'+(r.etat === 'arrive' ? '🏠 <b>Chauffeur arrivé à l\'agence</b> le '+fmtDateHeure(r.ev.dateHeureAppareil)
+    : (r.etat === 'en_route' ? '🚚 <b>Retour agence en cours</b> depuis le '+fmtDateHeure(r.ev.dateHeureAppareil) : '🏠 Retour agence pas encore lancé par le chauffeur'))+'</div>';
+  var rams = suiviRamasses(inst, evs);
+  rams.forEach(function(m){ h += '<div class="sub" style="margin:0 0 2px;">'+(m.etat === 'fait' ? '🟢' : (m.etat === 'impossible' ? '🔴' : '⚪'))+' Ramasse '+escapeHtml(m.numero)+' — '+escapeHtml(m.nom)+(m.ville ? ' ('+escapeHtml(m.ville)+')' : '')+' : '+(m.etat === 'fait' ? 'enlevée' : (m.etat === 'impossible' ? 'impossible' : 'à faire'))+'</div>'; });
+  if(inst.statut === 'en_cours' && inst.lienActif && r.etat !== 'arrive'){
+    var deja = {}; rams.forEach(function(m){ deja[m.numero] = true; });
+    var dispo = frRetoursDispo(inst).filter(function(c){ return !deja[c.numero]; });
+    if(dispo.length){
+      h += '<div class="btn-row" style="gap:6px;align-items:center;"><select id="suivi-ram-'+id+'" style="flex:1;padding:7px;border:1px solid var(--line-strong);border-radius:8px;font-size:13px;background:#fff;">'+
+        dispo.map(function(c){ var a = c.sourceAdresse || {}; return '<option value="'+escapeHtml(c.numero)+'">'+escapeHtml(c.numero+' — '+(c.sourceNom||'')+(a.ville ? ' ('+a.ville+')' : '')+(c.dateCollecte ? ' · '+fmtDate(c.dateCollecte) : ''))+'</option>'; }).join('')+
+        '</select><button type="button" class="btn ghost" data-suivi-ramasse="'+id+'" style="width:auto;">➕ Ramasse sur le trajet</button></div>'+
+        '<p class="hint" style="margin:2px 0 0;font-size:12px;">Ajoutée en fin de tournée, avant le retour agence : le téléphone du chauffeur vibre et la ramasse apparaît dans son appli.</p>';
+    } else h += '<p class="hint" style="margin:2px 0 0;font-size:12px;">Pour ajouter une ramasse sur le trajet du chauffeur, crée d\'abord un bon de collecte avec la destination « retour au dépôt ».</p>';
+  }
+  return h+'</div>';
+}
+async function suiviAjouterRamasse(instId, num){
+  var inst = (state.instances||[]).find(function(i){ return i.id === instId; }), c = frCollecte(num);
+  if(!inst || !c){ banner('Tournée ou collecte introuvable'); return; }
+  if(inst.statut !== 'en_cours' || !inst.lienActif){ banner('La tournée doit être en cours avec un lien chauffeur actif'); return; }
+  var par = currentIdentity(), now = new Date().toISOString();
+  if(!inst.feuilleRoute || !Array.isArray(inst.feuilleRoute.etapes) || !inst.feuilleRoute.etapes.length){
+    // pas encore de feuille de route : on la crée dans l'ordre déjà envoyé au chauffeur
+    var ordre = snapshotLivreur(inst, inst.version||0, []).bls.map(function(b){ return { type: 'livraison', bl: b.numero }; });
+    inst.feuilleRoute = Object.assign({}, inst.feuilleRoute || {}, { etapes: ordre });
+  }
+  if(inst.feuilleRoute.etapes.some(function(e){ return e.type === 'chargement' && e.collecte === num; })){ banner('Cette ramasse est déjà dans la tournée'); return; }
+  if(!confirm('Ajouter la ramasse '+num+' ('+(c.sourceNom||'')+') sur le trajet du chauffeur '+((inst.livreur||{}).nom||'')+' ?')) return;
+  inst.feuilleRoute.etapes = inst.feuilleRoute.etapes.concat([{ type: 'chargement', collecte: num }]);
+  inst.feuilleRoute.majLe = now; inst.feuilleRoute.majPar = par;
+  inst.historique = (inst.historique||[]).concat([{ action: 'ramasse_retour', collecte: num, par: par, le: now }]);
+  try{
+    await saveInstance(inst);
+    var patch = { tourneeInstanceId: inst.id, tourneeId: inst.tourneeId, tourneeDate: inst.date };
+    Object.assign(c, patch); if(fsReady() && collectesColRef) await collectesColRef.doc(num).set(patch, { merge: true });
+    await republierSiLien(inst, 'ramasse', num+(c.sourceNom ? ' — '+c.sourceNom : ''));
+    banner('Ramasse '+num+' ajoutée : le chauffeur est prévenu dans son appli');
+  }catch(e){ console.error('ramasse retour', e); banner('Ajout de la ramasse impossible ('+((e && e.code)||'erreur')+')'); }
+  renderSuiviTournees(); if(typeof renderCollecteList === 'function') renderCollecteList();
 }
 async function suiviValiderRetour(instId){
   var inst = (state.instances||[]).find(function(i){ return i.id === instId; }); if(!inst) return;
@@ -1764,7 +1824,10 @@ async function suiviValiderRetour(instId){
   var res = bons.map(function(b){ return { b: b, r: suiviResultatBL(b, evs) }; });
   if(res.some(function(x){ return !x.r; })){ banner('Certains BL n\'ont pas encore de résultat'); return; }
   var nbL = res.filter(function(x){ return x.r.etat === 'livre' && !x.r.manuel; }).length, ech = res.filter(function(x){ return x.r.etat === 'echec'; });
-  if(!confirm('Valider le retour de la tournée '+inst.tourneeId+' du '+fmtDate(inst.date)+' ?\n\n'+nbL+' BL passeront « Livré »'+(ech.length ? ', '+ech.length+' en échec ('+ech.map(function(x){ return x.b.numero+' : '+((suivi.choixEchec[x.b.numero] || 'depot') === 'depot' ? 'retour dépôt' : 'à replanifier'); }).join(', ')+')' : '')+'.')) return;
+  var avert = '', ramAF = suiviRamasses(inst, evs).filter(function(m){ return m.etat === 'a_faire'; });
+  if(ramAF.length) avert += '\n⚠ Ramasse(s) pas encore faite(s) par le chauffeur : '+ramAF.map(function(m){ return m.numero; }).join(', ');
+  if(suiviTokens(inst).length && suiviEtatRetour(evs).etat !== 'arrive') avert += '\n⚠ Le chauffeur n\'a pas encore signalé son arrivée à l\'agence.';
+  if(!confirm('Valider le retour de la tournée '+inst.tourneeId+' du '+fmtDate(inst.date)+' ?'+avert+'\n\n'+nbL+' BL passeront « Livré »'+(ech.length ? ', '+ech.length+' en échec ('+ech.map(function(x){ return x.b.numero+' : '+((suivi.choixEchec[x.b.numero] || 'depot') === 'depot' ? 'retour dépôt' : 'à replanifier'); }).join(', ')+')' : '')+'.')) return;
   var par = currentIdentity(), now = new Date().toISOString();
   for(var i = 0; i < res.length; i++){
     var b = res[i].b, r = res[i].r;
@@ -1814,6 +1877,8 @@ document.addEventListener('click', function(ev){
     ouvrirPreuves(num, p.getAttribute('data-instance'), cont);
     return;
   }
+  var ram = ev.target.closest('[data-suivi-ramasse]');
+  if(ram){ var iid = ram.getAttribute('data-suivi-ramasse'), sel = document.getElementById('suivi-ram-'+iid); if(sel && sel.value){ ram.disabled = true; suiviAjouterRamasse(iid, sel.value).finally(function(){ ram.disabled = false; }); } return; }
   var val = ev.target.closest('[data-suivi-valider]'); if(val){ val.disabled = true; suiviValiderRetour(val.getAttribute('data-suivi-valider')).finally(function(){ val.disabled = false; }); }
 });
 document.addEventListener('change', function(ev){ var n = ev.target.getAttribute && ev.target.getAttribute('data-suivi-echec'); if(n) suivi.choixEchec[n] = ev.target.value; });
@@ -4320,6 +4385,16 @@ function calculerEnlevements(bons){
   }).sort(function(a,b){ return a.lieuKey==='depot' ? -1 : (b.lieuKey==='depot' ? 1 : a.nom.localeCompare(b.nom)); });
 }
 
+// dépôt de l'agence (bouton « Retour agence » de l'appli livreur) et position connue d'un BL (GPS plus précis que l'adresse)
+function snapAgence(){
+  var a = frAgence();
+  return { nom: a.name||state.agencyName||'', adresse1: a.adresse1||'', cp: a.cp||'', ville: a.ville||'',
+    lat: typeof a.lat==='number' ? a.lat : null, lon: typeof a.lon==='number' ? a.lon : null };
+}
+function snapCoordsBL(b){
+  try{ var a = livAdresseBL(b), g = a && livGeoCache()[a.cle]; if(g && typeof g.lat==='number' && !g.approx) return { lat: g.lat, lon: g.lon }; }catch(e){}
+  return { lat: null, lon: null };
+}
 function snapshotLivreur(inst, version, modifications){
   var bonsFr = frOrdreBLs(inst, bonsDeInstance(inst));
   var bons = bonsFr || bonsDeInstance(inst).slice().sort(function(a,b){
@@ -4331,11 +4406,13 @@ function snapshotLivreur(inst, version, modifications){
   return {
     tournee: { tourneeId: inst.tourneeId, date: inst.date, referentiel: { type: ref.type||'', heureDebut: ref.heureDebut||'', heureFin: ref.heureFin||'' },
       statut: inst.statut, livreurNom: l.nom||'', vehicule: inst.vehicule||'', nbBL: bons.length, version: version, publieLe: new Date().toISOString(), modifications: modifications||[],
-      enlevements: calculerEnlevements(bons).concat(frLieuxRetour(inst)), etapes: frEtapesLivreur(inst, bons), kmPrevus: (inst.feuilleRoute && inst.feuilleRoute.kmPrevus) || null },
+      enlevements: calculerEnlevements(bons).concat(frLieuxRetour(inst)), etapes: frEtapesLivreur(inst, bons), kmPrevus: (inst.feuilleRoute && inst.feuilleRoute.kmPrevus) || null,
+      agence: snapAgence() },
     bls: bons.map(function(b, i){
       var adr = b.contremarqueAdresse || {}, r = b.rdv || {}, c = b.contraintes || {};
       return { numero: b.numero, ordre: i+1, client: bonClient(b), destinataire: b.contremarque||'',
         adresse1: adr.adresse1||'', adresse2: adr.adresse2||'', cp: adr.cp||'', ville: adr.ville||'', tel1: adr.tel1||'', tel2: adr.tel2||'',
+        lat: snapCoordsBL(b).lat, lon: snapCoordsBL(b).lon,
         colis: b.nbColisTotal||0, poids: b.poidsTotal||0, volume: b.volume||'',
         creneau: r.creneauDebut ? r.creneauDebut+(r.creneauFin ? '–'+r.creneauFin : '') : (b.creneauSouhaite||''),
         dateLivraison: bonDateLivraison(b), instructions: b.instructions||'', nature: b.natureMarchandise||'',
@@ -4736,6 +4813,11 @@ EVT_LABELS.colis_manquants = '🟠 Colis manquants signalés'; EVT_LABELS.tourne
 EVT_LABELS_PDF.enlevement_effectue = 'Enlèvement effectué'; EVT_LABELS_PDF.enlevement_impossible = 'Enlèvement impossible';
 EVT_LABELS_PDF.marchandise_abimee = 'Marchandise abîmée signalée à l\'enlèvement'; EVT_LABELS_PDF.photo_avarie_enlevement = 'Photo de l\'avarie (enlèvement)';
 EVT_LABELS_PDF.colis_manquants = 'Colis manquants signalés à l\'enlèvement'; EVT_LABELS_PDF.tournee_demarree_livreur = 'Tournée démarrée par le livreur';
+// départ vers le client, prévenance, retour agence (appli livreur)
+EVT_LABELS.depart_vers_client = '🚚 Départ vers le client'; EVT_LABELS_PDF.depart_vers_client = 'Départ du chauffeur vers le client';
+EVT_LABELS.client_prevenu = '📩 Client prévenu'; EVT_LABELS_PDF.client_prevenu = 'Client prévenu de l\'arrivée du chauffeur';
+EVT_LABELS.retour_agence = '🏠 Retour agence en cours'; EVT_LABELS_PDF.retour_agence = 'Départ du chauffeur pour le retour agence';
+EVT_LABELS.arrivee_agence = '🏠 Arrivé à l\'agence'; EVT_LABELS_PDF.arrivee_agence = 'Arrivée du chauffeur à l\'agence';
 
 // alerte d'enlèvement en attente de décision pour ce BL précis (bloquant une livraison) : jamais retiré
 // automatiquement — la traçabilité exige la confirmation explicite d'un responsable, comme convenu
@@ -6128,7 +6210,7 @@ function frEtapesLivreur(inst, bons, enlevements){
   var sim = frSimuler(complet, ctx), a = frAgence();
   return complet.map(function(e, i){
     var s = sim.etapes[i], o = { n:i+1, type:e.type };
-    if(e.type==='agence'){ o.role = e.role; o.nom = a.name||state.agencyName||''; o.adresse = { adresse1:a.adresse1||'', cp:a.cp||'', ville:a.ville||'' }; o.chargerBLs = s.charger; o.dechargerCollectes = s.decharger; o.lieuKey = s.charger.length ? 'depot' : ''; }
+    if(e.type==='agence'){ o.role = e.role; o.nom = a.name||state.agencyName||''; o.adresse = { adresse1:a.adresse1||'', cp:a.cp||'', ville:a.ville||'' }; o.lat = typeof a.lat==='number' ? a.lat : null; o.lon = typeof a.lon==='number' ? a.lon : null; o.chargerBLs = s.charger; o.dechargerCollectes = s.decharger; o.lieuKey = s.charger.length ? 'depot' : ''; }
     else if(e.type==='chargement'){ o.collecte = e.collecte; o.lieuKey = 'collecte_'+e.collecte; }
     else if(e.type==='pause'){ o.minutes = frNum(e.minutes); }
     else o.bl = e.bl;
