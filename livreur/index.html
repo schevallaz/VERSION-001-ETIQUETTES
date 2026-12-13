@@ -38,6 +38,8 @@
   .etat-livre{ background:#e6f5ea; color:var(--green); }
   .etat-echec{ background:#fdecea; color:var(--red); }
   .bl-resume{ padding:6px 14px 12px; cursor:pointer; }
+  .etape-pliee{ display:flex; gap:8px; align-items:center; width:100%; margin:6px 0 0; padding:9px 12px; border:1px solid var(--line, #e2e0d8); border-radius:10px; background:#fbfaf6; font:inherit; font-size:14px; color:inherit; cursor:pointer; opacity:.85; }
+  .etapes-valides{ display:block; width:100%; margin:14px 0 0; padding:8px 12px; border:1px dashed var(--line, #ccc); border-radius:10px; background:transparent; font:inherit; font-size:13.5px; font-weight:700; color:var(--soft); cursor:pointer; text-align:left; }
   .bl-resume .dest{ font-size:17px; font-weight:700; }
   .ligne{ color:var(--soft); }
   .detail{ display:none; border-top:1px solid var(--line); padding:12px 14px; background:#fcfbf7; }
@@ -374,6 +376,29 @@ function etapeFaite(e){
   }
   return false;
 }
+// ---------- étapes validées repliées : une ligne courte par étape, dépliable au toucher ----------
+var etapesOuvertes = {};     // clé d'étape -> true quand le chauffeur a rouvert une étape validée
+var etapesValidesVues = false; // « Afficher les étapes validées » : toutes dépliées d'un coup
+function cleEtape(e){ return e.type+':'+(e.bl || e.lieuKey || e.collecte || e.role || e.n); }
+function resumeEtape(e){
+  if(e.type==='livraison'){
+    var b = S.bls.find(function(x){ return x.numero===e.bl; }), et = etatBL(e.bl);
+    return { icone: et==='echec' ? '🔴' : '🟢', texte: (b ? (b.destinataire||'') + (b.ville ? ' · '+b.ville : '') : 'BL '+e.bl), etat: et==='echec' ? 'Échec' : 'Livrée' };
+  }
+  if(e.type==='chargement' || (e.type==='agence' && e.role==='depart')){
+    var lieu = (S.tournee.enlevements||[]).find(function(x){ return x.lieuKey===e.lieuKey; }), el = etatLieu(e.lieuKey);
+    return { icone: el==='impossible' ? '🔴' : (el==='anomalie' ? '🟠' : '🟢'), texte: e.type==='agence' ? 'Départ agence' : (lieu ? lieu.nom : 'Chargement '+(e.collecte||'')), etat: el==='impossible' ? 'Impossible' : (el==='anomalie' ? 'Chargé, anomalie' : 'Chargé') };
+  }
+  if(e.type==='pause') return { icone:'☕', texte:'Pause '+(e.minutes||0)+' min', etat:'Passée' };
+  return { icone:'✓', texte:'Agence', etat:'Fait' };
+}
+function etapeReplieeHtml(e, i, total){
+  var r = resumeEtape(e);
+  return '<button class="etape-pliee" data-act="etape_ouvrir" data-cle="'+esc(cleEtape(e))+'">'+
+    '<span style="flex:none;">'+r.icone+'</span><span style="flex:none;color:var(--soft);font-weight:700;">'+(i+1)+'/'+total+'</span>'+
+    '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;">'+esc(r.texte)+'</span>'+
+    '<span style="flex:none;color:var(--soft);font-size:13px;">'+esc(r.etat)+' ▸</span></button>';
+}
 function etapeAgenceHtml(e, premierDepot){
   var titre = e.role==='depart' ? '🏠 DÉPART AGENCE' : (e.role==='retour' ? '🏠 RETOUR AGENCE' : '🏠 PASSAGE AGENCE');
   var h = '<div class="card" style="border-left:5px solid #333;"><strong>'+titre+'</strong>';
@@ -416,10 +441,16 @@ function renderEcranFeuille(){
     '<div>🔴 '+c.echec+' en échec</div><div>⚪ '+c.a_faire+' restante'+(c.a_faire>1?'s':'')+'</div></div>'+
     '<div class="maj">Mis à jour à '+esc(S.majLe ? new Date(S.majLe).toTimeString().slice(0,5) : '')+'</div></div>';
   var depotMontre = false;
+  if(faites) h += '<button class="etapes-valides" data-act="etapes_valides">'+(etapesValidesVues ? '▾ Masquer' : '▸ Afficher')+(faites>1 ? ' les '+faites+' étapes validées' : ' l\'étape validée')+'</button>';
   etapes.forEach(function(e, i){
     var fait = etapeFaite(e), estCourante = i===courante;
+    if(fait && !estCourante && !etapesValidesVues && !etapesOuvertes[cleEtape(e)]){
+      if(e.type==='agence' && e.lieuKey==='depot') depotMontre = true;
+      h += etapeReplieeHtml(e, i, etapes.length); return;
+    }
     var lib = e.type==='livraison' ? 'Livraison' : (e.type==='chargement' ? 'Chargement' : (e.type==='pause' ? 'Pause' : 'Agence'));
-    h += '<div style="margin:16px 0 -4px;font-weight:800;font-size:13px;color:'+(estCourante ? 'var(--accent)' : 'var(--soft)')+';">'+(fait ? '✓ ' : (estCourante ? '▶ ' : ''))+'ÉTAPE '+(i+1)+'/'+etapes.length+' · '+lib.toUpperCase()+(e.heure ? ' · ≈ '+esc(e.heure) : '')+(estCourante ? ' — EN COURS' : '')+'</div>';
+    h += '<div style="margin:16px 0 -4px;font-weight:800;font-size:13px;color:'+(estCourante ? 'var(--accent)' : 'var(--soft)')+';display:flex;gap:8px;align-items:baseline;"><span style="flex:1;">'+(fait ? '✓ ' : (estCourante ? '▶ ' : ''))+'ÉTAPE '+(i+1)+'/'+etapes.length+' · '+lib.toUpperCase()+(e.heure ? ' · ≈ '+esc(e.heure) : '')+(estCourante ? ' — EN COURS' : '')+'</span>'+
+      (fait && !etapesValidesVues ? '<button data-act="etape_replier" data-cle="'+esc(cleEtape(e))+'" style="border:0;background:none;color:var(--soft);font:inherit;font-size:12.5px;text-decoration:underline;padding:0;cursor:pointer;">Réduire ▴</button>' : '')+'</div>';
     if(e.type==='pause'){
       h += '<div class="card" style="border-left:5px solid #7a5af8;"><strong>☕ PAUSE — '+esc(e.minutes||0)+' MIN</strong><div class="ligne">Pause réglementaire prévue ici'+(e.heure ? ', vers '+esc(e.heure) : '')+', à la fin de l\'étape précédente.</div></div>';
     } else if(e.type==='agence'){ var premier = !depotMontre && e.lieuKey==='depot'; if(premier) depotMontre = true; h += etapeAgenceHtml(e, premier); }
@@ -927,6 +958,9 @@ document.getElementById('app').addEventListener('click', async function(ev){
   // les applications externes (GPS, SMS, appel) s'ouvrent tout de suite dans le clic ; l'événement s'enregistre ensuite
   if(act==='gps'){ lancerGps(destDe(btn.getAttribute('data-dest'))); return; }
   if(act==='reglages'){ reglagesOuverts = !reglagesOuverts; render(); return; }
+  if(act==='etape_ouvrir'){ etapesOuvertes[btn.getAttribute('data-cle')] = true; render(); return; }
+  if(act==='etape_replier'){ delete etapesOuvertes[btn.getAttribute('data-cle')]; render(); return; }
+  if(act==='etapes_valides'){ etapesValidesVues = !etapesValidesVues; etapesOuvertes = {}; render(); return; }
   if(act==='depart_client'){
     var bd = S.bls.find(function(x){ return x.numero===numero; }); if(!bd) return;
     btn.disabled = true;
