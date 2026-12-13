@@ -38,6 +38,8 @@
   .etat-livre{ background:#e6f5ea; color:var(--green); }
   .etat-echec{ background:#fdecea; color:var(--red); }
   .bl-resume{ padding:6px 14px 12px; cursor:pointer; }
+  .pos-ligne{ margin:8px 0; padding:8px 10px; border:1px solid var(--line, #e2e0d8); border-radius:10px; background:#fff; }
+  .pos-num{ flex:none; display:inline-block; min-width:38px; padding:3px 6px; border-radius:8px; background:#1c1c1a; color:#fff; font-weight:800; text-align:center; }
   .choix-lieu{ display:flex; gap:10px; align-items:flex-start; padding:9px 4px; border-top:1px solid var(--line, #e2e0d8); cursor:pointer; font-size:15px; }
   .choix-lieu input{ width:20px; height:20px; margin-top:2px; flex:none; }
   .etape-pliee{ display:flex; gap:8px; align-items:center; width:100%; margin:6px 0 0; padding:9px 12px; border:1px solid var(--line, #e2e0d8); border-radius:10px; background:#fbfaf6; font:inherit; font-size:14px; color:inherit; cursor:pointer; opacity:.85; }
@@ -286,6 +288,9 @@ function blHtml(b){
   d += '<h4>Client</h4><div>'+esc(b.client||'—')+'</div>';
   if(b.portRetour) d += '<div class="imperatif" style="background:#fff3e0;color:#8a5a00;border-color:#f0c36d;">🔁 PORT RETOUR : reprendre '+esc(b.portRetour.article || 'l\'article prévu')+' — pas de livraison sans reprise</div>';
   if(b.incompleteBloquante) d += '<div class="ligne" style="color:#8a5a00;font-weight:700;">⚠ Client : commande incomplète bloquante (départ seulement avec tous les colis ou un code)</div>';
+  var avB = avarieDuBL(b.numero), decB = decisionAvarie(b.numero);
+  if(avB) d += '<div class="imperatif" style="background:#fff3e0;color:#8a5a00;border-color:#f0c36d;">🟠 COLIS AVARIÉ AU CHARGEMENT ('+esc(avB.labelNumber||'')+') : '+esc(avB.commentaire||'')+'<br>'+
+    (decB ? (decB.decision==='accepte' ? '✅ Départ validé par l\'exploitation'+(decB.par ? ' ('+esc(decB.par)+')' : '') : '⛔ Départ refusé : livraison retirée') : '⏳ Décision de l\'exploitation en attente')+'</div>';
   var cmd = (b.commandes||[]).filter(function(c){ return c.labelNumber; });
   if(cmd.length) d += '<h4>À enlever au dépôt</h4><div>'+cmd.map(function(c){ return esc(c.labelNumber)+' · '+esc(c.colis||0)+' colis'+(c.emplacement ? ' · 📍 '+esc(c.emplacement) : ''); }).join('<br>')+'</div>';
   d += '<h4>Suivi de la livraison</h4>'+panneauHtml(b);
@@ -547,7 +552,9 @@ function demarrerVeille(){
       if(!s.exists || !S.lien) return;
       var lien = s.data(), refus = verifierLien(lien);
       if(refus){ afficherMessage(refus.t, refus.m); return; }
-      if(lien.version !== S.lien.version) charger();
+      if(lien.version !== S.lien.version){ charger(); return; }
+      var avant = JSON.stringify(S.lien.decisionsAvarie||{}), apres = JSON.stringify(lien.decisionsAvarie||{});
+      if(avant !== apres){ S.lien = lien; sauverCache(); render(); try{ if(navigator.vibrate) navigator.vibrate([300,120,300]); }catch(e){} }
     }, function(){});
     ref.collection('tournee').doc('main').onSnapshot(function(s){
       if(s.exists && S.tournee && s.data().version !== S.tournee.version){
@@ -1026,6 +1033,23 @@ document.getElementById('app').addEventListener('click', async function(ev){
   // les applications externes (GPS, SMS, appel) s'ouvrent tout de suite dans le clic ; l'événement s'enregistre ensuite
   if(act==='gps'){ lancerGps(destDe(btn.getAttribute('data-dest'))); return; }
   if(act==='reglages'){ reglagesOuverts = !reglagesOuverts; render(); return; }
+  if(act==='photo_ligne'){ var inp = document.getElementById(btn.getAttribute('data-input')); if(inp) inp.click(); return; }
+  if(act==='ouvrir_avarie_ligne'){ lieuFormOuvert['depot_av_'+btn.getAttribute('data-idx')] = true; render(); return; }
+  if(act==='annuler_avarie_ligne'){ var ka = 'depot_av_'+btn.getAttribute('data-idx'); lieuFormOuvert[ka] = false; delete lieuFormBrouillon[ka]; render(); return; }
+  if(act==='confirmer_avarie_ligne'){
+    var lieuD = (S.tournee.enlevements||[]).find(estDepot), pa = lieuD && planChargement(lieuD)[parseInt(btn.getAttribute('data-idx'), 10)];
+    if(!pa) return;
+    var comA = (document.getElementById('commentaire-av-'+pa.idx)||{}).value || '';
+    comA = comA.trim();
+    if(!comA){ alert('Décris l\'avarie'); return; }
+    if(!photosLigne(pa, 'photo_avarie_enlevement').length){ alert('Prends au moins une photo de l\'avarie'); return; }
+    btn.disabled = true; btn.textContent = 'Envoi…';
+    lieuFormOuvert['depot_av_'+pa.idx] = false; delete lieuFormBrouillon['depot_av_'+pa.idx];
+    await enregistrerEvenementLieu('depot', 'marchandise_abimee', { commentaire: comA, blAvarie: pa.bl, blsAffectes: [pa.bl], cleLigne: pa.cleLigne, position: pa.position, labelNumber: pa.labelNumber||'', contremarque: pa.destinataire||'', colis: pa.colis||0 });
+    try{ if(navigator.vibrate) navigator.vibrate(200); }catch(e){}
+    render(); return;
+  }
+  if(act==='demo_decision' && DEMO){ demoDecision(numero, btn.getAttribute('data-val')); return; }
   if(act==='etape_ouvrir'){ etapesOuvertes[btn.getAttribute('data-cle')] = true; render(); return; }
   if(act==='etape_replier'){ delete etapesOuvertes[btn.getAttribute('data-cle')]; render(); return; }
   if(act==='etapes_valides'){ etapesValidesVues = !etapesValidesVues; etapesOuvertes = {}; render(); return; }
@@ -1229,6 +1253,11 @@ document.getElementById('app').addEventListener('change', async function(ev){
     var mEl=document.getElementById('motif-'+numero), cEl=document.getElementById('commentaire-'+numero), xEl=document.getElementById('contacte-'+numero);
     echecBrouillon[numero] = { motif: mEl?mEl.value:'', commentaire: cEl?cEl.value:'', contacte: xEl?xEl.checked:false };
   }
+  var ligneCle = input.getAttribute('data-ligne'), extraPhoto = null;
+  if(ligneCle){
+    extraPhoto = { cleLigne: ligneCle, position: input.getAttribute('data-pos')||'', labelNumber: input.getAttribute('data-label')||'' };
+    Object.keys(lieuFormOuvert).forEach(function(k){ if(/^depot_av_/.test(k) && lieuFormOuvert[k]){ var t = document.getElementById('commentaire-av-'+k.slice(9)); if(t) lieuFormBrouillon[k] = { commentaire: t.value }; } });
+  }
   if(lieuFormOuvert[numero+'_avarie']){
     var caEl = document.getElementById('commentaire-avarie-'+numero);
     lieuFormBrouillon[numero+'_avarie'] = { commentaire: caEl?caEl.value:'' };
@@ -1242,13 +1271,13 @@ document.getElementById('app').addEventListener('change', async function(ev){
   var dernier = { id: idGen(type), dateHeureAppareil: new Date().toISOString(),
     latitude: pos.indisponible ? null : pos.latitude, longitude: pos.indisponible ? null : pos.longitude,
     precision: pos.indisponible ? null : pos.precision, gpsIndisponible: !!pos.indisponible };
-  await enregistrerEvenementPhoto(numero, type, dernier, base64);
+  await enregistrerEvenementPhoto(numero, type, dernier, base64, extraPhoto);
   input.value = '';
-  render(); reouvrirDetail(numero);
+  render(); if(!ligneCle) reouvrirDetail(numero);
 });
-async function enregistrerEvenementPhoto(numero, type, evGps, photoBase64){
+async function enregistrerEvenementPhoto(numero, type, evGps, photoBase64, extra){
   var id = evGps.id; // conserve le même horodatage/GPS déjà relevé
-  var data = { type:type, bl:numero, latitude:evGps.latitude, longitude:evGps.longitude, precision:evGps.precision, gpsIndisponible:evGps.gpsIndisponible };
+  var data = Object.assign({}, extra||{}, { type:type, bl:numero, latitude:evGps.latitude, longitude:evGps.longitude, precision:evGps.precision, gpsIndisponible:evGps.gpsIndisponible });
   var entry = { id:id, data:data, dateHeureAppareil:evGps.dateHeureAppareil, photoBase64:photoBase64, signatureBase64:null };
   var ok = navigator.onLine!==false ? await envoyerEvenement(entry) : false;
   S.events.push(Object.assign({ id:id, deviceId:deviceId(), dateHeureAppareil:evGps.dateHeureAppareil, _enAttente:!ok }, data));
@@ -1321,8 +1350,11 @@ function lieuCardHtml(lieu){
   var h = '<div class="card"><div class="bl-h" style="padding:0 0 6px;"><strong>'+esc(lieu.nom)+'</strong><span class="etat" style="background:transparent;color:'+bd[2]+';">'+bd[0]+' '+bd[1]+'</span></div>';
   if(adr) h += '<div class="ligne">'+esc(adr)+'</div>';
   h += '<div class="lbl" style="margin-top:8px;">'+lieu.totalColis+' colis à récupérer</div>';
-  h += lieu.lignes.map(function(l){ return '<div class="ligne">'+esc(l.labelNumber||('BL '+l.bl))+' — '+esc(l.colis)+' colis'+(l.destinataire?' · pour '+esc(l.destinataire):'')+'</div>'; }).join('');
+  var planDepot = estDepot(lieu) && etat==='a_faire' && !lieuFormOuvert[lieu.lieuKey+'_impossible'] && !lieuFormOuvert[lieu.lieuKey+'_manquants'];
+  if(!planDepot) h += (estDepot(lieu) && etat!=='a_faire' ? planChargement(lieu) : lieu.lignes).map(function(l){ return '<div class="ligne">'+(l.position ? '<strong>'+l.position+'</strong> · ' : '')+esc(l.labelNumber||('BL '+l.bl))+' — '+esc(l.colis)+' colis'+(l.destinataire?' · pour '+esc(l.destinataire):'')+'</div>'; }).join('');
   lieuAnomalies(lieu.lieuKey).forEach(function(a){
+    if(a.type==='marchandise_abimee' && a.blAvarie && planDepot) return;   // déjà montrée sur sa ligne du plan de chargement
+    if(a.type==='marchandise_abimee' && a.blAvarie){ var dA = decisionAvarie(a.blAvarie); h += '<div class="ligne" style="color:var(--orange);">🟠 Colis avarié '+esc(a.position||'')+' '+esc(a.labelNumber||'')+(a.contremarque ? ' ('+esc(a.contremarque)+')' : '')+' : '+esc(a.commentaire||'')+(dA ? (dA.decision==='accepte' ? ' — départ validé par l\'exploitation' : ' — départ refusé, resté au dépôt') : '')+'</div>'; return; }
     if(a.type==='marchandise_abimee') h += '<div class="ligne" style="color:var(--orange);">🟠 Avarie signalée : '+esc(a.commentaire||'')+'</div>';
     if(a.type==='colis_manquants') h += '<div class="ligne" style="color:var(--orange);">🟠 Colis manquants : '+a.remis+'/'+a.prevu+(a.commentaire?' — '+esc(a.commentaire):'')+'</div>';
   });
@@ -1333,6 +1365,14 @@ function lieuCardHtml(lieu){
     if(lieuFormOuvert[lieu.lieuKey+'_impossible']) h += formImpossibleEnlevementHtml(lieu);
     else if(lieuFormOuvert[lieu.lieuKey+'_avarie']) h += formAvarieHtml(lieu);
     else if(lieuFormOuvert[lieu.lieuKey+'_manquants']) h += formManquantsHtml(lieu);
+    else if(estDepot(lieu) && etat==='a_faire'){
+      var ecd = etatChargement(lieu);
+      h += chargementDepotHtml(lieu);
+      h += '<div class="btn-row"><button class="btn act" data-act="enlevement_effectue" data-lieu="'+lieu.lieuKey+'" style="width:100%;"'+(ecd.complet && !ecd.attente ? '' : ' disabled')+'>✅ CHARGEMENT TERMINÉ — JE PARS</button></div>'+
+        (ecd.attente ? '<div class="ligne" style="color:var(--orange);font-weight:700;">Départ bloqué : une avarie attend la décision de l\'exploitation.</div>' : (!ecd.complet ? '<div class="ligne" style="font-size:13px;">Le bouton s\'active quand toutes les positions sont chargées et photographiées.</div>' : ''))+
+        '<div class="btn-row-petits"><button class="btn ghost btn-petit" data-act="ouvrir_manquants" data-lieu="'+lieu.lieuKey+'">🔢 Manquants</button></div>'+
+        '<div class="btn-row"><button class="btn ghost" data-act="ouvrir_impossible_enlevement" data-lieu="'+lieu.lieuKey+'" style="width:100%;color:var(--red);">❌ ENLÈVEMENT IMPOSSIBLE</button></div>';
+    }
     else {
       if(etat==='a_faire' && lieu.lieuKey!=='depot' && destValide(destDe('lieu:'+lieu.lieuKey))) h += gpsBtnHtml('lieu:'+lieu.lieuKey, 'Itinéraire vers ce lieu');
       h += '<div class="btn-row"><button class="btn act" data-act="enlevement_effectue" data-lieu="'+lieu.lieuKey+'" style="width:100%;">✅ ENLÈVEMENT EFFECTUÉ</button></div>'+
@@ -1342,6 +1382,88 @@ function lieuCardHtml(lieu){
     }
   }
   h += '</div>';
+  return h;
+}
+
+// ================= Chargement au dépôt : plan de chargement, photos quai + camion, avarie par contremarque =================
+// Chaque ligne à enlever reçoit une position unique (P1, P2…) dans l'ordre de chargement : premier chargé = dernier livré,
+// d'après l'ordre de livraison fixé par l'exploitant. Chaque position se charge dans l'ordre, avec une photo sur le quai
+// avant chargement puis une photo dans le camion. Un colis avarié se signale sur sa ligne (contremarque) : le départ
+// est bloqué jusqu'à la décision de l'exploitant, qui valide le départ avec l'avarie ou garde la livraison au dépôt.
+function estDepot(lieu){ return !!lieu && lieu.lieuKey==='depot'; }
+function rangsLivraison(){   // BL -> rang de livraison (0 = premier livré)
+  var r = {}, k = 0;
+  (S.tournee.etapes||[]).forEach(function(e){ if(e.type==='livraison' && r[e.bl]===undefined) r[e.bl] = k++; });
+  S.bls.slice().sort(function(a, b){ return (a.ordre||0)-(b.ordre||0); }).forEach(function(b){ if(r[b.numero]===undefined) r[b.numero] = k++; });
+  return r;
+}
+function planChargement(lieu){
+  // l'identifiant d'une ligne ne dépend que de l'étiquette et du BL (pas de son rang) : un BL retiré ou ajouté ne fait pas perdre les photos déjà prises
+  var rang = rangsLivraison(), nbLiv = Object.keys(rang).length, vus = {};
+  return lieu.lignes.map(function(l, i){
+    var base = (l.labelNumber||'')+'|'+(l.bl||''); vus[base] = (vus[base]||0) + 1;
+    return { l:l, i:i, r: rang[l.bl]!==undefined ? rang[l.bl] : -1, cle: base+(vus[base] > 1 ? '|'+vus[base] : '') };
+  }).sort(function(a, b){ return (b.r - a.r) || (a.i - b.i); })
+    .map(function(x, k){ return Object.assign({}, x.l, { position:'P'+(k+1), idx:k, rangLivraison: x.r, nbLivraisons: nbLiv, cleLigne: x.cle }); });
+}
+function decisionAvarie(bl){ return ((S.lien && S.lien.decisionsAvarie) || {})[bl] || null; }
+function avariesChargement(){ return lieuEvents('depot').filter(function(e){ return e.type==='marchandise_abimee' && e.blAvarie; }); }
+function avarieDeLigne(p){ return avariesChargement().filter(function(e){ return e.cleLigne===p.cleLigne; }).slice(-1)[0] || null; }
+function avarieDuBL(bl){ return avariesChargement().filter(function(e){ return e.blAvarie===bl; }).slice(-1)[0] || null; }
+function photosLigne(p, type){ return S.events.filter(function(e){ return e.bl===p.bl && e.type===type && e.cleLigne===p.cleLigne; }); }
+function etatLigne(p){
+  var dec = decisionAvarie(p.bl);
+  if(dec && dec.decision==='refuse') return 'refuse';
+  if(avarieDuBL(p.bl) && !dec) return 'attente_decision';
+  var q = photosLigne(p, 'photo_quai').length, c = photosLigne(p, 'photo_camion').length;
+  return q && c ? 'charge' : (q ? 'quai' : 'a_charger');
+}
+function etatChargement(lieu){
+  var plan = planChargement(lieu), etats = plan.map(etatLigne), actif = -1;
+  for(var i = 0; i < etats.length; i++){ if(etats[i]!=='charge' && etats[i]!=='refuse'){ actif = i; break; } }
+  return { plan:plan, etats:etats, actif:actif, attente: etats.indexOf('attente_decision')>=0,
+    complet: etats.every(function(x){ return x==='charge' || x==='refuse'; }), charges: etats.filter(function(x){ return x==='charge'; }).length };
+}
+function rangTexte(p){ return p.rangLivraison < 0 ? '' : (p.rangLivraison===p.nbLivraisons-1 ? 'livré en dernier' : (p.rangLivraison===0 ? 'livré en premier' : 'livré en '+(p.rangLivraison+1)+'e')); }
+function photoLigneBtn(p, type, libelle){
+  var id = 'ph_'+type+'_'+p.idx;
+  return '<input type="file" accept="image/*" capture="environment" class="photo-input" id="'+id+'" data-bl="'+esc(p.bl)+'" data-type="'+type+'" data-ligne="'+esc(p.cleLigne)+'" data-pos="'+p.position+'" data-label="'+esc(p.labelNumber||'')+'" style="display:none;">'+
+    '<button class="btn act" data-act="photo_ligne" data-input="'+id+'" style="margin-top:6px;">'+libelle+'</button>';
+}
+function chargementDepotHtml(lieu){
+  var ec = etatChargement(lieu), h = '<div class="lbl" style="margin-top:10px;">🚚 Plan de chargement — premier chargé, dernier livré</div>'+
+    '<div class="ligne" style="font-size:13px;">Charge dans l\'ordre des positions. Pour chacune : une photo <strong>sur le quai</strong> avant de charger, puis une photo <strong>dans le camion</strong>.</div>';
+  ec.plan.forEach(function(p, i){
+    var et = ec.etats[i], actif = i===ec.actif, av = avarieDeLigne(p), dec = decisionAvarie(p.bl), cleF = 'depot_av_'+p.idx;
+    var coul = { charge:'#1e8e3e', refuse:'#c0392b', attente_decision:'#e8792e', quai:'var(--accent)', a_charger: actif ? 'var(--accent)' : '#bbb' }[et];
+    h += '<div class="pos-ligne" style="border-left:5px solid '+coul+';'+(actif ? 'background:#f2f8f5;' : '')+(et==='refuse' ? 'opacity:.75;' : '')+'">'+
+      '<div style="display:flex;gap:8px;align-items:baseline;"><span class="pos-num">'+p.position+'</span><span style="flex:1;min-width:0;"><strong>'+esc(p.labelNumber||('BL '+p.bl))+'</strong> · '+esc(p.colis)+' colis'+
+      (p.destinataire ? '<br><small>Contremarque : '+esc(p.destinataire)+(rangTexte(p) ? ' · '+rangTexte(p) : '')+'</small>' : '')+'</span></div>';
+    if(av) h += '<div class="ligne" style="color:var(--orange);font-weight:700;">🟠 Colis avarié : '+esc(av.commentaire||'')+'</div>';
+    if(et==='refuse') h += '<div class="etape-echec">⛔ Départ refusé par l\'exploitation'+(dec.par ? ' ('+esc(dec.par)+')' : '')+' : <strong>laisse ce colis au dépôt</strong>, la livraison est retirée de ta tournée.'+(dec.commentaire ? '<br>'+esc(dec.commentaire) : '')+'</div>';
+    else if(dec && dec.decision==='accepte') h += '<div class="etape-ok" style="margin:4px 0;">✅ Départ validé avec l\'avarie par l\'exploitation'+(dec.par ? ' ('+esc(dec.par)+')' : '')+(dec.commentaire ? ' — '+esc(dec.commentaire) : '')+'</div>';
+    if(et==='attente_decision'){
+      h += '<div class="etape-fait">⏳ Avarie signalée : <strong>attends la décision de l\'exploitation</strong> avant de charger la suite et de partir.</div>';
+      if(DEMO) h += '<div class="btn-row-petits"><button class="btn ghost btn-petit" data-act="demo_decision" data-bl="'+esc(p.bl)+'" data-val="accepte">(démo) Exploitant : valider</button><button class="btn ghost btn-petit" data-act="demo_decision" data-bl="'+esc(p.bl)+'" data-val="refuse">(démo) Exploitant : refuser</button></div>';
+    } else if(et==='charge') h += '<div class="ligne" style="color:#1e8e3e;font-weight:700;">✅ Chargé · 📷 quai + camion</div>';
+    else if(et==='quai') h += '<div class="ligne" style="color:var(--accent);font-weight:700;">📷 Photo quai faite'+(actif ? '' : '')+'</div>';
+    if(actif && (et==='a_charger' || et==='quai')){
+      if(lieuFormOuvert[cleF]){
+        var br = lieuFormBrouillon[cleF] || {}, nPh = photosLigne(p, 'photo_avarie_enlevement').length;
+        h += '<div class="bloc-echec" style="margin-top:8px;"><div class="lbl">Colis avarié — '+esc(p.labelNumber||'')+(p.destinataire ? ' · '+esc(p.destinataire) : '')+'</div>'+
+          '<textarea id="commentaire-av-'+p.idx+'" class="champ" placeholder="Décris l\'avarie (carton enfoncé, pièce cassée…)" style="min-height:64px;">'+esc(br.commentaire||'')+'</textarea>'+
+          (nPh ? '<div class="ligne">📷 '+nPh+' photo'+(nPh>1?'s':'')+' de l\'avarie</div>' : '')+
+          photoLigneBtn(p, 'photo_avarie_enlevement', '📷 Photo de l\'avarie'+(nPh ? ' (une autre)' : ' (obligatoire)'))+
+          '<div class="btn-row"><button class="btn danger" data-act="confirmer_avarie_ligne" data-idx="'+p.idx+'" style="width:100%;">SIGNALER À L\'EXPLOITATION</button></div>'+
+          '<div class="btn-row"><button class="btn ghost" data-act="annuler_avarie_ligne" data-idx="'+p.idx+'" style="width:100%;">Annuler</button></div></div>';
+      } else {
+        h += et==='a_charger' ? photoLigneBtn(p, 'photo_quai', '📷 PHOTO SUR LE QUAI') : photoLigneBtn(p, 'photo_camion', '📷 PHOTO DANS LE CAMION');
+        if(!av) h += '<button class="btn ghost btn-petit" data-act="ouvrir_avarie_ligne" data-idx="'+p.idx+'" style="margin-top:6px;width:100%;color:var(--orange);">📦 Colis avarié</button>';
+      }
+    } else if(!actif && (et==='a_charger' || et==='quai')) h += '<div class="ligne" style="font-size:13px;color:var(--soft);">En attente : charge d\'abord '+esc(ec.plan[ec.actif].position)+'</div>';
+    h += '</div>';
+  });
+  h += '<div class="ligne" style="margin-top:8px;font-weight:700;">'+ec.charges+'/'+ec.plan.length+' position'+(ec.plan.length>1?'s':'')+' chargée'+(ec.charges>1?'s':'')+'</div>';
   return h;
 }
 
@@ -1412,6 +1534,22 @@ function demoAjouterRamasse(){
   t.etapes.forEach(function(e, k){ e.n = k+1; });
   t.modifications = [{ version:t.version, type:'ramasse', bl:'CDEMO — Menuiserie démo', le:new Date().toISOString() }];
   try{ if(navigator.vibrate) navigator.vibrate([400,150,400]); }catch(e){}
+  render();
+}
+function demoDecision(bl, val){
+  S.lien.decisionsAvarie = Object.assign({}, S.lien.decisionsAvarie||{});
+  S.lien.decisionsAvarie[bl] = { decision: val, par: 'Exploitant démo', le: new Date().toISOString() };
+  if(val==='refuse'){   // comme en vrai : la livraison est retirée de la tournée et republiée
+    var t = S.tournee, b = S.bls.find(function(x){ return x.numero===bl; });
+    S.bls = S.bls.filter(function(x){ return x.numero!==bl; });
+    t.etapes = t.etapes.filter(function(e){ return !(e.type==='livraison' && e.bl===bl); });
+    t.etapes.forEach(function(e){ e.chargerBLs = (e.chargerBLs||[]).filter(function(n){ return n!==bl; }); });
+    t.etapes.forEach(function(e, k){ e.n = k+1; });
+    (t.enlevements||[]).forEach(function(l){ l.lignes = l.lignes.filter(function(x){ return x.bl!==bl; }); l.bls = (l.bls||[]).filter(function(n){ return n!==bl; }); l.totalColis = l.lignes.reduce(function(s, x){ return s+(x.colis||0); }, 0); });
+    t.version = (t.version||1)+1;
+    t.modifications = [{ version:t.version, type:'retrait', bl: bl+(b ? ' — '+b.destinataire : ''), le:new Date().toISOString() }];
+  }
+  try{ if(navigator.vibrate) navigator.vibrate([300,120,300]); }catch(e){}
   render();
 }
 function demoBandeau(){

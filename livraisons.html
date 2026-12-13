@@ -575,7 +575,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0061';
+var APP_VERSION = '2026.0062';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1710,7 +1710,8 @@ function renderSuiviTournees(){
   var n = suiviCompter();
   var h = '<div class="suivi-tuiles">'+SUIVI_PHASES.map(function(p){
     var k = n[p[0]].length;
-    return '<button type="button" class="suivi-tuile'+(suivi.vue === p[0] ? ' on' : '')+(p[0] === 'retour' && k ? ' alerte' : '')+'" data-suivi="'+p[0]+'"><span class="ic">'+p[1]+'</span><span class="t">'+p[2]+'</span><b>'+k+'</b><small>'+p[3]+'</small></button>';
+    var alerte = (p[0] === 'retour' && k) || n[p[0]].some(function(i){ return avariesEnAttente(i).length; });
+    return '<button type="button" class="suivi-tuile'+(suivi.vue === p[0] ? ' on' : '')+(alerte ? ' alerte' : '')+'" data-suivi="'+p[0]+'"><span class="ic">'+p[1]+'</span><span class="t">'+p[2]+'</span><b>'+k+'</b><small>'+p[3]+'</small></button>';
   }).join('')+'</div>';
   if(suivi.vue){
     var liste = n[suivi.vue];
@@ -1736,6 +1737,7 @@ function suiviCarteHtml(inst, phase){
   } else {
     var nbL = 0, nbE = 0;
     h += demarrageLigneHtml(inst);
+    h += avariesChargementHtml(inst);
     h += '<table class="fact-tab suivi-tab"><thead><tr><th>BL</th><th>Contremarque</th><th>Avancement</th>'+(phase === 'retour' ? '<th>Décision</th>' : '')+'<th></th></tr></thead><tbody>'+bons.map(function(b){
       var r = suiviResultatBL(b, evs), mine = evs.filter(function(e){ return e.bl === b.numero; });
       if(r && r.etat === 'livre') nbL++; if(r && r.etat === 'echec') nbE++;
@@ -1763,6 +1765,58 @@ function suiviCarteHtml(inst, phase){
   }
   return h+'</div>';
 }
+// ---------- colis avarié au chargement : la décision de faire partir la livraison appartient à l'exploitant ----------
+function avariesChargementInst(inst){
+  var parBL = {};
+  suiviEvents(inst).forEach(function(e){ if(e.type === 'marchandise_abimee' && e.blAvarie) parBL[e.blAvarie] = e; });
+  return Object.keys(parBL).map(function(bl){ return { bl: bl, ev: parBL[bl], decision: (inst.decisionsAvarie || {})[bl] || null }; });
+}
+function avariesEnAttente(inst){ return avariesChargementInst(inst).filter(function(a){ return !a.decision; }); }
+function avariesChargementHtml(inst){
+  var l = avariesChargementInst(inst); if(!l.length) return '';
+  var id = escapeHtml(inst.id);
+  return l.map(function(a){
+    var e = a.ev, d = a.decision, nA = escapeHtml(a.bl);
+    var desc = '<b>BL '+nA+'</b> · contremarque <b>'+escapeHtml(e.contremarque || '—')+'</b>'+(e.position ? ' · position '+escapeHtml(e.position) : '')+(e.labelNumber ? ' · '+escapeHtml(e.labelNumber) : '')+(e.colis ? ' · '+escapeHtml(e.colis)+' colis' : '')+
+      '<br>« '+escapeHtml(e.commentaire || '')+' » <small style="color:var(--ink-soft);">signalé le '+fmtDateHeure(e.dateHeureAppareil)+'</small>';
+    if(d) return '<div style="margin:6px 0;padding:7px 10px;border-radius:8px;font-size:13px;background:'+(d.decision === 'accepte' ? '#e9f6ee' : '#f5f4ee')+';border-left:4px solid '+(d.decision === 'accepte' ? '#1e8e3e' : '#777')+';">'+
+      '<div style="font-weight:700;">'+(d.decision === 'accepte' ? '✅ Départ validé avec le colis avarié' : '⛔ Départ refusé : livraison gardée au dépôt')+' <span style="font-weight:400;color:var(--ink-soft);">par '+escapeHtml(d.par || '?')+' le '+fmtDateHeure(d.le)+'</span></div>'+desc+(d.commentaire ? '<br>Note : '+escapeHtml(d.commentaire) : '')+'</div>';
+    return '<div style="margin:6px 0;padding:8px 10px;border-radius:8px;font-size:13px;background:#fdecea;border:1px solid #c0392b;">'+
+      '<div style="font-weight:800;color:#c0392b;">📦 COLIS AVARIÉ AU CHARGEMENT — le chauffeur attend ta décision pour partir</div>'+desc+
+      '<div class="btn-row" style="gap:6px;flex-wrap:wrap;margin-top:6px;">'+
+        '<button type="button" class="liv-auj" data-suivi-preuves="'+nA+'" data-instance="'+id+'">🔍 Voir les photos</button>'+
+        '<button type="button" class="btn accent" data-avarie-decision="accepte" data-bl="'+nA+'" data-instance="'+id+'" style="width:auto;">✅ Valider le départ avec l\'avarie</button>'+
+        '<button type="button" class="btn danger" data-avarie-decision="refuse" data-bl="'+nA+'" data-instance="'+id+'" style="width:auto;">⛔ Refuser : garder au dépôt</button></div></div>';
+  }).join('');
+}
+async function avarieDecider(instId, bl, decision){
+  var inst = state.instances.find(function(i){ return i.id === instId; }); if(!inst) return;
+  var a = avariesChargementInst(inst).find(function(x){ return x.bl === bl; }); if(!a || a.decision) return;
+  var quoi = 'BL '+bl+' — contremarque '+(a.ev.contremarque || '?')+'\nAvarie : '+(a.ev.commentaire || '');
+  if(decision === 'accepte' && !confirm('Valider le départ de cette livraison AVEC le colis avarié ?\n\n'+quoi)) return;
+  if(decision === 'refuse' && !confirm('Refuser le départ ?\n\n'+quoi+'\n\nLe colis reste au dépôt et la livraison est retirée de la tournée (elle redevient disponible pour une autre tournée).')) return;
+  var note = prompt('Note pour le chauffeur et l\'historique (facultatif) :', '') || '';
+  var dec = { decision: decision, par: currentIdentity() || '', le: new Date().toISOString(), commentaire: note.trim().slice(0, 200), position: a.ev.position || '', contremarque: a.ev.contremarque || '' };
+  try{
+    inst.decisionsAvarie = Object.assign({}, inst.decisionsAvarie || {}); inst.decisionsAvarie[bl] = dec;
+    inst.historique = (inst.historique || []).concat([{ action: 'avarie_chargement_'+decision, bl: bl, par: dec.par, le: dec.le, motif: (a.ev.commentaire || '')+(dec.commentaire ? ' — '+dec.commentaire : '') }]);
+    await saveInstance(inst);
+    // le téléphone du chauffeur écoute son lien : la décision lui parvient tout de suite
+    var col = livreurCol(), upd = {}; upd[bl] = dec;
+    if(col) for(var i = 0, t = suiviTokens(inst); i < t.length; i++) await col.doc(t[i]).set({ decisionsAvarie: upd }, { merge: true });
+    if(decision === 'refuse'){
+      if(await retirerBLDeTournee(bl, 'Colis avarié au chargement ('+(a.ev.commentaire || '')+') : départ refusé par '+dec.par, { force: true })) refreshAllBonLists();
+    }
+    banner(decision === 'accepte' ? 'Départ validé : le chauffeur peut charger et partir' : 'Départ refusé : BL '+bl+' retiré de la tournée, colis gardé au dépôt');
+  }catch(e){ console.error('décision avarie', e); banner('Décision impossible à enregistrer ('+((e && e.code) || 'erreur')+')'); }
+  renderSuiviTournees();
+}
+document.addEventListener('click', function(ev){
+  var b = ev.target.closest && ev.target.closest('[data-avarie-decision]'); if(!b) return;
+  b.disabled = true;
+  avarieDecider(b.getAttribute('data-instance'), b.getAttribute('data-bl'), b.getAttribute('data-avarie-decision')).finally(function(){ b.disabled = false; });
+});
+
 // ---------- démarrage par le chauffeur : lieu de départ et écart (retard / avance) avec l'heure prévue ----------
 function fmtEcartMin(m){ m = Math.abs(m); return m < 60 ? m+' min' : Math.floor(m/60)+' h '+String(m%60).padStart(2,'0'); }
 function demarrageInfo(inst){
@@ -4133,6 +4187,7 @@ function renderTourneesPlanifiees(){
         '<div class="sub">'+escapeHtml((TOURNEE_TYPE_LABELS[ref.type]||ref.type||'')+' '+(ref.heureDebut||'')+'–'+(ref.heureFin||''))+' · <strong>'+bons.length+' BL · '+kg.toFixed(1)+' kg · '+colis+' colis</strong>'+(enCours || inst.statut==='terminee' ? ' · '+nLivres+'/'+bons.length+' livré'+(nLivres>1?'s':'') : '')+'</div>';
       if(inst.validePar && ['validee','en_cours','terminee'].indexOf(inst.statut) >= 0) h += '<div class="sub" style="color:var(--ink-soft);">✅ Validée par '+escapeHtml(inst.validePar)+' le '+escapeHtml(fmtDate((inst.valideLe||'').slice(0,10)))+'</div>';
       h += demarrageLigneHtml(inst);
+      if(avariesEnAttente(inst).length) h += '<div class="sub" style="color:#c0392b;font-weight:700;">📦 '+avariesEnAttente(inst).length+' colis avarié(s) au chargement : décision à prendre dans le suivi des tournées</div>';
       if(inst.statut==='annulee' && inst.annulation) h += '<div class="sub" style="color:#c0392b;">⛔ Annulée : '+escapeHtml(inst.annulation.motif||'')+' (par '+escapeHtml(inst.annulation.par||'?')+')</div>';
       if(imp.length) h += '<div class="sub" style="color:#c0392b;font-weight:700;">🔴 LIVRAISON IMPÉRATIVE : '+imp.map(function(b){ return 'BL '+escapeHtml(b.numero)+' ('+escapeHtml(fmtDate(b.dateImperative||inst.date))+')'+((b.dateImperative && b.dateImperative!==inst.date) ? ' — DATE NON RESPECTÉE' : ''); }).join(' · ')+'</div>';
       (inst.derogations||[]).forEach(function(d){
@@ -4860,6 +4915,9 @@ EVT_LABELS.colis_manquants = '🟠 Colis manquants signalés'; EVT_LABELS.tourne
 EVT_LABELS_PDF.enlevement_effectue = 'Enlèvement effectué'; EVT_LABELS_PDF.enlevement_impossible = 'Enlèvement impossible';
 EVT_LABELS_PDF.marchandise_abimee = 'Marchandise abîmée signalée à l\'enlèvement'; EVT_LABELS_PDF.photo_avarie_enlevement = 'Photo de l\'avarie (enlèvement)';
 EVT_LABELS_PDF.colis_manquants = 'Colis manquants signalés à l\'enlèvement'; EVT_LABELS_PDF.tournee_demarree_livreur = 'Tournée démarrée par le livreur';
+// chargement au dépôt : photo sur le quai puis dans le camion, par position de chargement
+EVT_LABELS.photo_quai = '📷 Photo sur le quai (avant chargement)'; EVT_LABELS_PDF.photo_quai = 'Photo sur le quai avant chargement';
+EVT_LABELS.photo_camion = '📷 Photo dans le camion (chargé)'; EVT_LABELS_PDF.photo_camion = 'Photo dans le camion après chargement';
 // départ vers le client, prévenance, retour agence (appli livreur)
 EVT_LABELS.depart_vers_client = '🚚 Départ vers le client'; EVT_LABELS_PDF.depart_vers_client = 'Départ du chauffeur vers le client';
 EVT_LABELS.client_prevenu = '📩 Client prévenu'; EVT_LABELS_PDF.client_prevenu = 'Client prévenu de l\'arrivée du chauffeur';
