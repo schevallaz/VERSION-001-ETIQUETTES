@@ -367,6 +367,12 @@ function ecranDemarrageHtml(t){
     '<label class="choix-lieu"><input type="radio" name="lieuDep" value="gps"'+(demLieu.choix==='gps' ? ' checked' : '')+'><span><strong>📡 Ma position actuelle (GPS)</strong><br><small>Si aucun lieu enregistré ne convient</small></span></label>'+
     (!demLieu.recherche ? '<button class="btn ghost" id="btnRelireGps" style="margin-top:6px;padding:7px;font-size:13px;">↻ Relever ma position</button>' : '')+
     '</div>';
+  h += '<div class="card"><div class="lbl">🚚 Mon véhicule</div>'+
+    (t.vehicule ? '<div style="font-size:20px;font-weight:800;letter-spacing:.5px;">'+esc(t.vehicule)+'</div><div class="ligne" style="font-size:13px;">Attribué par l\'exploitation : prends bien ce véhicule.</div>'
+      : '<div class="ligne" style="color:#c0392b;font-weight:700;">⚠ Aucun véhicule attribué : appelle l\'exploitation avant de partir.</div>')+
+    '<div class="lbl">Kilométrage au compteur (départ)</div>'+
+    '<input type="text" id="kmDepart" class="champ" inputmode="numeric" autocomplete="off" placeholder="ex. 125430" value="'+esc(demLieu.km||'')+'" style="font-size:20px;font-weight:700;">'+
+    '<div id="kmDepartMsg" class="ligne" style="font-size:13px;color:#c0392b;"></div></div>';
   h += '<div class="card"><p class="ligne" style="font-size:13px;margin:0 0 8px;">Active ta tournée <strong>avant de partir</strong> : si tu dois charger au dépôt, l\'étape de chargement s\'affiche juste après.</p>'+
     '<div class="btn-row"><button class="btn act" id="btnDemarrerTournee" style="width:100%;">🚚 ACTIVER MA TOURNÉE</button></div></div>';
   return h;
@@ -384,14 +390,18 @@ function wirerEcranDemarrage(){
   Array.prototype.forEach.call(document.querySelectorAll('input[name="lieuDep"]'), function(r){ r.addEventListener('change', function(){ demLieu.choix = r.value; }); });
   var relire = document.getElementById('btnRelireGps');
   if(relire) relire.addEventListener('click', function(){ demLieu.pos = null; demRelirePosition(); render(); });
+  var kmEl = document.getElementById('kmDepart');
+  if(kmEl) kmEl.addEventListener('input', function(){ demLieu.km = kmEl.value; });
   var btn = document.getElementById('btnDemarrerTournee');
   if(btn) btn.addEventListener('click', async function(){
+    var km = lireKm(kmEl && kmEl.value);
+    if(km===null){ document.getElementById('kmDepartMsg').textContent = 'Saisis le kilométrage affiché au compteur avant d\'activer ta tournée.'; centrerSaisie(kmEl); return; }
     btn.disabled = true; btn.textContent = 'Activation…';
     var choisi = lieuxDepart().find(function(x){ return x.cle===demLieu.choix; }), pos = demPosLieu();
     var lieu = choisi ? { type:'enregistre', cle:choisi.cle, nom:choisi.nom||'', adresse1:choisi.adresse1||'', cp:choisi.cp||'', ville:choisi.ville||'',
         lat: typeof choisi.lat==='number' ? choisi.lat : null, lon: typeof choisi.lon==='number' ? choisi.lon : null, distanceGpsM: distanceM(pos, choisi) }
       : { type:'gps', nom:'Position GPS du téléphone', lat: pos ? pos.lat : null, lon: pos ? pos.lon : null, precision: pos ? demLieu.pos.precision : null };
-    await enregistrerEvenement('', 'tournee_demarree_livreur', { lieuDepart: lieu, heureDepartPrevue: heureDepartPrevue(), ecartMin: ecartDepart() });
+    await enregistrerEvenement('', 'tournee_demarree_livreur', { lieuDepart: lieu, heureDepartPrevue: heureDepartPrevue(), ecartMin: ecartDepart(), kmDepart: km, vehicule: S.tournee.vehicule||'' });
     ls(cleDemarree(), '1');
     var lieux = S.tournee.enlevements || [];
     ecranActuel = lieux.length ? 'enlevements' : 'livraisons';
@@ -407,11 +417,11 @@ function renderEcranLivraisons(){
   var t = S.tournee, c = compteurs(), n = S.bls.length;
   var modifs = modifsNonVues();
   var lieux = S.tournee.enlevements || [];
-  var h = reglagesBtnHtml()+'<div class="brand">STLS · Ma tournée</div>'+
+  var h = fraisBtnHtml()+reglagesBtnHtml()+'<div class="brand">STLS · Ma tournée</div>'+
     '<div class="titre">TOURNÉE '+esc(t.tourneeId)+'</div>'+
     '<div class="sous">'+esc(fmtDateLong(t.date))+(t.referentiel && t.referentiel.heureDebut ? ' · '+esc(t.referentiel.heureDebut)+'–'+esc(t.referentiel.heureFin) : '')+'</div>'+
     '<div class="sous">Livreur : <strong>'+esc(t.livreurNom||'—')+'</strong>'+(t.vehicule ? ' · '+esc(t.vehicule) : '')+'</div>';
-  h += reglagesHtml();
+  h += reglagesHtml()+fraisHtml();
   if(S.hors) h += '<div class="bandeau warn">Hors connexion — données du '+esc(S.majLe ? fmtDate(S.majLe)+' '+new Date(S.majLe).toTimeString().slice(0,5) : '?')+'. Elles se mettront à jour au retour du réseau.</div>';
   h += '<div class="sync-badge" id="syncBadge"></div>';
   if(t.statut==='annulee') h += '<div class="bandeau err">Cette tournée a été annulée par l\'exploitation.</div>';
@@ -494,11 +504,11 @@ function etapeAgenceHtml(e, premierDepot){
 }
 function renderEcranFeuille(){
   var t = S.tournee, c = compteurs(), n = S.bls.length, modifs = modifsNonVues(), etapes = t.etapes || [];
-  var h = reglagesBtnHtml()+'<div class="brand">STLS · Ma tournée</div>'+
+  var h = fraisBtnHtml()+reglagesBtnHtml()+'<div class="brand">STLS · Ma tournée</div>'+
     '<div class="titre">TOURNÉE '+esc(t.tourneeId)+'</div>'+
     '<div class="sous">'+esc(fmtDateLong(t.date))+(t.referentiel && t.referentiel.heureDebut ? ' · '+esc(t.referentiel.heureDebut)+'–'+esc(t.referentiel.heureFin) : '')+'</div>'+
     '<div class="sous">Livreur : <strong>'+esc(t.livreurNom||'—')+'</strong>'+(t.vehicule ? ' · '+esc(t.vehicule) : '')+(t.kmPrevus ? ' · '+esc(String(t.kmPrevus).replace('.', ','))+' km prévus' : '')+'</div>';
-  h += reglagesHtml();
+  h += reglagesHtml()+fraisHtml();
   if(S.hors) h += '<div class="bandeau warn">Hors connexion — données du '+esc(S.majLe ? fmtDate(S.majLe)+' '+new Date(S.majLe).toTimeString().slice(0,5) : '?')+'. Elles se mettront à jour au retour du réseau.</div>';
   h += '<div class="sync-badge" id="syncBadge"></div>';
   if(t.statut==='annulee') h += '<div class="bandeau err">Cette tournée a été annulée par l\'exploitation.</div>';
@@ -653,7 +663,9 @@ async function envoyerEvenement(entry, tok){
     if(entry.photoBase64){
       var blob = await (await fetch(entry.photoBase64)).blob();
       var path = 'stls_livreur/'+tok+'/preuves/'+entry.id+'.jpg';
-      await firebase.storage().ref(path).put(blob, { contentType:'image/jpeg' });
+      var meta = { contentType:'image/jpeg' };
+      if(data.nomFichier) meta.contentDisposition = 'attachment; filename="'+String(data.nomFichier).replace(/[^A-Za-z0-9_.-]/g, '_')+'"';
+      await firebase.storage().ref(path).put(blob, meta);
       data.photoPath = path;
     }
     if(entry.signatureBase64){
@@ -956,7 +968,7 @@ function retourAgenceHtml(){
   var reprise = r && etat==='a_faire';   // un retour avait commencé, puis une étape a été ajoutée et faite
   var aide = '<div class="ligne" style="font-size:13px;margin-top:6px;">Ta tournée reste ouverte : si l\'exploitation t\'ajoute une ramasse sur le trajet, elle apparaît ici et ton téléphone vibre.</div>';
   if(etat==='bloque'){ var n = etapesRestantes(); return '<div class="ligne" style="margin-top:6px;">Termine d\'abord '+n+' étape'+(n>1?'s':'')+' restante'+(n>1?'s':'')+'. Le bouton « Retour agence » apparaîtra ensuite.</div>'; }
-  if(etat==='arrive') return '<div class="etape-ok" style="margin-top:8px;">✅ Arrivé à l\'agence à '+esc(hhmm(a.dateHeureAppareil))+' — l\'exploitation valide ton retour.</div>';
+  if(etat==='arrive') return '<div class="etape-ok" style="margin-top:8px;">✅ Arrivé à l\'agence à '+esc(hhmm(a.dateHeureAppareil))+'</div>'+finTourneeHtml();
   if(etat==='en_route'){
     return '<div class="etape-fait">🚚 En route vers l\'agence depuis '+esc(hhmm(r.dateHeureAppareil))+'</div>'+
       (destValide(d) ? gpsBtnHtml('agence', 'Relancer le GPS') : '')+
@@ -964,6 +976,80 @@ function retourAgenceHtml(){
   }
   return '<button class="btn act" data-act="retour_agence" style="margin-top:8px;">🏠 '+(reprise ? 'REPRENDRE LE RETOUR AGENCE' : 'RETOUR AGENCE')+'</button>'+
     '<div class="ligne" style="font-size:13px;margin-top:4px;">'+(destValide(d) ? esc(appliGpsNom())+' te guide jusqu\'au dépôt.' : 'Adresse du dépôt inconnue : le GPS ne pourra pas être lancé.')+'</div>'+aide;
+}
+
+// ---------- fin de tournée : déchargement des ramasses au dépôt, kilométrage final, validation ----------
+// Une ramasse « retour dépôt » est déposée par le chauffeur au dépôt : pour chaque position, une photo dans le camion
+// à l'arrivée, puis une photo sur le quai une fois déchargée (dernier chargé = premier déchargé). Ensuite seulement,
+// le chauffeur saisit son kilométrage final et valide la fin de sa tournée.
+var finKm = '';
+function lireKm(v){ var n = parseInt(String(v||'').replace(/\D/g, ''), 10); return isNaN(n) || n <= 0 ? null : n; }
+function kmDepartTournee(){ var e = dernierEv('tournee_demarree_livreur'); return e && typeof e.kmDepart==='number' ? e.kmDepart : null; }
+function lignesADecharger(){
+  var r = [];
+  (S.tournee.enlevements||[]).forEach(function(lieu){
+    if(!lieu.retourDepot || lieu.lieuKey==='depot' || !planActif(lieu)) return;
+    var et = etatLieu(lieu.lieuKey); if(et==='a_faire' || et==='impossible') return;
+    planChargement(lieu).forEach(function(p){ if(!p.bl && etatLigne(p)!=='refuse') r.push(p); });
+  });
+  return r.reverse();   // dernier chargé, premier déchargé
+}
+function etatDechargement(p){
+  var c = photosLigne(p, 'photo_camion_retour').length, q = photosLigne(p, 'photo_quai_retour').length;
+  return c && q ? 'decharge' : (c ? 'camion' : 'a_decharger');
+}
+function finTourneeHtml(){
+  var fin = dernierEv('tournee_terminee_livreur');
+  if(fin) return '<div class="etape-ok" style="margin-top:8px;">🏁 Tournée validée à '+esc(hhmm(fin.dateHeureAppareil))+' · compteur '+esc(String(fin.kmFin))+' km'+(typeof fin.kmParcourus==='number' ? ' · '+esc(String(fin.kmParcourus))+' km parcourus' : '')+'</div>'+
+    '<div class="ligne" style="font-size:13px;">Pense à photographier tes tickets de péage et de gasoil avec le bouton €.</div>';
+  var lignes = lignesADecharger(), h = '', actif = -1;
+  lignes.forEach(function(p, i){ if(actif<0 && etatDechargement(p)!=='decharge') actif = i; });
+  if(lignes.length){
+    h += '<div class="lbl" style="margin-top:10px;">📦 Ramasses à déposer au dépôt</div>'+
+      '<div class="ligne" style="font-size:13px;">Pour chaque position : une photo <strong>dans le camion</strong> à l\'arrivée, puis une photo <strong>sur le quai</strong> une fois déchargée.</div>';
+    lignes.forEach(function(p, i){
+      var et = etatDechargement(p), coul = et==='decharge' ? '#1e8e3e' : (i===actif ? 'var(--accent)' : '#bbb');
+      h += '<div class="pos-ligne" style="border-left:5px solid '+coul+';'+(i===actif ? 'background:#f2f8f5;' : '')+'">'+
+        '<div style="display:flex;gap:8px;align-items:baseline;"><span class="pos-num">'+p.position+'</span><span style="flex:1;min-width:0;"><strong>'+esc(p.labelNumber||'')+'</strong> · '+esc(p.colis)+' colis<br><small>Ramasse '+esc(p.lieuNom)+'</small></span></div>';
+      if(et==='decharge') h += '<div class="ligne" style="color:#1e8e3e;font-weight:700;">✅ Déposé · 📷 camion + quai</div>';
+      else if(i===actif) h += (et==='a_decharger' ? photoLigneBtn(p, 'photo_camion_retour', '📷 PHOTO DANS LE CAMION') : '<div class="ligne" style="color:var(--accent);font-weight:700;">📷 Photo camion faite</div>'+photoLigneBtn(p, 'photo_quai_retour', '📷 PHOTO SUR LE QUAI'));
+      else h += '<div class="ligne" style="font-size:13px;color:var(--soft);">En attente : dépose d\'abord '+esc(lignes[actif].position)+'</div>';
+      h += '</div>';
+    });
+  }
+  if(actif >= 0) return h+'<div class="ligne" style="margin-top:8px;font-weight:700;">Dépose toutes les ramasses pour valider la fin de ta tournée.</div>';
+  var kd = kmDepartTournee();
+  h += '<div class="bloc-signature" data-centrer style="margin-top:10px;"><div class="lbl">Kilométrage au compteur (fin de tournée)</div>'+
+    (S.tournee.vehicule ? '<div class="ligne" style="font-size:13px;">Véhicule '+esc(S.tournee.vehicule)+'</div>' : '')+
+    (kd!==null ? '<div class="ligne" style="font-size:13px;">Au départ : '+esc(String(kd))+' km</div>' : '')+
+    '<input type="text" id="kmFin" class="champ" inputmode="numeric" autocomplete="off" placeholder="ex. 125610" value="'+esc(finKm)+'" style="font-size:20px;font-weight:700;">'+
+    '<div id="kmFinMsg" class="ligne" style="font-size:13px;color:#c0392b;"></div>'+
+    '<button class="btn act" data-act="valider_fin_tournee" style="margin-top:8px;">🏁 VALIDER LA FIN DE TOURNÉE</button></div>';
+  return h;
+}
+
+// ---------- tickets de frais (bouton €) : péage et gasoil de la journée, envoyés au fil de la tournée ----------
+var fraisOuverts = false;
+var FRAIS_CATS = [['peage', 'Péage', '🛣'], ['gasoil', 'Gasoil', '⛽']];
+function fraisBtnHtml(){ var n = ticketsFrais().length; return '<button class="btn ghost" data-act="frais" style="float:right;width:auto;padding:6px 12px;font-size:15px;font-weight:800;margin-left:6px;" title="Tickets péage et gasoil">€'+(n ? ' <small>'+n+'</small>' : '')+'</button>'; }
+function ticketsFrais(){ return S.events.filter(function(e){ return e.type==='ticket_frais'; }); }
+function nomFichierSur(k){ return String(k||'').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9_-]+/g, '_'); }
+function prefixeFrais(){ var d = String(S.tournee.date||'').slice(0, 10).replace(/-/g, '_'); return d+'_'+nomFichierSur(S.tournee.tourneeId||'tournee'); }
+function fraisHtml(){
+  if(!fraisOuverts) return '';
+  var t = ticketsFrais(), h = '<div class="card" data-centrer><div class="lbl" style="margin-top:0;">€ Tickets de la journée</div>'+
+    '<div class="ligne" style="font-size:13px;">Photographie chaque ticket de péage et de gasoil : il part tout de suite à l\'exploitation (dossier '+esc(prefixeFrais())+').</div>';
+  FRAIS_CATS.forEach(function(c){
+    var id = 'ph_frais_'+c[0];
+    h += '<input type="file" accept="image/*" capture="environment" class="photo-input" id="'+id+'" data-bl="frais" data-type="ticket_frais" data-cat="'+c[0]+'" style="display:none;">'+
+      '<button class="btn act" data-act="photo_ligne" data-input="'+id+'" style="margin-top:8px;">📷 '+c[2]+' TICKET '+c[1].toUpperCase()+'</button>';
+  });
+  if(t.length) h += '<div class="lbl">Déjà envoyés</div>'+t.map(function(e){
+    var c = FRAIS_CATS.find(function(x){ return x[0]===e.categorie; }) || ['', 'Ticket', '🧾'];
+    return '<div class="ligne">'+c[2]+' '+esc(c[1])+' · '+esc(hhmm(e.dateHeureAppareil))+(e._enAttente ? ' · 🟠 en attente de réseau' : ' · ✅ reçu')+'</div>';
+  }).join('');
+  else h += '<div class="ligne" style="font-size:13px;color:var(--soft);margin-top:6px;">Aucun ticket pour l\'instant.</div>';
+  return h+'<div class="btn-row"><button class="btn ghost" data-act="frais" style="width:100%;">Fermer</button></div></div>';
 }
 
 // ---------- réglages du chauffeur : application GPS, façon de prévenir le client ----------
@@ -1052,6 +1138,17 @@ document.getElementById('app').addEventListener('click', async function(ev){
   // les applications externes (GPS, SMS, appel) s'ouvrent tout de suite dans le clic ; l'événement s'enregistre ensuite
   if(act==='gps'){ lancerGps(destDe(btn.getAttribute('data-dest'))); return; }
   if(act==='reglages'){ reglagesOuverts = !reglagesOuverts; render(); return; }
+  if(act==='frais'){ fraisOuverts = !fraisOuverts; render(); if(fraisOuverts) centrerSaisie(); else window.scrollTo(0, 0); return; }
+  if(act==='valider_fin_tournee'){
+    var kmF = lireKm((document.getElementById('kmFin')||{}).value), kmD = kmDepartTournee(), msgF = document.getElementById('kmFinMsg');
+    if(kmF===null){ msgF.textContent = 'Saisis le kilométrage affiché au compteur.'; return; }
+    if(kmD!==null && kmF < kmD){ msgF.textContent = 'Le kilométrage final ne peut pas être inférieur à celui du départ ('+kmD+' km).'; return; }
+    if(kmD!==null && kmF - kmD > 1500 && !confirm((kmF - kmD)+' km parcourus : c\'est bien ça ?')) return;
+    if(!confirm('Valider la fin de ta tournée avec '+kmF+' km au compteur ?')) return;
+    finKm = '';
+    await enregistrerEvenement('', 'tournee_terminee_livreur', { kmDepart: kmD, kmFin: kmF, kmParcourus: kmD!==null ? kmF - kmD : null, vehicule: S.tournee.vehicule||'' });
+    render(); return;
+  }
   if(act==='photo_ligne'){ var inp = document.getElementById(btn.getAttribute('data-input')); if(inp) inp.click(); return; }
   if(act==='ouvrir_avarie_ligne'){ var po = ligneDuBouton(btn); if(po){ lieuFormOuvert['av_'+po.sk] = true; render(); centrerSaisie(); } return; }
   if(act==='annuler_avarie_ligne'){ var pn = ligneDuBouton(btn); if(pn){ lieuFormOuvert['av_'+pn.sk] = false; delete lieuFormBrouillon['av_'+pn.sk]; render(); } return; }
@@ -1263,6 +1360,7 @@ document.getElementById('app').addEventListener('click', async function(ev){
 });
 
 // prise de photo : compression puis événement (avec file d'attente hors connexion automatique)
+document.getElementById('app').addEventListener('input', function(ev){ if(ev.target && ev.target.id==='kmFin') finKm = ev.target.value; });
 document.getElementById('app').addEventListener('change', async function(ev){
   var input = ev.target;
   if(input.id==='regGps' || input.id==='regPrevenir'){ ls(input.id==='regGps' ? 'stls_livreur_gps' : 'stls_livreur_prevenir', input.value); render(); return; }
@@ -1275,6 +1373,10 @@ document.getElementById('app').addEventListener('change', async function(ev){
     echecBrouillon[numero] = { motif: mEl?mEl.value:'', commentaire: cEl?cEl.value:'', contacte: xEl?xEl.checked:false };
   }
   var ligneCle = input.getAttribute('data-ligne'), extraPhoto = null;
+  if(type==='ticket_frais'){
+    var cat = input.getAttribute('data-cat')||'ticket', nCat = ticketsFrais().filter(function(e){ return e.categorie===cat; }).length + 1;
+    extraPhoto = { categorie: cat, dossierFrais: prefixeFrais(), nomFichier: prefixeFrais()+'_'+cat+'_'+nCat+'.jpg', tourneeId: S.tournee.tourneeId||'', dateTournee: S.tournee.date||'' };
+  }
   if(ligneCle){
     extraPhoto = { cleLigne: ligneCle, position: input.getAttribute('data-pos')||'', labelNumber: input.getAttribute('data-label')||'' };
     Object.keys(lieuFormOuvert).forEach(function(k){ if(/^av_/.test(k) && lieuFormOuvert[k]){ var t = document.getElementById('commentaire-av-'+k.slice(3)); if(t) lieuFormBrouillon[k] = { commentaire: t.value }; } });
@@ -1294,7 +1396,7 @@ document.getElementById('app').addEventListener('change', async function(ev){
     precision: pos.indisponible ? null : pos.precision, gpsIndisponible: !!pos.indisponible };
   await enregistrerEvenementPhoto(numero, type, dernier, base64, extraPhoto);
   input.value = '';
-  render(); if(!ligneCle) reouvrirDetail(numero);
+  render(); if(type==='ticket_frais') centrerSaisie(); else if(!ligneCle) reouvrirDetail(numero);
 });
 async function enregistrerEvenementPhoto(numero, type, evGps, photoBase64, extra){
   var id = evGps.id; // conserve le même horodatage/GPS déjà relevé
@@ -1570,7 +1672,7 @@ function demoTournee(){
   var depot = { lieuKey:'depot', nom:'Dépôt STLS', adresse:null, lignes:[{ bl:'DEMO01', destinataire:'M. et Mme MARTIN', labelNumber:'CDE-DEMO-1', colis:3 }, { bl:'DEMO02', destinataire:'SARL DURAND', labelNumber:'CDE-DEMO-2', colis:1 }], bls:['DEMO01','DEMO02'], totalColis:4 };
   return { lien:{ version:1, actif:true }, bls:bls, events:[], hors:false, majLe:new Date().toISOString(),
     tournee:{ tourneeId:'DÉMO', date:date, heureDepartPrevue:'08:00',
-      lieuxDepart:[ Object.assign({ cle:'agence_83' }, agence), { cle:'agence_13', nom:'Dépôt démo Marseille', adresse1:'10 rue du Port', cp:'13002', ville:'Marseille', lat:43.3, lon:5.37 } ], referentiel:{ heureDebut:'08:00', heureFin:'13:00' }, statut:'en_cours', livreurNom:'Chauffeur démo', vehicule:'Fourgon 20 m³', nbBL:2, version:1, modifications:[], kmPrevus:96,
+      lieuxDepart:[ Object.assign({ cle:'agence_83' }, agence), { cle:'agence_13', nom:'Dépôt démo Marseille', adresse1:'10 rue du Port', cp:'13002', ville:'Marseille', lat:43.3, lon:5.37 } ], referentiel:{ heureDebut:'08:00', heureFin:'13:00' }, statut:'en_cours', livreurNom:'Chauffeur démo', vehicule:'AB-123-CD — Fourgon 20 m³', nbBL:2, version:1, modifications:[], kmPrevus:96,
       agence:agence, enlevements:[depot],
       etapes:[
         { n:1, type:'agence', role:'depart', nom:'STLS', adresse:agence, chargerBLs:['DEMO01','DEMO02'], dechargerCollectes:[], lieuKey:'depot', heure:'08:00' },

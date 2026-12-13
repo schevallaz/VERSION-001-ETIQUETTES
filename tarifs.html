@@ -7,6 +7,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-storage-compat.js"></script>
 <style>
   :root{
     --ink:#1c1c1a; --ink-soft:#5f5e5a; --line:#dcdad2; --line-strong:#b4b2a9;
@@ -165,6 +166,7 @@
     <button class="tab-btn" data-tab="zones">Zones kilométriques</button>
     <button class="tab-btn" data-tab="fiche">Fiche de préparation</button>
     <button class="tab-btn" data-tab="lapeyre">Grille Lapeyre</button>
+    <button class="tab-btn" data-tab="frais">Tickets de frais</button>
   </nav>
 
   <!-- ===== TAB: CALCULATEUR ===== -->
@@ -282,6 +284,20 @@
         <button class="btn accent" id="btnSaveParams" style="width:100%;">Enregistrer les paramètres</button>
       </div>
       <div id="paramsMsg" style="margin-top:8px;font-size:12.5px;"></div>
+    </div>
+  </section>
+
+  <!-- ===== TAB: TICKETS DE FRAIS ===== -->
+  <section id="tab-frais" style="display:none;">
+    <div class="card">
+      <h2>Tickets de frais des tournées</h2>
+      <p class="hint" style="margin-top:0;">Les tickets de péage et de gasoil photographiés par les chauffeurs (bouton € de l'appli) arrivent ici au fil de la tournée, rangés dans un dossier par tournée : <strong>AAAA_MM_JJ_numéro</strong>. Chaque fichier se télécharge sous ce nom.</p>
+      <div class="row2">
+        <div class="field"><label for="fraisDu">Du</label><input type="date" id="fraisDu"></div>
+        <div class="field"><label for="fraisAu">Au</label><input type="date" id="fraisAu"></div>
+      </div>
+      <div class="btn-row"><button class="btn" id="fraisAfficher" style="width:auto;">Afficher les dossiers</button></div>
+      <div id="fraisListe" style="margin-top:12px;"></div>
     </div>
   </section>
 
@@ -494,7 +510,7 @@ var globalDocRef = null;
 function agencyDocRef(code){ return fsReady() ? db.collection('stls_depot').doc('agency_'+code) : null; }
 var fichesColRef = null;
 
-var APP_VERSION = '2026.0020';
+var APP_VERSION = '2026.0021';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1462,13 +1478,80 @@ document.getElementById('tab-lapeyre').addEventListener('click', async function(
 Array.prototype.forEach.call(document.querySelectorAll('.tab-btn'), function(btn){
   btn.addEventListener('click', function(){
     var name = btn.getAttribute('data-tab');
-    ['calc','params','zones','fiche','lapeyre'].forEach(function(t){
+    ['calc','params','zones','fiche','lapeyre','frais'].forEach(function(t){
       document.getElementById('tab-'+t).style.display = (t===name)?'block':'none';
     });
+    if(name==='frais' && !fraisState.charge) fraisCharger();
     Array.prototype.forEach.call(document.querySelectorAll('.tab-btn'), function(b){
       b.classList.toggle('active', b===btn);
     });
   });
+});
+
+// ---------- tickets de frais des tournées (péage, gasoil) envoyés par les chauffeurs ----------
+// Chaque tournée envoyée au chauffeur garde la liste de ses liens (envois) ; les tickets sont des événements « ticket_frais »
+// de ces liens, avec leur photo dans le stockage. Un dossier = une tournée, nommé AAAA_MM_JJ_numéro de tournée.
+var fraisState = { charge: false, dossiers: [], ouverts: {} };
+var FRAIS_LIB = { peage: '🛣 Péage', gasoil: '⛽ Gasoil' };
+function fraisIso(d){ return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
+function fraisNomDossier(inst){ return String(inst.date||'').slice(0, 10).replace(/-/g, '_')+'_'+String(inst.tourneeId||inst.id||'tournee').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9_-]+/g, '_'); }
+async function fraisCharger(){
+  var el = document.getElementById('fraisListe'), du = document.getElementById('fraisDu'), au = document.getElementById('fraisAu');
+  if(!du.value){ var d0 = new Date(); d0.setDate(d0.getDate()-31); du.value = fraisIso(d0); }
+  if(!au.value) au.value = fraisIso(new Date());
+  var ref = agencyDocRef(state.currentAgencyCode);
+  if(!ref){ el.innerHTML = '<p class="hint">Base indisponible : connecte-toi pour voir les tickets.</p>'; return; }
+  fraisState.charge = true;
+  el.innerHTML = '<p class="hint">Chargement des tickets…</p>';
+  try{
+    var snap = await ref.collection('tourneesPlanifiees').where('date', '>=', du.value).where('date', '<=', au.value).get(), dossiers = [];
+    var insts = []; snap.forEach(function(d){ var i = d.data(); i.id = i.id || d.id; if((i.envois||[]).length || i.lienActif) insts.push(i); });
+    await Promise.all(insts.map(async function(inst){
+      var toks = (inst.envois||[]).map(function(e){ return e.token; }); if(inst.lienActif && toks.indexOf(inst.lienActif)<0) toks.push(inst.lienActif);
+      var vus = {}, tickets = [];
+      for(var k = 0; k < toks.length; k++){
+        try{
+          var es = await db.collection('stls_livreur').doc(toks[k]).collection('evenements').where('type', '==', 'ticket_frais').get();
+          es.forEach(function(d){ var e = d.data(), base = String(e.id||d.id).replace(/_m$/, ''); if(!e.photoPath) return; if(vus[base] && vus[base].photoPath) return; vus[base] = e; });
+        }catch(e){ console.warn('tickets', toks[k], e); }
+      }
+      Object.keys(vus).forEach(function(k){ tickets.push(vus[k]); });
+      if(!tickets.length) return;
+      tickets.sort(function(a, b){ return (a.dateHeureAppareil||'').localeCompare(b.dateHeureAppareil||''); });
+      var nom = fraisNomDossier(inst), nb = {};
+      tickets.forEach(function(t){ var c = t.categorie||'ticket'; nb[c] = (nb[c]||0) + 1; t._nom = t.nomFichier || (nom+'_'+c+'_'+nb[c]+'.jpg'); });
+      dossiers.push({ nom: nom, inst: inst, tickets: tickets });
+    }));
+    dossiers.sort(function(a, b){ return b.nom.localeCompare(a.nom); });
+    fraisState.dossiers = dossiers; fraisRendre();
+  }catch(e){ console.error('tickets de frais', e); el.innerHTML = '<p class="hint" style="color:var(--danger);">⚠ Lecture impossible ('+escapeHtml((e && e.code) || 'erreur')+').</p>'; }
+}
+function fraisRendre(){
+  var el = document.getElementById('fraisListe'), d = fraisState.dossiers;
+  if(!d.length){ el.innerHTML = '<p class="hint">Aucun ticket de frais sur cette période.</p>'; return; }
+  el.innerHTML = d.map(function(x, i){
+    var ouvert = !!fraisState.ouverts[x.nom], parCat = {};
+    x.tickets.forEach(function(t){ var c = t.categorie||'ticket'; parCat[c] = (parCat[c]||0) + 1; });
+    var resume = Object.keys(parCat).map(function(c){ return (FRAIS_LIB[c]||c)+' × '+parCat[c]; }).join(' · ');
+    return '<div style="border:1px solid var(--line);border-radius:10px;margin-bottom:8px;background:#fff;">'+
+      '<button type="button" class="frais-dossier" data-i="'+i+'" style="all:unset;cursor:pointer;display:block;width:100%;box-sizing:border-box;padding:10px 12px;">'+
+      '<strong>'+(ouvert ? '📂' : '📁')+' '+escapeHtml(x.nom)+'</strong><br><small>'+escapeHtml((x.inst.livreur && x.inst.livreur.nom) || (x.inst.envois||[]).slice(-1).map(function(e){ return e.livreurNom; })[0] || '')+
+      (x.inst.vehicule ? ' · '+escapeHtml(x.inst.vehicule) : '')+' · '+x.tickets.length+' fichier'+(x.tickets.length>1?'s':'')+' · '+escapeHtml(resume)+'</small></button>'+
+      (ouvert ? '<div style="padding:0 12px 10px;display:flex;flex-wrap:wrap;gap:10px;">'+x.tickets.map(function(t, j){
+        return '<div style="width:150px;font-size:12px;"><a class="frais-fichier" data-i="'+i+'" data-j="'+j+'" href="#" target="_blank" rel="noopener" style="display:block;height:150px;border:1px solid var(--line);border-radius:8px;background:#f5f4ee center/cover no-repeat;"></a>'+
+          '<div style="word-break:break-all;margin-top:3px;"><strong>'+escapeHtml(t._nom)+'</strong></div><div>'+escapeHtml((FRAIS_LIB[t.categorie]||'Ticket')+' · '+(t.dateHeureAppareil ? new Date(t.dateHeureAppareil).toLocaleString('fr-FR', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }) : ''))+'</div></div>';
+      }).join('')+'</div>' : '')+'</div>';
+  }).join('');
+  Array.prototype.forEach.call(el.querySelectorAll('.frais-fichier'), function(a){
+    var t = fraisState.dossiers[+a.getAttribute('data-i')].tickets[+a.getAttribute('data-j')];
+    firebase.storage().ref(t.photoPath).getDownloadURL().then(function(url){ a.href = url; a.setAttribute('download', t._nom); a.style.backgroundImage = 'url("'+url+'")'; })
+      .catch(function(){ a.textContent = 'Photo indisponible'; a.style.padding = '6px'; });
+  });
+}
+document.getElementById('fraisAfficher').addEventListener('click', fraisCharger);
+document.getElementById('fraisListe').addEventListener('click', function(ev){
+  var b = ev.target.closest('.frais-dossier'); if(!b) return;
+  var n = fraisState.dossiers[+b.getAttribute('data-i')].nom; fraisState.ouverts[n] = !fraisState.ouverts[n]; fraisRendre();
 });
 
 // ---------- calculateur ----------

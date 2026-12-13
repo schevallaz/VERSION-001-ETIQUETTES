@@ -575,7 +575,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0063';
+var APP_VERSION = '2026.0064';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1736,7 +1736,7 @@ function suiviCarteHtml(inst, phase){
       '<div class="btn-row"><button type="button" class="btn ghost" data-suivi-ouvrir="'+id+'" style="width:100%;">Voir la tournée (renvoyer le lien)</button></div>';
   } else {
     var nbL = 0, nbE = 0;
-    h += demarrageLigneHtml(inst);
+    h += demarrageLigneHtml(inst)+kmTourneeHtml(inst);
     h += avariesChargementHtml(inst);
     h += '<table class="fact-tab suivi-tab"><thead><tr><th>BL</th><th>Contremarque</th><th>Avancement</th>'+(phase === 'retour' ? '<th>Décision</th>' : '')+'<th></th></tr></thead><tbody>'+bons.map(function(b){
       var r = suiviResultatBL(b, evs), mine = evs.filter(function(e){ return e.bl === b.numero; });
@@ -1838,6 +1838,23 @@ function demarrageLieuTexte(l){
   return escapeHtml(l.nom || 'lieu enregistré')+(l.ville ? ' — '+escapeHtml(l.ville) : '')+(typeof l.distanceGpsM === 'number' ? ' <small style="color:var(--ink-soft);">(GPS à '+(l.distanceGpsM < 1000 ? l.distanceGpsM+' m' : (l.distanceGpsM/1000).toFixed(1).replace('.', ',')+' km')+')</small>' : '');
 }
 // ligne ajoutée à la tournée dès que le chauffeur l'active : retard, avance ou à l'heure, avec le lieu de départ
+// véhicule prévu sur la feuille de route : proposé par défaut quand l'exploitant envoie la tournée au chauffeur
+function vehiculePrevuInst(inst){
+  var id = inst.feuilleRoute && inst.feuilleRoute.vehiculeId;
+  return (state.base.vehicules||[]).find(function(v){ return id ? v.id===id : (inst.vehicule && inst.vehicule.indexOf(v.immat)===0); }) || null;
+}
+// kilométrage déclaré par le chauffeur : compteur au départ (activation) et à la fin (validation de la tournée)
+function kmTourneeHtml(inst){
+  var evs = suiviEvents(inst), d = evs.filter(function(e){ return e.type==='tournee_demarree_livreur'; }).slice(-1)[0], f = evs.filter(function(e){ return e.type==='tournee_terminee_livreur'; }).slice(-1)[0];
+  var kd = d && typeof d.kmDepart==='number' ? d.kmDepart : (f && typeof f.kmDepart==='number' ? f.kmDepart : null);
+  if(kd===null && !f && !inst.vehicule) return '';
+  var nbT = evs.filter(function(e){ return e.type==='ticket_frais'; }).length;
+  return '<div style="margin:6px 0;padding:7px 10px;border-radius:8px;background:#f5f4ee;border-left:4px solid var(--ink-soft);font-size:13px;">'+
+    (inst.vehicule ? '🚚 <b>'+escapeHtml(inst.vehicule)+'</b>' : '🚚 véhicule non attribué')+
+    ' · compteur départ <b>'+(kd!==null ? kd+' km' : '—')+'</b>'+
+    (f ? ' · fin <b>'+f.kmFin+' km</b>'+(typeof f.kmParcourus==='number' ? ' · <b>'+f.kmParcourus+' km parcourus</b>' : '')+' · 🏁 tournée validée à '+escapeHtml(new Date(f.dateHeureAppareil).toTimeString().slice(0, 5)) : '')+
+    (nbT ? ' · 🧾 '+nbT+' ticket'+(nbT>1?'s':'')+' de frais (Tarifs › Tickets de frais)' : '')+'</div>';
+}
 function demarrageLigneHtml(inst){
   var d = demarrageInfo(inst); if(!d) return '';
   var heureReelle = d.le ? new Date(d.le).toTimeString().slice(0, 5) : '?';
@@ -4327,6 +4344,7 @@ function renderTourneesPlanifiees(){
     var tel = card.querySelector('.env-tel').value.trim();
     if(!livId){ banner('Choisis le livreur'); return; }
     if(tel.replace(/\D/g,'').length < 9){ banner('Saisis le numéro de téléphone du livreur (pour WhatsApp)'); return; }
+    if(!card.querySelector('.env-vehicule').value){ banner('Choisis le véhicule attribué à la tournée (immatriculation)'); return; }
     var liv = (state.base.livreurs||[]).find(function(l){ return l.id===livId; }) || { id: livId, nom: sel.options[sel.selectedIndex].text };
     var lien = await creerLienLivreur(inst, { livreurId: liv.id, livreurNom: liv.nom, telephone: tel, vehicule: card.querySelector('.env-vehicule').value, expireLe: calculerExpiration(inst.date, card.querySelector('.env-expire').value) });
     if(lien){ envoiOpen[inst.id] = false; banner('Lien créé pour '+liv.nom); renderTourneesPlanifiees(); }
@@ -4616,8 +4634,9 @@ function envoiHtml(inst){
       h += '<div class="field"><label>Livreur</label><select class="env-livreur" '+sel+'><option value="">— Choisir —</option>'+
         livreurs.map(function(l){ return '<option value="'+escapeHtml(l.id)+'" data-tel="'+escapeHtml(l.telephone||'')+'">'+escapeHtml(l.nom)+'</option>'; }).join('')+'</select></div>'+
         '<div class="field"><label>Téléphone (WhatsApp)</label><input type="tel" class="env-tel" inputmode="tel" placeholder="06 12 34 56 78"></div>'+
-        '<div class="field"><label>Véhicule (facultatif)</label><select class="env-vehicule" '+sel+'><option value="">— Aucun —</option>'+
-        vehicules.map(function(v){ return '<option value="'+escapeHtml(v.immat+(v.libelle?' — '+v.libelle:''))+'">'+escapeHtml(v.immat+(v.libelle?' — '+v.libelle:''))+'</option>'; }).join('')+'</select></div>'+
+        '<div class="field"><label>Véhicule attribué (immatriculation, obligatoire)</label><select class="env-vehicule" '+sel+'><option value="">— Choisir —</option>'+
+        vehicules.map(function(v){ var lib = v.immat+(v.libelle?' — '+v.libelle:''), pre = vehiculePrevuInst(inst); return '<option value="'+escapeHtml(lib)+'"'+(pre && pre.id===v.id ? ' selected' : '')+'>'+escapeHtml(lib)+'</option>'; }).join('')+'</select>'+
+        (vehicules.length ? '' : '<div style="color:#c0392b;margin-top:4px;">Aucun véhicule : ajoute-les dans Paramètres → Livreurs et véhicules.</div>')+'</div>'+
         '<div class="field"><label>Validité du lien</label><select class="env-expire" '+sel+'><option value="lendemain">Jusqu\'au lendemain de la tournée (23:59)</option><option value="fin_journee">Jusqu\'à la fin de la journée de la tournée</option><option value="72h">72 heures</option></select></div>'+
         '<div class="btn-row"><button class="btn accent env-generer" data-id="'+idA+'" style="width:100%;">Générer le lien</button></div>'+
         '<div class="btn-row"><button class="btn ghost env-ouvrir" data-id="'+idA+'" style="width:100%;">Annuler</button></div>';
@@ -4917,6 +4936,10 @@ EVT_LABELS_PDF.enlevement_effectue = 'Enlèvement effectué'; EVT_LABELS_PDF.enl
 EVT_LABELS_PDF.marchandise_abimee = 'Marchandise abîmée signalée à l\'enlèvement'; EVT_LABELS_PDF.photo_avarie_enlevement = 'Photo de l\'avarie (enlèvement)';
 EVT_LABELS_PDF.colis_manquants = 'Colis manquants signalés à l\'enlèvement'; EVT_LABELS_PDF.tournee_demarree_livreur = 'Tournée démarrée par le livreur';
 // chargement au dépôt : photo sur le quai puis dans le camion, par position de chargement
+EVT_LABELS.photo_camion_retour = '📷 Ramasse : photo dans le camion (arrivée au dépôt)'; EVT_LABELS_PDF.photo_camion_retour = 'Ramasse : photo dans le camion à l\'arrivée au dépôt';
+EVT_LABELS.photo_quai_retour = '📷 Ramasse : photo sur le quai (déposée au dépôt)'; EVT_LABELS_PDF.photo_quai_retour = 'Ramasse : photo sur le quai du dépôt';
+EVT_LABELS.ticket_frais = '🧾 Ticket de frais (péage / gasoil)'; EVT_LABELS_PDF.ticket_frais = 'Ticket de frais';
+EVT_LABELS.tournee_terminee_livreur = '🏁 Fin de tournée validée par le chauffeur'; EVT_LABELS_PDF.tournee_terminee_livreur = 'Fin de tournée validée par le chauffeur';
 EVT_LABELS.photo_quai = '📷 Photo sur le quai (avant chargement)'; EVT_LABELS_PDF.photo_quai = 'Photo sur le quai avant chargement';
 EVT_LABELS.photo_camion = '📷 Photo dans le camion (chargé)'; EVT_LABELS_PDF.photo_camion = 'Photo dans le camion après chargement';
 // départ vers le client, prévenance, retour agence (appli livreur)
