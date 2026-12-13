@@ -194,7 +194,7 @@ function sauverCache(){ ls(cleCache(), JSON.stringify({ lien: S.lien, tournee: S
 function lireCache(){ try{ var c = JSON.parse(ls(cleCache())||'null'); return c && c.tournee ? c : null; }catch(e){ return null; } }
 
 // ---------- état d'un BL, déduit des événements ----------
-var EVT_ETAT = { arrivee: 'en_cours', prise_en_charge: 'en_cours', arrivee_client: 'en_cours', livraison_validee: 'livre', echec_confirme: 'echec', reprise_livraison: 'en_cours' };
+var EVT_ETAT = { arrivee: 'en_cours', prise_en_charge: 'en_cours', depart_vers_client: 'en_cours', arrivee_client: 'en_cours', livraison_validee: 'livre', echec_confirme: 'echec', reprise_livraison: 'en_cours' };
 var ETAT_LABEL = { a_faire: 'À FAIRE', en_cours: 'EN COURS', livre: 'LIVRÉ', echec: 'ÉCHEC DE LIVRAISON' };
 function etatBL(num){
   var evs = S.events.filter(function(e){ return e.bl===num && EVT_ETAT[e.type]; })
@@ -762,7 +762,19 @@ function etapeBL(numero){
   if(hasEv(numero,'arrivee_client')) return 'chez_le_client';
   if(hasEv(numero,'prise_en_charge')) return 'en_route';
   if(hasEv(numero,'arrivee')) return 'enlevement';
+  // marchandise chargée à un enlèvement (dépôt ou ramasse) : pas de seconde prise en charge, le chauffeur part chez le client
+  var lieux = lieuxEnlevementBL(numero);
+  if(lieux.length) return lieux.some(function(l){ return etatLieu(l.lieuKey)==='a_faire'; }) ? 'a_charger' : 'en_route';
   return 'depart';
+}
+// lieux d'enlèvement où se charge ce BL (aucun : ancien fonctionnement, arrivée puis prise en charge)
+function lieuxEnlevementBL(numero){
+  return (S.tournee && S.tournee.enlevements || []).filter(function(l){ return (l.bls||[]).indexOf(numero)>=0 || (l.lignes||[]).some(function(x){ return x.bl===numero; }); });
+}
+// le lieu à charger en premier (sinon le premier lieu du BL), pour l'affichage
+function lieuEnlevementBL(numero){
+  var l = lieuxEnlevementBL(numero);
+  return l.find(function(x){ return etatLieu(x.lieuKey)==='a_faire'; }) || l[0] || null;
 }
 
 // ---------- panneau d'action : une fonction par étape, rejouée après chaque action pour rester à jour ----------
@@ -853,14 +865,19 @@ function panneauHtml(b){
       '<div class="btn-row"><button class="btn act" data-act="reactiver_livraison" data-bl="'+numero+'" style="width:100%;">↩ Réactiver la livraison</button></div>';
   }
   var html = '<div id="pan-'+numero+'">';
-  if(etape==='depart'){
+  if(etape==='a_charger'){
+    var lieuC = lieuEnlevementBL(numero);
+    html += '<div class="etape-fait">📦 À charger d\'abord : « '+esc(lieuC ? lieuC.nom : 'enlèvement')+' ». Cette livraison démarre quand le chargement est terminé.</div>';
+  } else if(etape==='depart'){
     html += '<button class="btn act" data-act="arrivee" data-bl="'+numero+'">📍 JE SUIS ARRIVÉ</button>';
   } else if(etape==='enlevement'){
     html += '<div class="etape-fait">📍 Arrivée enregistrée</div>';
     html += photosSectionHtml(numero, 'photo_enlevement', '📷 PHOTOS À L\'ENLÈVEMENT');
     html += '<button class="btn act" data-act="prise_en_charge" data-bl="'+numero+'">📦 MARCHANDISE PRISE EN CHARGE</button>';
   } else if(etape==='en_route'){
-    html += '<div class="etape-fait">📦 Marchandise prise en charge · '+countEv(numero,'photo_enlevement')+' photo(s)</div>';
+    var lieuE = !hasEv(numero,'prise_en_charge') && lieuEnlevementBL(numero);
+    html += lieuE ? '<div class="etape-fait">📦 Chargé à l\'enlèvement « '+esc(lieuE.nom)+' »</div>'
+      : '<div class="etape-fait">📦 Marchandise prise en charge · '+countEv(numero,'photo_enlevement')+' photo(s)</div>';
     html += departClientHtml(b);
     html += '<button class="btn act" data-act="arrivee_client" data-bl="'+numero+'" style="margin-top:8px;">📍 ARRIVÉE CHEZ LE CLIENT</button>';
   } else if(etape==='chez_le_client'){
@@ -877,7 +894,7 @@ function panneauHtml(b){
     html += '<div class="etape-fait">✍️ Signature livreur enregistrée</div>';
     html += reservesEtRecapHtml(numero);
   }
-  if(['depart'].indexOf(etape)<0){
+  if(['depart', 'a_charger'].indexOf(etape)<0){
     html += '<div class="btn-row-sep"></div><button class="btn ghost" data-act="ouvrir_echec" data-bl="'+numero+'">❌ LIVRAISON IMPOSSIBLE</button>';
   } else {
     html += '<button class="btn ghost" data-act="ouvrir_echec" data-bl="'+numero+'" style="margin-top:8px;">❌ LIVRAISON IMPOSSIBLE</button>';
