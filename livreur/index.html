@@ -1277,7 +1277,70 @@ function formManquantsHtml(lieu){
     '<div class="btn-row"><button class="btn ghost" data-act="annuler_form_enl" data-lieu="'+lieu.lieuKey+'" data-type="manquants" style="width:100%;">Annuler</button></div></div>';
 }
 
+// ================= Mode aperçu (livreur/index.html#demo) : tournée fictive, rien n'est lu ni écrit dans la base =================
+// Ouvert depuis Gestion Dépôt › Paramètres › Aperçu appli chauffeur. Les actions marchent comme en vrai, mais restent en mémoire.
+var DEMO = /(^|[#&])demo\b/.test(location.hash || '');
+function demoTournee(){
+  var j = new Date(), date = j.getFullYear()+'-'+String(j.getMonth()+1).padStart(2,'0')+'-'+String(j.getDate()).padStart(2,'0');
+  var agence = { nom:'STLS', adresse1:'938 chemin du grand Rayol', cp:'83470', ville:'Saint-Maximin-la-Sainte-Baume' };
+  var bls = [
+    { numero:'DEMO01', ordre:1, client:'Client démo', destinataire:'M. et Mme MARTIN', adresse1:'12 avenue Foch', cp:'83000', ville:'TOULON', tel1:'06 00 00 00 01', colis:3, poids:85, volume:'', creneau:'09:00–11:00', instructions:'Sonner au portail, chien gentil.', nature:'Meuble de cuisine', prestation:'Livraison + mise en place', contraintes:{ etage:'2', ascenseur:false, accesDifficile:false, contactSurPlace:'' }, commandes:[{ labelNumber:'CDE-DEMO-1', colis:3, emplacement:'A12' }] },
+    { numero:'DEMO02', ordre:2, client:'Client démo', destinataire:'SARL DURAND', adresse1:'5 rue de la République', cp:'83170', ville:'BRIGNOLES', tel1:'04 94 00 00 02', tel2:'06 00 00 00 02', colis:1, poids:40, creneau:'11:00–12:30', nature:'Électroménager', contraintes:{ etage:'', ascenseur:false, accesDifficile:true, contactSurPlace:'Accueil' }, commandes:[{ labelNumber:'CDE-DEMO-2', colis:1, emplacement:'B03' }] }
+  ];
+  var depot = { lieuKey:'depot', nom:'Dépôt STLS', adresse:null, lignes:[{ bl:'DEMO01', destinataire:'M. et Mme MARTIN', labelNumber:'CDE-DEMO-1', colis:3 }, { bl:'DEMO02', destinataire:'SARL DURAND', labelNumber:'CDE-DEMO-2', colis:1 }], bls:['DEMO01','DEMO02'], totalColis:4 };
+  return { lien:{ version:1, actif:true }, bls:bls, events:[], hors:false, majLe:new Date().toISOString(),
+    tournee:{ tourneeId:'DÉMO', date:date, referentiel:{ heureDebut:'08:00', heureFin:'13:00' }, statut:'en_cours', livreurNom:'Chauffeur démo', vehicule:'Fourgon 20 m³', nbBL:2, version:1, modifications:[], kmPrevus:96,
+      agence:agence, enlevements:[depot],
+      etapes:[
+        { n:1, type:'agence', role:'depart', nom:'STLS', adresse:agence, chargerBLs:['DEMO01','DEMO02'], dechargerCollectes:[], lieuKey:'depot', heure:'08:00' },
+        { n:2, type:'livraison', bl:'DEMO01', heure:'09:15' },
+        { n:3, type:'livraison', bl:'DEMO02', heure:'11:10' },
+        { n:4, type:'agence', role:'retour', nom:'STLS', adresse:agence, chargerBLs:[], dechargerCollectes:[], lieuKey:'', heure:'12:40' }
+      ] } };
+}
+// l'exploitant ajoute une ramasse pendant la tournée : même effet qu'en vrai (bandeau, vibration, étape avant le retour agence)
+function demoAjouterRamasse(){
+  var t = S.tournee;
+  if((t.etapes||[]).some(function(e){ return e.lieuKey==='collecte_CDEMO'; })){ alert('La ramasse de démonstration est déjà ajoutée.'); return; }
+  t.version = (t.version||1)+1;
+  t.enlevements = (t.enlevements||[]).concat([{ lieuKey:'collecte_CDEMO', nom:'Menuiserie démo', adresse:{ adresse1:'Zone artisanale', cp:'83470', ville:'Saint-Maximin-la-Sainte-Baume' }, retourDepot:true, lignes:[{ bl:'', labelNumber:'CDEMO', colis:2 }], bls:[], totalColis:2 }]);
+  var i = t.etapes.findIndex(function(e){ return e.type==='agence' && e.role==='retour'; });
+  t.etapes.splice(i, 0, { n:i+1, type:'chargement', collecte:'CDEMO', lieuKey:'collecte_CDEMO' });
+  t.etapes.forEach(function(e, k){ e.n = k+1; });
+  t.modifications = [{ version:t.version, type:'ramasse', bl:'CDEMO — Menuiserie démo', le:new Date().toISOString() }];
+  try{ if(navigator.vibrate) navigator.vibrate([400,150,400]); }catch(e){}
+  render();
+}
+function demoBandeau(){
+  if(document.getElementById('demoBandeau')) return;
+  var d = document.createElement('div');
+  d.id = 'demoBandeau';
+  d.style.cssText = 'position:sticky;top:0;z-index:50;background:#5b3cc4;color:#fff;font-size:13px;font-weight:600;padding:8px 12px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;';
+  d.innerHTML = '<span style="flex:1;min-width:150px;">👁 Aperçu : tournée fictive, rien n\'est envoyé</span>'+
+    '<button id="demoRamasse" style="border:1px solid #fff;background:transparent;color:#fff;border-radius:8px;padding:4px 8px;font-size:12px;font-family:inherit;">+ Ramasse</button>'+
+    '<button id="demoReset" style="border:1px solid #fff;background:#fff;color:#5b3cc4;border-radius:8px;padding:4px 8px;font-size:12px;font-family:inherit;font-weight:700;">Recommencer</button>';
+  document.body.insertBefore(d, document.body.firstChild);
+  document.getElementById('demoRamasse').addEventListener('click', demoAjouterRamasse);
+  document.getElementById('demoReset').addEventListener('click', function(){ demoNettoyer(); location.reload(); });
+}
+function demoNettoyer(){
+  try{ Object.keys(localStorage).filter(function(k){ return /^stls_livreur_/.test(k) && /_DEMO$/.test(k); }).forEach(function(k){ localStorage.removeItem(k); }); }catch(e){}
+}
+function demarrerDemo(){
+  token = 'DEMO';
+  demoNettoyer();                                      // chaque ouverture repart d'une tournée vierge
+  envoyerEvenement = async function(){ return true; };  // rien ne part vers la base
+  ecrireEvenement = async function(){ return true; };
+  relevePosition = function(){ return Promise.resolve({ indisponible:false, latitude:43.4535, longitude:5.8612, precision:12 }); };
+  tokensPending = function(){ return []; };
+  S = demoTournee();
+  ls(cleVue(), '1');
+  demoBandeau();
+  render();
+}
+
 async function demarrer(){
+  if(DEMO){ demarrerDemo(); return; }
   token = lireToken();
   if(!token){ afficherMessage('Lien absent', 'Ouvre le lien reçu par WhatsApp pour accéder à ta tournée.'); return; }
   try{ firebase.initializeApp(firebaseConfig); db = firebase.firestore(); }
@@ -1290,7 +1353,7 @@ async function demarrer(){
   await charger();
   demarrerVeille();
 }
-if('serviceWorker' in navigator && /^https?:$/.test(location.protocol)){
+if(!DEMO && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)){
   window.addEventListener('load', function(){ navigator.serviceWorker.register('sw.js').catch(function(){}); });
 }
 demarrer();
