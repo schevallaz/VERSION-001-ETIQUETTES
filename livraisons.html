@@ -575,7 +575,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0064';
+var APP_VERSION = '2026.0065';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -4212,6 +4212,7 @@ function renderTourneesPlanifiees(){
         h += '<div class="sub" style="color:#e8792e;">🟠 Dérogation BL '+escapeHtml(d.bl)+' : '+escapeHtml(d.motif)+' <span style="color:var(--ink-soft);">(par '+escapeHtml(d.par||'?')+')</span></div>';
       });
       if(planCtlOpen[inst.id]) h += renderControleHtml(inst);
+      h += equipeHtml(inst);
       h += envoiHtml(inst);
 
       if(inst.feuilleRoute && inst.feuilleRoute.etapes){
@@ -4343,6 +4344,11 @@ function renderTourneesPlanifiees(){
     var sel = card.querySelector('.env-livreur'), livId = sel.value;
     var tel = card.querySelector('.env-tel').value.trim();
     if(!livId){ banner('Choisis le livreur'); return; }
+    var pbEq = equipeProblemes(inst);
+    if(pbEq.length){ banner('Complète l\'équipe de la tournée avant l\'envoi : '+pbEq.join(' · ')); return; }
+    if((equipeMembres(inst)[0]||{}).id !== livId && !confirm('Le lien part à une autre personne que le chauffeur de l\'équipe ('+((equipeMembres(inst)[0]||{}).nom||'?')+'). Continuer ?')) return;
+    var livSel = (state.base.livreurs||[]).find(function(l){ return l.id===livId; });
+    if(livSel && livSel.actif===false){ banner(livSel.nom+' est inactif : il ne peut pas recevoir de tournée'); return; }
     if(tel.replace(/\D/g,'').length < 9){ banner('Saisis le numéro de téléphone du livreur (pour WhatsApp)'); return; }
     if(!card.querySelector('.env-vehicule').value){ banner('Choisis le véhicule attribué à la tournée (immatriculation)'); return; }
     var liv = (state.base.livreurs||[]).find(function(l){ return l.id===livId; }) || { id: livId, nom: sel.options[sel.selectedIndex].text };
@@ -4526,7 +4532,7 @@ function snapshotLivreur(inst, version, modifications){
   var l = inst.livreur || {}, ref = inst.referentiel || {};
   return {
     tournee: { tourneeId: inst.tourneeId, date: inst.date, referentiel: { type: ref.type||'', heureDebut: ref.heureDebut||'', heureFin: ref.heureFin||'' },
-      statut: inst.statut, livreurNom: l.nom||'', vehicule: inst.vehicule||'', nbBL: bons.length, version: version, publieLe: new Date().toISOString(), modifications: modifications||[],
+      statut: inst.statut, livreurNom: l.nom||'', vehicule: inst.vehicule||'', typeTournee: equipeType(inst), equipe: equipeMembres(inst).filter(function(m){ return m && m.nom; }).map(function(m){ return m.nom; }), nbBL: bons.length, version: version, publieLe: new Date().toISOString(), modifications: modifications||[],
       enlevements: calculerEnlevements(bons).concat(frLieuxRetour(inst)), etapes: frEtapesLivreur(inst, bons), kmPrevus: (inst.feuilleRoute && inst.feuilleRoute.kmPrevus) || null,
       agence: snapAgence(), heureDepartPrevue: heureDepartPrevueInst(inst), lieuxDepart: snapLieuxDepart() },
     bls: bons.map(function(b, i){
@@ -4606,6 +4612,101 @@ async function republierSiLien(inst, type, bl){
   await saveInstance(inst);
 }
 
+// ---------- équipe de la tournée : 1 à 3 personnes selon le type (LV1 = 1, LV2 = 2, LV3 = 3, LIM = 1, 2 ou 3) ----------
+// Les personnes se choisissent parmi les livreurs ACTIFS de Paramètres › Livreurs ; la première est le chauffeur
+// (celui qui reçoit le lien de l'appli). Une même personne ne peut être ni deux fois dans l'équipe, ni sur deux tournées le même jour.
+function equipeTypeDefaut(inst){
+  var types = prestaTypes(state.base.prestationTypes), best = null;
+  bonsDeInstance(inst).forEach(function(b){
+    var t = prestaTrouver(state.base.prestationTypes, prestaEffective(b)); if(!t) return;
+    if(!best || (t.montage && !best.montage) || (!!t.montage === !!best.montage && (t.personnes||1) > (best.personnes||1))) best = t;
+  });
+  return (best || types[0] || { code:'LV1' }).code;
+}
+function equipeType(inst){ return (inst.equipe && inst.equipe.type) || equipeTypeDefaut(inst); }
+function equipeVariable(code){ var t = prestaTrouver(state.base.prestationTypes, code); return !!(t && t.montage); }
+function equipeNb(inst){
+  var code = equipeType(inst), t = prestaTrouver(state.base.prestationTypes, code), n;
+  if(equipeVariable(code)) n = (inst.equipe && inst.equipe.type===code && inst.equipe.nb) || (t && t.personnes) || 2;
+  else n = (t && t.personnes) || 1;
+  return Math.max(1, Math.min(3, n));
+}
+function equipeMembres(inst){ return ((inst.equipe && inst.equipe.membres) || []).slice(0, equipeNb(inst)); }
+function equipeLivreur(id){ return (state.base.livreurs||[]).find(function(l){ return l.id===id; }) || null; }
+function equipeOccupes(inst){   // livreur -> tournée du même jour où il est déjà affecté
+  var r = {};
+  state.instances.forEach(function(o){
+    if(o.id===inst.id || o.date!==inst.date || o.statut==='annulee') return;
+    equipeMembres(o).forEach(function(m){ if(m && m.id) r[m.id] = o.tourneeId; });
+  });
+  return r;
+}
+function equipeProblemes(inst){
+  var m = equipeMembres(inst), n = equipeNb(inst), pb = [], occ = equipeOccupes(inst);
+  for(var i = 0; i < n; i++){
+    var x = m[i];
+    if(!x || !x.id){ pb.push((i===0 ? 'chauffeur' : 'équipier '+(i+1))+' à choisir'); continue; }
+    var l = equipeLivreur(x.id);
+    if(!l) pb.push(x.nom+' n\'existe plus dans les livreurs');
+    else if(l.actif===false) pb.push(l.nom+' est inactif : à remplacer');
+    if(occ[x.id]) pb.push(x.nom+' est déjà sur la tournée '+occ[x.id]);
+  }
+  return pb;
+}
+function equipeTexte(inst){ return equipeMembres(inst).filter(function(m){ return m && m.nom; }).map(function(m, i){ return m.nom+(i===0 ? ' (chauffeur)' : ''); }).join(', '); }
+function equipeHtml(inst){
+  if(inst.statut==='annulee') return '';
+  var code = equipeType(inst), n = equipeNb(inst), m = equipeMembres(inst), idA = escapeHtml(inst.id), occ = equipeOccupes(inst);
+  var fige = inst.statut==='terminee', pb = equipeProblemes(inst), def = equipeTypeDefaut(inst);
+  var sel = 'style="padding:7px 9px;border:1px solid var(--line-strong);border-radius:8px;font-size:14px;background:#fff;max-width:100%;"';
+  var h = '<div style="margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:#faf9f4;">'+
+    '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;"><strong>👥 Équipe</strong>'+
+    '<select class="eq-type" data-id="'+idA+'" '+sel+(fige ? ' disabled' : '')+'>'+prestaTypes(state.base.prestationTypes).filter(function(t){ return t.actif!==false || t.code===code; }).map(function(t){
+      var nb = t.montage ? '1 à 3 pers.' : (t.personnes||1)+' pers.';
+      return '<option value="'+escapeHtml(t.code)+'"'+(t.code===code ? ' selected' : '')+'>'+escapeHtml(t.code+' — '+nb)+'</option>'; }).join('')+'</select>'+
+    (equipeVariable(code) ? '<select class="eq-nb" data-id="'+idA+'" '+sel+(fige ? ' disabled' : '')+'>'+[1,2,3].map(function(k){ return '<option value="'+k+'"'+(k===n ? ' selected' : '')+'>'+k+' personne'+(k>1?'s':'')+'</option>'; }).join('')+'</select>' : '')+
+    (code!==def ? '<span style="font-size:12px;color:var(--ink-soft);">(les BL demandent '+escapeHtml(def)+')</span>' : '')+'</div>';
+  var actifs = (state.base.livreurs||[]).filter(function(l){ return l.actif!==false; }).sort(function(a, b){ return (a.nom||'').localeCompare(b.nom||'', 'fr'); });
+  h += '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;">';
+  for(var i = 0; i < n; i++){
+    var cur = m[i] && m[i].id, autres = m.filter(function(x, j){ return j!==i && x && x.id; }).map(function(x){ return x.id; });
+    var curL = cur && equipeLivreur(cur);
+    h += '<label style="display:flex;flex-direction:column;font-size:12px;color:var(--ink-soft);gap:2px;">'+(i===0 ? '🚚 Chauffeur' : '👤 Équipier '+(i+1))+
+      '<select class="eq-membre" data-id="'+idA+'" data-slot="'+i+'" '+sel+(fige ? ' disabled' : '')+'><option value="">— Choisir —</option>'+
+      (cur && (!curL || curL.actif===false) ? '<option value="'+escapeHtml(cur)+'" selected disabled>'+escapeHtml(m[i].nom||'?')+' (inactif)</option>' : '')+
+      actifs.map(function(l){
+        var pris = autres.indexOf(l.id)>=0, ailleurs = occ[l.id];
+        return '<option value="'+escapeHtml(l.id)+'"'+(l.id===cur ? ' selected' : '')+(pris || (ailleurs && l.id!==cur) ? ' disabled' : '')+'>'+escapeHtml(l.nom)+(pris ? ' (déjà dans l\'équipe)' : (ailleurs ? ' (sur '+ailleurs+')' : ''))+'</option>';
+      }).join('')+'</select></label>';
+  }
+  h += '</div>';
+  if(!actifs.length) h += '<div style="color:#c0392b;font-size:13px;margin-top:4px;">Aucun livreur actif : active-les dans Paramètres › Livreurs.</div>';
+  if(pb.length) h += '<div style="color:#c0392b;font-size:13px;margin-top:4px;">⚠ '+escapeHtml(pb.join(' · '))+'</div>';
+  return h+'</div>';
+}
+async function equipeEnregistrer(inst, eq){
+  var avant = equipeTexte(inst);
+  inst.equipe = eq;
+  var apres = equipeTexte(inst);
+  if(apres !== avant) inst.historique = (inst.historique||[]).concat([{ action: 'equipe', equipe: apres, type: eq.type, par: currentIdentity(), le: new Date().toISOString() }]);
+  await saveInstance(inst);
+  if(inst.lienActif && apres !== avant) await republierSiLien(inst, 'equipe');
+  renderTourneesPlanifiees();
+}
+document.addEventListener('change', async function(ev){
+  var t = ev.target; if(!t.classList || !(t.classList.contains('eq-type') || t.classList.contains('eq-nb') || t.classList.contains('eq-membre'))) return;
+  var inst = state.instances.find(function(x){ return x.id===t.getAttribute('data-id'); }); if(!inst) return;
+  var eq = { type: equipeType(inst), nb: equipeNb(inst), membres: ((inst.equipe && inst.equipe.membres) || []).slice() };
+  if(t.classList.contains('eq-type')){ eq.type = t.value; var ty = prestaTrouver(state.base.prestationTypes, t.value); eq.nb = Math.max(1, Math.min(3, (ty && ty.personnes) || 1)); }
+  else if(t.classList.contains('eq-nb')) eq.nb = parseInt(t.value, 10) || 1;
+  else {
+    var slot = parseInt(t.getAttribute('data-slot'), 10), l = equipeLivreur(t.value);
+    eq.membres[slot] = l ? { id: l.id, nom: l.nom, telephone: l.telephone||'' } : null;
+  }
+  eq.membres = eq.membres.slice(0, 3);
+  await equipeEnregistrer(inst, eq);
+});
+
 function envoiHtml(inst){
   var lien = (inst.envois||[]).filter(function(e){ return e.token===inst.lienActif; })[0];
   var peutEnvoyer = ['validee','en_cours'].indexOf(inst.statut) >= 0;
@@ -4632,8 +4733,9 @@ function envoiHtml(inst){
       var sel = 'style="width:100%;padding:10px 11px;border:1px solid var(--line-strong);border-radius:9px;font-size:15px;background:#fff;"';
       h += livreurs.length ? '' : '<div style="color:#c0392b;margin-bottom:6px;">Aucun livreur : ajoute-en dans Paramètres → Livreurs et véhicules.</div>';
       h += '<div class="field"><label>Livreur</label><select class="env-livreur" '+sel+'><option value="">— Choisir —</option>'+
-        livreurs.map(function(l){ return '<option value="'+escapeHtml(l.id)+'" data-tel="'+escapeHtml(l.telephone||'')+'">'+escapeHtml(l.nom)+'</option>'; }).join('')+'</select></div>'+
-        '<div class="field"><label>Téléphone (WhatsApp)</label><input type="tel" class="env-tel" inputmode="tel" placeholder="06 12 34 56 78"></div>'+
+        livreurs.map(function(l){ var ch = equipeMembres(inst)[0]; return '<option value="'+escapeHtml(l.id)+'" data-tel="'+escapeHtml(l.telephone||'')+'"'+(ch && ch.id===l.id ? ' selected' : '')+'>'+escapeHtml(l.nom)+'</option>'; }).join('')+'</select></div>'+
+        '<div class="field"><label>Téléphone (WhatsApp)</label><input type="tel" class="env-tel" inputmode="tel" placeholder="06 12 34 56 78" value="'+escapeHtml(((equipeLivreur((equipeMembres(inst)[0]||{}).id)||{}).telephone)||'')+'"></div>'+
+        (equipeProblemes(inst).length ? '<div style="color:#c0392b;font-size:13px;margin-bottom:6px;">⚠ Équipe incomplète : '+escapeHtml(equipeProblemes(inst).join(' · '))+'</div>' : '<div style="font-size:13px;margin-bottom:6px;">👥 Équipe : '+escapeHtml(equipeTexte(inst))+'</div>')+
         '<div class="field"><label>Véhicule attribué (immatriculation, obligatoire)</label><select class="env-vehicule" '+sel+'><option value="">— Choisir —</option>'+
         vehicules.map(function(v){ var lib = v.immat+(v.libelle?' — '+v.libelle:''), pre = vehiculePrevuInst(inst); return '<option value="'+escapeHtml(lib)+'"'+(pre && pre.id===v.id ? ' selected' : '')+'>'+escapeHtml(lib)+'</option>'; }).join('')+'</select>'+
         (vehicules.length ? '' : '<div style="color:#c0392b;margin-top:4px;">Aucun véhicule : ajoute-les dans Paramètres → Livreurs et véhicules.</div>')+'</div>'+

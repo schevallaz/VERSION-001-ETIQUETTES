@@ -337,6 +337,10 @@ function ecartDepart(){
   var prevu = new Date(d+'T'+h+':00'); if(isNaN(prevu)) return null;
   return Math.round((Date.now() - prevu.getTime())/60000);
 }
+function equipeLigneHtml(t){   // équipe affectée par l'exploitation (LV2, LV3, LIM : plusieurs personnes)
+  var e = (t.equipe||[]).filter(Boolean);
+  return e.length > 1 ? '<div class="sous">👥 Équipe '+esc(t.typeTournee||'')+' : <strong>'+esc(e.join(', '))+'</strong></div>' : '';
+}
 function demPosLieu(){ var p = demLieu.pos; return p && !p.indisponible ? { lat:p.latitude, lon:p.longitude } : null; }
 function demChoixParDefaut(){
   // le point GPS du téléphone est retenu, sauf s'il tombe sur un lieu enregistré (à moins de 500 m) : on retient alors ce lieu
@@ -352,7 +356,7 @@ function ecranDemarrageHtml(t){
   var h = '<div class="brand">STLS · Ma tournée</div>'+
     '<div class="titre">TOURNÉE '+esc(t.tourneeId)+'</div>'+
     '<div class="sous">'+esc(fmtDateLong(t.date))+(t.referentiel && t.referentiel.heureDebut ? ' · '+esc(t.referentiel.heureDebut)+'–'+esc(t.referentiel.heureFin) : '')+'</div>'+
-    '<div class="sous">Livreur : <strong>'+esc(t.livreurNom||'—')+'</strong></div>';
+    equipeLigneHtml(t)+'<div class="sous">Livreur : <strong>'+esc(t.livreurNom||'—')+'</strong></div>';
   h += '<div class="card"><div class="lbl">🕒 Départ prévu par l\'exploitation</div>'+
     '<div style="font-size:22px;font-weight:800;">'+(prevu ? esc(prevu) : '—')+'</div>'+
     (ec===null ? '' : '<div class="ligne" style="font-weight:700;color:'+(ec > 0 ? '#c0392b' : (ec < 0 ? '#1f6fb2' : 'var(--accent)'))+';">'+
@@ -420,7 +424,7 @@ function renderEcranLivraisons(){
   var h = fraisBtnHtml()+reglagesBtnHtml()+'<div class="brand">STLS · Ma tournée</div>'+
     '<div class="titre">TOURNÉE '+esc(t.tourneeId)+'</div>'+
     '<div class="sous">'+esc(fmtDateLong(t.date))+(t.referentiel && t.referentiel.heureDebut ? ' · '+esc(t.referentiel.heureDebut)+'–'+esc(t.referentiel.heureFin) : '')+'</div>'+
-    '<div class="sous">Livreur : <strong>'+esc(t.livreurNom||'—')+'</strong>'+(t.vehicule ? ' · '+esc(t.vehicule) : '')+'</div>';
+    equipeLigneHtml(t)+'<div class="sous">Livreur : <strong>'+esc(t.livreurNom||'—')+'</strong>'+(t.vehicule ? ' · '+esc(t.vehicule) : '')+'</div>';
   h += reglagesHtml()+fraisHtml();
   if(S.hors) h += '<div class="bandeau warn">Hors connexion — données du '+esc(S.majLe ? fmtDate(S.majLe)+' '+new Date(S.majLe).toTimeString().slice(0,5) : '?')+'. Elles se mettront à jour au retour du réseau.</div>';
   h += '<div class="sync-badge" id="syncBadge"></div>';
@@ -507,7 +511,7 @@ function renderEcranFeuille(){
   var h = fraisBtnHtml()+reglagesBtnHtml()+'<div class="brand">STLS · Ma tournée</div>'+
     '<div class="titre">TOURNÉE '+esc(t.tourneeId)+'</div>'+
     '<div class="sous">'+esc(fmtDateLong(t.date))+(t.referentiel && t.referentiel.heureDebut ? ' · '+esc(t.referentiel.heureDebut)+'–'+esc(t.referentiel.heureFin) : '')+'</div>'+
-    '<div class="sous">Livreur : <strong>'+esc(t.livreurNom||'—')+'</strong>'+(t.vehicule ? ' · '+esc(t.vehicule) : '')+(t.kmPrevus ? ' · '+esc(String(t.kmPrevus).replace('.', ','))+' km prévus' : '')+'</div>';
+    equipeLigneHtml(t)+'<div class="sous">Livreur : <strong>'+esc(t.livreurNom||'—')+'</strong>'+(t.vehicule ? ' · '+esc(t.vehicule) : '')+(t.kmPrevus ? ' · '+esc(String(t.kmPrevus).replace('.', ','))+' km prévus' : '')+'</div>';
   h += reglagesHtml()+fraisHtml();
   if(S.hors) h += '<div class="bandeau warn">Hors connexion — données du '+esc(S.majLe ? fmtDate(S.majLe)+' '+new Date(S.majLe).toTimeString().slice(0,5) : '?')+'. Elles se mettront à jour au retour du réseau.</div>';
   h += '<div class="sync-badge" id="syncBadge"></div>';
@@ -1672,7 +1676,7 @@ function demoTournee(){
   var depot = { lieuKey:'depot', nom:'Dépôt STLS', adresse:null, lignes:[{ bl:'DEMO01', destinataire:'M. et Mme MARTIN', labelNumber:'CDE-DEMO-1', colis:3 }, { bl:'DEMO02', destinataire:'SARL DURAND', labelNumber:'CDE-DEMO-2', colis:1 }], bls:['DEMO01','DEMO02'], totalColis:4 };
   return { lien:{ version:1, actif:true }, bls:bls, events:[], hors:false, majLe:new Date().toISOString(),
     tournee:{ tourneeId:'DÉMO', date:date, heureDepartPrevue:'08:00',
-      lieuxDepart:[ Object.assign({ cle:'agence_83' }, agence), { cle:'agence_13', nom:'Dépôt démo Marseille', adresse1:'10 rue du Port', cp:'13002', ville:'Marseille', lat:43.3, lon:5.37 } ], referentiel:{ heureDebut:'08:00', heureFin:'13:00' }, statut:'en_cours', livreurNom:'Chauffeur démo', vehicule:'AB-123-CD — Fourgon 20 m³', nbBL:2, version:1, modifications:[], kmPrevus:96,
+      lieuxDepart:[ Object.assign({ cle:'agence_83' }, agence), { cle:'agence_13', nom:'Dépôt démo Marseille', adresse1:'10 rue du Port', cp:'13002', ville:'Marseille', lat:43.3, lon:5.37 } ], referentiel:{ heureDebut:'08:00', heureFin:'13:00' }, statut:'en_cours', livreurNom:'Chauffeur démo', vehicule:'AB-123-CD — Fourgon 20 m³', typeTournee:'LV2', equipe:['Chauffeur démo', 'Équipier démo'], nbBL:2, version:1, modifications:[], kmPrevus:96,
       agence:agence, enlevements:[depot],
       etapes:[
         { n:1, type:'agence', role:'depart', nom:'STLS', adresse:agence, chargerBLs:['DEMO01','DEMO02'], dechargerCollectes:[], lieuKey:'depot', heure:'08:00' },
