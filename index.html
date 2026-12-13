@@ -1599,6 +1599,11 @@
     </div>
     </div>
     <div class="submodule-content" id="sub-parametres-tournees" style="display:none;">
+    <div class="card">
+      <h2>⏱ Démarrage des tournées</h2>
+      <p class="hint" style="margin:0 0 10px;">Quand le chauffeur active sa tournée, l'heure réelle est comparée à l'heure de départ prévue sur la tournée. Un retard au-delà du seuil ou une avance ajoute une ligne visible dans Livraisons (suivi des tournées et tournées planifiées).</p>
+      <div id="demarrageParamCorps"><div class="hint">Chargement…</div></div>
+    </div>
     <div class="card" id="tourneesListCard">
       <h2>🚚🛣️ Tournées de livraisons</h2>
       <p class="hint" style="margin:0 0 12px;">Référentiel des tournées, utilisé ensuite par Gestion Livraisons pour affecter automatiquement les Bons de Livraison.</p>
@@ -13253,6 +13258,7 @@ function showSubmoduleGrid(prefix){
 function showSubmodule(prefix, key){
   if(prefix==='parametres' && key==='deconnexion') connectesOuvrir(); else connectesFermer();
   if(prefix==='parametres' && key==='apercuchauffeur') apercuChauffeurOuvrir(false);
+  if(prefix==='parametres' && key==='tournees') renderDemarrageParam();
   var grid = document.getElementById(prefix+'TileGrid');
   if(grid) grid.style.display = 'none';
   var backRow = document.querySelector('.submodule-back-row[data-prefix="'+prefix+'"]');
@@ -14649,7 +14655,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0153';
+var APP_VERSION = '2026.0154';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
@@ -15145,6 +15151,29 @@ async function refreshGlobalConfigFromServer(){
     return false;
   }catch(e){ console.error('Firestore refreshGlobalConfigFromServer error', e); state.lastGlobalConfigError = (e && e.code) || 'erreur'; return false; }
 }
+
+// ---------- démarrage des tournées : seuil de retard (minutes) au-delà duquel un retard est signalé ----------
+async function renderDemarrageParam(){
+  var el = document.getElementById('demarrageParamCorps'); if(!el) return;
+  var seuil = 0;
+  try{ if(fsReady()){ var sn = await configDocRef.get(); var d = sn.exists ? (sn.data().demarrageTournee || {}) : {}; if(typeof d.seuilRetardMin === 'number') seuil = d.seuilRetardMin; } }catch(e){ console.error('démarrage des tournées', e); }
+  var admin = !!state.isAdmin;
+  el.innerHTML = '<div class="field"><label for="demSeuilRetard">Seuil de retard (minutes)</label>'+
+    '<input type="number" id="demSeuilRetard" min="0" max="240" step="1" value="'+seuil+'"'+(admin ? '' : ' disabled')+' style="max-width:140px;">'+
+    '<div class="hint" style="font-size:12px;margin-top:3px;">0 = tout retard est signalé dès la première minute. Exemple : 10 = un départ jusqu\'à 10 min après l\'heure prévue reste « à l\'heure ». Une avance est toujours signalée.</div></div>'+
+    (admin ? '<div class="btn-row"><button type="button" class="btn accent" id="btnDemSeuil" style="width:100%;">Enregistrer le seuil</button></div>' : '<div class="hint">Seul un administrateur peut modifier ce réglage.</div>')+
+    '<div id="demSeuilMsg" style="margin-top:8px;font-size:12.5px;"></div>';
+}
+document.addEventListener('click', async function(ev){
+  if(!ev.target.closest || !ev.target.closest('#btnDemSeuil')) return;
+  var msg = document.getElementById('demSeuilMsg'), v = parseInt(document.getElementById('demSeuilRetard').value, 10);
+  if(!state.isAdmin){ msg.textContent = 'Réservé aux administrateurs'; return; }
+  if(isNaN(v) || v < 0 || v > 240){ msg.style.color = 'var(--danger)'; msg.textContent = 'Indique un nombre de minutes entre 0 et 240.'; return; }
+  try{
+    await configDocRef.set({ demarrageTournee: { seuilRetardMin: v } }, { merge: true });
+    msg.style.color = 'var(--accent)'; msg.textContent = '✓ Seuil enregistré : '+v+' min. Appliqué au prochain chargement de Livraisons.';
+  }catch(e){ msg.style.color = 'var(--danger)'; msg.textContent = '⚠ Enregistrement impossible ('+((e && e.code) || 'erreur')+')'; }
+});
 
 // ---------- aperçu de l'appli chauffeur : livreur/index.html en mode démo (tournée fictive, aucune écriture) ----------
 function apercuChauffeurOuvrir(recommencer){

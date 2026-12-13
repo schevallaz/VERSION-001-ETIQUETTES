@@ -575,7 +575,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0060';
+var APP_VERSION = '2026.0061';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1693,7 +1693,10 @@ async function suiviSynchroDemarrage(){
     var dem = suiviEvents(inst).find(function(e){ return SUIVI_EVT_NEUTRES.indexOf(e.type) < 0; });
     if(!dem) continue;
     suiviSynchroEnCours[inst.id] = true;
-    try{ await transitionInstance(inst, 'en_cours', { demarrePar: (inst.livreur||{}).nom || 'Chauffeur', demarreLe: dem.dateHeureAppareil || new Date().toISOString() }, 'demarrage_livreur'); }
+    var extra = { demarrePar: (inst.livreur||{}).nom || 'Chauffeur', demarreLe: dem.dateHeureAppareil || new Date().toISOString() };
+    var di = demarrageInfo(inst);   // ligne d'écart conservée sur la tournée (retard ou avance) même si les événements ne sont plus lus
+    if(di) extra.demarrageChauffeur = { le: di.le, prevu: di.prevu, ecartMin: di.ecart, type: di.type, seuilMin: di.seuil, lieu: di.lieu };
+    try{ await transitionInstance(inst, 'en_cours', extra, 'demarrage_livreur'); }
     catch(e){ console.error('synchro démarrage', e); }
   }
 }
@@ -1732,6 +1735,7 @@ function suiviCarteHtml(inst, phase){
       '<div class="btn-row"><button type="button" class="btn ghost" data-suivi-ouvrir="'+id+'" style="width:100%;">Voir la tournée (renvoyer le lien)</button></div>';
   } else {
     var nbL = 0, nbE = 0;
+    h += demarrageLigneHtml(inst);
     h += '<table class="fact-tab suivi-tab"><thead><tr><th>BL</th><th>Contremarque</th><th>Avancement</th>'+(phase === 'retour' ? '<th>Décision</th>' : '')+'<th></th></tr></thead><tbody>'+bons.map(function(b){
       var r = suiviResultatBL(b, evs), mine = evs.filter(function(e){ return e.bl === b.numero; });
       if(r && r.etat === 'livre') nbL++; if(r && r.etat === 'echec') nbE++;
@@ -1759,6 +1763,37 @@ function suiviCarteHtml(inst, phase){
   }
   return h+'</div>';
 }
+// ---------- démarrage par le chauffeur : lieu de départ et écart (retard / avance) avec l'heure prévue ----------
+function fmtEcartMin(m){ m = Math.abs(m); return m < 60 ? m+' min' : Math.floor(m/60)+' h '+String(m%60).padStart(2,'0'); }
+function demarrageInfo(inst){
+  var ev = suiviEvents(inst).find(function(e){ return e.type === 'tournee_demarree_livreur'; }), dc = inst.demarrageChauffeur || null;
+  if(!ev && !dc) return null;
+  var le = ev ? ev.dateHeureAppareil : dc.le, prevu = (ev && ev.heureDepartPrevue) || (dc && dc.prevu) || heureDepartPrevueInst(inst);
+  var lieu = (ev && ev.lieuDepart) || (dc && dc.lieu) || null;
+  if(lieu && lieu.type === 'gps' && typeof lieu.lat !== 'number' && ev && typeof ev.latitude === 'number'){ lieu = Object.assign({}, lieu, { lat: ev.latitude, lon: ev.longitude }); }
+  var ecart = null;
+  if(prevu && inst.date && le){ var p = new Date(inst.date+'T'+prevu+':00'), r = new Date(le); if(!isNaN(p) && !isNaN(r)) ecart = Math.round((r - p)/60000); }
+  var seuil = (state.base && typeof state.base.seuilRetardDemarrage === 'number') ? state.base.seuilRetardDemarrage : 0;
+  var type = ecart === null ? '' : (ecart > seuil ? 'retard' : (ecart < 0 ? 'avance' : 'heure'));
+  return { le: le, prevu: prevu, ecart: ecart, seuil: seuil, type: type, lieu: lieu };
+}
+function demarrageLieuTexte(l){
+  if(!l) return '';
+  if(l.type === 'gps') return 'position GPS du téléphone'+(typeof l.lat === 'number' ? ' (<a href="https://www.google.com/maps?q='+l.lat+','+l.lon+'" target="_blank" rel="noopener" style="color:var(--accent);">voir sur la carte</a>)' : ' (indisponible)');
+  return escapeHtml(l.nom || 'lieu enregistré')+(l.ville ? ' — '+escapeHtml(l.ville) : '')+(typeof l.distanceGpsM === 'number' ? ' <small style="color:var(--ink-soft);">(GPS à '+(l.distanceGpsM < 1000 ? l.distanceGpsM+' m' : (l.distanceGpsM/1000).toFixed(1).replace('.', ',')+' km')+')</small>' : '');
+}
+// ligne ajoutée à la tournée dès que le chauffeur l'active : retard, avance ou à l'heure, avec le lieu de départ
+function demarrageLigneHtml(inst){
+  var d = demarrageInfo(inst); if(!d) return '';
+  var heureReelle = d.le ? new Date(d.le).toTimeString().slice(0, 5) : '?';
+  var st = { retard: ['#c0392b', '#fdecea', '⏱ RETARD AU DÉMARRAGE : +'+fmtEcartMin(d.ecart||0)],
+    avance: ['#1f6fb2', '#e8f1fb', '⏩ DÉMARRAGE EN AVANCE : '+fmtEcartMin(d.ecart||0)],
+    heure: ['#1e8e3e', '#e9f6ee', '✓ Démarrage à l\'heure'+(d.ecart > 0 ? ' (+'+d.ecart+' min, sous le seuil de '+d.seuil+' min)' : '')] }[d.type] || ['var(--ink)', '#f5f4ee', '▶ Tournée activée par le chauffeur'];
+  return '<div style="margin:6px 0;padding:7px 10px;border-radius:8px;background:'+st[1]+';border-left:4px solid '+st[0]+';font-size:13px;">'+
+    '<div style="font-weight:700;color:'+st[0]+';">'+st[2]+'</div>'+
+    '<div style="color:var(--ink);">Prévu '+escapeHtml(d.prevu || '—')+' · activée à '+escapeHtml(heureReelle)+(d.lieu ? ' · 📍 Départ : '+demarrageLieuTexte(d.lieu) : '')+'</div></div>';
+}
+
 // ---------- retour agence du chauffeur et ramasses ajoutées sur son trajet de retour ----------
 function suiviDernier(evs, type){ return evs.filter(function(e){ return e.type === type; }).slice(-1)[0] || null; }
 function suiviEtatRetour(evs){
@@ -4097,6 +4132,7 @@ function renderTourneesPlanifiees(){
         '<span style="color:'+st.color+';font-weight:700;font-size:12.5px;">'+st.icon+' '+st.label+'</span></div>'+
         '<div class="sub">'+escapeHtml((TOURNEE_TYPE_LABELS[ref.type]||ref.type||'')+' '+(ref.heureDebut||'')+'–'+(ref.heureFin||''))+' · <strong>'+bons.length+' BL · '+kg.toFixed(1)+' kg · '+colis+' colis</strong>'+(enCours || inst.statut==='terminee' ? ' · '+nLivres+'/'+bons.length+' livré'+(nLivres>1?'s':'') : '')+'</div>';
       if(inst.validePar && ['validee','en_cours','terminee'].indexOf(inst.statut) >= 0) h += '<div class="sub" style="color:var(--ink-soft);">✅ Validée par '+escapeHtml(inst.validePar)+' le '+escapeHtml(fmtDate((inst.valideLe||'').slice(0,10)))+'</div>';
+      h += demarrageLigneHtml(inst);
       if(inst.statut==='annulee' && inst.annulation) h += '<div class="sub" style="color:#c0392b;">⛔ Annulée : '+escapeHtml(inst.annulation.motif||'')+' (par '+escapeHtml(inst.annulation.par||'?')+')</div>';
       if(imp.length) h += '<div class="sub" style="color:#c0392b;font-weight:700;">🔴 LIVRAISON IMPÉRATIVE : '+imp.map(function(b){ return 'BL '+escapeHtml(b.numero)+' ('+escapeHtml(fmtDate(b.dateImperative||inst.date))+')'+((b.dateImperative && b.dateImperative!==inst.date) ? ' — DATE NON RESPECTÉE' : ''); }).join(' · ')+'</div>';
       (inst.derogations||[]).forEach(function(d){
@@ -4393,6 +4429,15 @@ function snapAgence(){
   return { nom: a.name||state.agencyName||'', adresse1: a.adresse1||'', cp: a.cp||'', ville: a.ville||'',
     lat: typeof a.lat==='number' ? a.lat : null, lon: typeof a.lon==='number' ? a.lon : null };
 }
+// heure de départ prévue par l'exploitant (feuille de route, sinon début de la tournée du référentiel)
+function heureDepartPrevueInst(inst){ return ((inst.feuilleRoute||{}).params||{}).heureDepart || (inst.referentiel||{}).heureDebut || ''; }
+// lieux de départ enregistrés : les dépôts ayant une adresse, celui de la tournée en premier
+function snapLieuxDepart(){
+  var code = state.currentAgencyCode;
+  return (state.agenciesList||[]).filter(function(a){ return a.adresse1 || typeof a.lat==='number'; }).sort(function(a, b){ return (a.code===code ? -1 : 0) - (b.code===code ? -1 : 0); }).map(function(a){
+    return { cle: 'agence_'+a.code, nom: a.name||a.code, adresse1: a.adresse1||'', cp: a.cp||'', ville: a.ville||'', lat: typeof a.lat==='number' ? a.lat : null, lon: typeof a.lon==='number' ? a.lon : null };
+  });
+}
 function snapCoordsBL(b){
   try{ var a = livAdresseBL(b), g = a && livGeoCache()[a.cle]; if(g && typeof g.lat==='number' && !g.approx) return { lat: g.lat, lon: g.lon }; }catch(e){}
   return { lat: null, lon: null };
@@ -4409,7 +4454,7 @@ function snapshotLivreur(inst, version, modifications){
     tournee: { tourneeId: inst.tourneeId, date: inst.date, referentiel: { type: ref.type||'', heureDebut: ref.heureDebut||'', heureFin: ref.heureFin||'' },
       statut: inst.statut, livreurNom: l.nom||'', vehicule: inst.vehicule||'', nbBL: bons.length, version: version, publieLe: new Date().toISOString(), modifications: modifications||[],
       enlevements: calculerEnlevements(bons).concat(frLieuxRetour(inst)), etapes: frEtapesLivreur(inst, bons), kmPrevus: (inst.feuilleRoute && inst.feuilleRoute.kmPrevus) || null,
-      agence: snapAgence() },
+      agence: snapAgence(), heureDepartPrevue: heureDepartPrevueInst(inst), lieuxDepart: snapLieuxDepart() },
     bls: bons.map(function(b, i){
       var adr = b.contremarqueAdresse || {}, r = b.rdv || {}, c = b.contraintes || {};
       return { numero: b.numero, ordre: i+1, client: bonClient(b), destinataire: b.contremarque||'',
@@ -4811,7 +4856,7 @@ var ENLEVEMENT_LABELS = { enlevement_effectue: 'Enlèvement effectué', enleveme
   colis_manquants: 'Colis manquants à l\'enlèvement', tournee_demarree_livreur: 'Tournée démarrée par le livreur' };
 EVT_LABELS.enlevement_effectue = '📦 Enlèvement effectué'; EVT_LABELS.enlevement_impossible = '🔴 Enlèvement impossible';
 EVT_LABELS.marchandise_abimee = '🟠 Marchandise abîmée signalée'; EVT_LABELS.photo_avarie_enlevement = '📷 Photo de l\'avarie';
-EVT_LABELS.colis_manquants = '🟠 Colis manquants signalés'; EVT_LABELS.tournee_demarree_livreur = '▶ Tournée démarrée par le livreur';
+EVT_LABELS.colis_manquants = '🟠 Colis manquants signalés'; EVT_LABELS.tournee_demarree_livreur = '▶ Tournée activée par le chauffeur';
 EVT_LABELS_PDF.enlevement_effectue = 'Enlèvement effectué'; EVT_LABELS_PDF.enlevement_impossible = 'Enlèvement impossible';
 EVT_LABELS_PDF.marchandise_abimee = 'Marchandise abîmée signalée à l\'enlèvement'; EVT_LABELS_PDF.photo_avarie_enlevement = 'Photo de l\'avarie (enlèvement)';
 EVT_LABELS_PDF.colis_manquants = 'Colis manquants signalés à l\'enlèvement'; EVT_LABELS_PDF.tournee_demarree_livreur = 'Tournée démarrée par le livreur';
@@ -5010,6 +5055,7 @@ async function loadBaseForCollecte(){
       state.base.facturationGrille = d.facturationGrille || {};
       state.base.derogationTypes = d.derogationTypes || [];
       state.base.itineraires = d.itineraires || {};
+      state.base.seuilRetardDemarrage = (d.demarrageTournee && typeof d.demarrageTournee.seuilRetardMin === 'number') ? d.demarrageTournee.seuilRetardMin : 0;   // Gestion Dépôt › Paramètres › Tournées de livraisons
       state.base.prestationTypes = d.prestationTypes || null;           // types de prestation (LV1, LV2, LV3, LIM…)                     // modes d'itinéraire par usage (Paramètres › Modes d'itinéraire)             // types de dérogation en tournée (bloc 3)
     }
   }catch(e){ console.error('Firestore loadBaseForCollecte error', e); }
