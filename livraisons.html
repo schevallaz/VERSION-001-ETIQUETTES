@@ -575,7 +575,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0065';
+var APP_VERSION = '2026.0066';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -2564,7 +2564,7 @@ Array.prototype.forEach.call(document.querySelectorAll('.tab-btn'), function(btn
     if(name==='emporte') renderEmporteList();
     if(name==='alivrer') renderLivList();
     if(name==='rdv') renderRdvQueue();
-    if(name==='tournees'){ renderTourneesDispo(); renderTourneesPlanifiees(); suiviEcouter(); renderSuiviTournees(); derogEcouter(); renderDerogations(); }
+    if(name==='tournees'){ renderTourneesDispo(); renderTourneesPlanifiees(); loadReservations().then(renderTourneesPlanifiees); suiviEcouter(); renderSuiviTournees(); derogEcouter(); renderDerogations(); }
     if(name==='bl') renderBonsTab();
     if(name==='bc') renderCollectesTab();
     if(name==='facturation') renderFacturationTab();
@@ -2909,6 +2909,7 @@ async function startForAgency(code){
   await loadBaseForCollecte();
   await loadCollectes();
   await loadInstances();
+  await loadReservations();
   await migrerAffectationsAnciennes();
   renderLivList();
   renderEmporteList();
@@ -3842,7 +3843,130 @@ async function loadInstances(){
     snap.forEach(function(doc){ state.instances.push(doc.data()); });
   }catch(e){ console.error('Firestore loadInstances error', e); }
 }
+// ---------- réservations faites depuis la carte (Gestion Dépôt › Planning › Commande à livrer) ----------
+// Une commande peut être réservée sur une tournée (tournée type + date) avant même d'être préparée : la réservation est
+// portée par la commande (data.planif). La tournée apparaît ici dès la réservation ; quand le BL est créé en fin de
+// préparation (RDV accepté), Gestion Dépôt le rattache seul à cette tournée. Tant qu'une commande réservée n'a pas
+// son BL dans la tournée, la tournée ne peut être ni validée ni envoyée au chauffeur.
+state.reservations = [];
+async function loadReservations(){
+  var col = receptionsCol(); if(!col) return;
+  var d0 = new Date(); d0.setDate(d0.getDate() - 7);
+  var depuis = d0.getFullYear()+'-'+String(d0.getMonth()+1).padStart(2,'0')+'-'+String(d0.getDate()).padStart(2,'0'), out = [];
+  try{
+    var sn = await col.where('data.planif.date', '>=', depuis).get();
+    sn.forEach(function(doc){
+      var r = doc.data() || {}, d = r.data || {};
+      if(d.deletedAt || r.deletedAt || !d.planif || !d.planif.instanceId) return;
+      out.push({ id: r.id || doc.id, labelNumber: d.labelNumber || '', client: d.client || '', contremarque: d.contremarque || '', colis: d.colis || '', poids: d.poids || '',
+        bl: (d.bonLivraisonId && d.bonLivraisonId !== 'partiel') ? d.bonLivraisonId : '', bp: (d.bonPreparationId && d.bonPreparationId !== 'partiel') ? d.bonPreparationId : '',
+        recu: !!d.receivedAt, sortie: !!d.exitedAt, planif: d.planif });
+    });
+    state.reservations = out;
+  }catch(e){ console.error('réservations depuis la carte', e); }
+}
+// où en est une commande réservée : rattachee (son BL est dans la tournée) · bl (BL créé, hors tournée) · preparation · pret (BL à créer) · stock · attente
+function resaEtat(r){
+  if(r.bl){
+    var b = state.bons.find(function(x){ return x.numero === r.bl; });
+    if(b && b.affectation && b.affectation.instanceId === r.planif.instanceId) return 'rattachee';
+    return 'bl';
+  }
+  if(r.bp) return 'preparation';
+  if(r.sortie) return 'pret';
+  return r.recu ? 'stock' : 'attente';
+}
+var RESA_LIB = { stock: '🧰 en stock, à préparer', preparation: '📋 en préparation', pret: '📦 prête, BL à créer', attente: '⏳ pas encore reçue au dépôt', bl: '🧾 BL créé, pas encore dans la tournée' };
+var RESA_RDV = { a_proposer: 'RDV à proposer', propose: 'RDV proposé', accepte: 'RDV accepté' };
+function reservationsDe(inst){ return state.reservations.filter(function(r){ return r.planif.instanceId === inst.id; }); }
+function reservationsEnAttente(inst){ return reservationsDe(inst).filter(function(r){ return resaEtat(r) !== 'rattachee'; }); }
+// tournées réservées depuis la carte qui n'ont encore aucun BL : affichées comme des tournées en brouillon
+function instancesReservees(){
+  var vus = {}, out = [];
+  state.reservations.forEach(function(r){
+    var id = r.planif.instanceId;
+    if(vus[id] || state.instances.some(function(i){ return i.id === id; })) return;
+    vus[id] = true;
+    var t = state.tournees.find(function(x){ return x.id === r.planif.tourneeId; }) || { id: r.planif.tourneeId };
+    var jours = {}; JOURS_SEMAINE.forEach(function(j){ jours[j[0]] = !!t[j[0]]; });
+    out.push({ id: id, tourneeId: r.planif.tourneeId, date: r.planif.date,
+      referentiel: { type: t.type || '', heureDebut: t.heureDebut || '', heureFin: t.heureFin || '', departement: t.departement || '', jours: jours },
+      statut: 'brouillon', creePar: r.planif.par || '', creeLe: r.planif.le || '', derogations: [], historique: [{ action: 'creation', par: r.planif.par || '', le: r.planif.le || '', via: 'planification' }],
+      _reservee: true });
+  });
+  return out;
+}
+// tournée planifiée par son identifiant, y compris une tournée seulement réservée depuis la carte
+// (l'objet renvoyé pour celle-ci est conservé : une modification puis un enregistrement en font une vraie tournée)
+var instancesReserveesCache = {};
+function instanceParId(id){
+  var i = state.instances.find(function(x){ return x.id === id; }); if(i) return i;
+  if(instancesReserveesCache[id] && instancesReserveesCache[id]._reservee && state.reservations.some(function(r){ return r.planif.instanceId === id; })) return instancesReserveesCache[id];
+  var v = instancesReservees().find(function(x){ return x.id === id; });
+  if(v) instancesReserveesCache[id] = v;
+  return v || null;
+}
+function reservationsHtml(inst){
+  var rs = reservationsDe(inst); if(!rs.length) return '';
+  var att = rs.filter(function(r){ return resaEtat(r) !== 'rattachee'; }), idA = escapeHtml(inst.id), modif = instanceModifiable(inst);
+  if(!att.length) return '<div class="sub" style="color:#1e8e3e;">📌 '+rs.length+' commande'+(rs.length>1?'s':'')+' réservée'+(rs.length>1?'s':'')+' depuis la carte : tous les BL sont dans la tournée</div>';
+  var h = '<div style="margin:8px 0;padding:8px 10px;border:1px solid #f0c36d;border-radius:10px;background:#fffaf0;">'+
+    '<div style="font-weight:700;">📌 '+att.length+' commande'+(att.length>1?'s':'')+' réservée'+(att.length>1?'s':'')+' depuis la carte, BL à venir</div>'+
+    '<div style="font-size:12.5px;color:var(--ink-soft);margin-bottom:4px;">Le BL rejoint la tournée tout seul en fin de préparation si le RDV est accepté. Tant qu\'il manque, la tournée ne peut être ni validée ni envoyée.</div>';
+  att.forEach(function(r){
+    var et = resaEtat(r), rdv = (r.planif.rdv || {}), b = r.bl ? state.bons.find(function(x){ return x.numero === r.bl; }) : null, el = b ? eligibiliteBL(b) : null;
+    var rdvTxt = (RESA_RDV[rdv.etat] || 'RDV à proposer')+(rdv.etat === 'accepte' && (rdv.creneauDebut || rdv.creneauFin) ? ' '+[rdv.creneauDebut, rdv.creneauFin].filter(Boolean).join('–') : '');
+    h += '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;padding:5px 0;border-top:1px solid #f3e2bf;font-size:13px;">'+
+      '<span><strong>'+escapeHtml(r.labelNumber || r.id)+'</strong> · '+escapeHtml(r.contremarque || r.client || '')+(r.colis ? ' · '+escapeHtml(String(r.colis))+' colis' : '')+
+      '<br><span style="color:'+(et === 'bl' ? '#c0392b' : 'var(--ink-soft)')+';">'+RESA_LIB[et]+(r.bl ? ' (BL '+escapeHtml(r.bl)+')' : (r.bp ? ' (BP '+escapeHtml(r.bp)+')' : ''))+' · '+escapeHtml(rdvTxt)+'</span>'+
+      (et === 'bl' && el && !el.eligible ? '<br><span style="color:#c0392b;">'+escapeHtml((el.bloquants || []).join(' · '))+'</span>' : '')+'</span>'+
+      '<span style="display:flex;gap:6px;">'+
+        (et === 'bl' && el && el.eligible && modif ? '<button type="button" class="btn accent resa-ajouter" data-id="'+idA+'" data-bl="'+escapeHtml(r.bl)+'" style="width:auto;padding:5px 10px;font-size:12.5px;">➕ Ajouter à la tournée</button>' : '')+
+        '<button type="button" class="btn ghost resa-retirer" data-id="'+idA+'" data-cde="'+escapeHtml(r.id)+'" style="width:auto;padding:5px 10px;font-size:12.5px;color:#c0392b;">Retirer de la tournée</button>'+
+      '</span></div>';
+  });
+  return h+'</div>';
+}
+// retire la réservation d'une commande (elle reste en stock ou sur son bon de préparation)
+async function resaRetirer(cdeId, instId){
+  var col = receptionsCol(); if(!col) return false;
+  try{
+    var ref = col.doc(cdeId), sn = await ref.get(); if(!sn.exists) return false;
+    var rec = sn.data(), d = rec.data || {};
+    if(!d.planif || d.planif.instanceId !== instId) return true;
+    d.journal = (d.journal||[]).concat([evenementJournal('planif_annulee', { tournee: d.planif.tourneeId, date: d.planif.date, motif: 'retirée de la tournée dans Livraisons' })]).slice(-400);
+    if(d.deliveryDate === d.planif.date) d.deliveryDate = '';
+    delete d.planif;
+    rec.data = d;
+    await ref.set(rec);
+    state.reservations = state.reservations.filter(function(r){ return !(r.id === cdeId && r.planif.instanceId === instId); });
+    return true;
+  }catch(e){ console.error('retrait réservation', e); banner('⚠ Retrait impossible ('+((e && e.code) || 'erreur')+')'); return false; }
+}
+document.addEventListener('click', async function(ev){
+  var b = ev.target.closest && ev.target.closest('.resa-ajouter, .resa-retirer'); if(!b) return;
+  var instId = b.getAttribute('data-id'), inst = instanceParId(instId);
+  if(!inst) return;
+  if(b.classList.contains('resa-ajouter')){
+    var bon = state.bons.find(function(x){ return x.numero === b.getAttribute('data-bl'); }), t = state.tournees.find(function(x){ return x.id === inst.tourneeId; });
+    if(!bon || !t){ banner('BL ou tournée introuvable'); return; }
+    if(!eligibiliteBL(bon).eligible){ banner('BL '+bon.numero+' pas encore éligible : '+eligibiliteBL(bon).bloquants.join(' · ')); return; }
+    b.disabled = true;
+    if(await construireTournee([bon], t, inst.date, { mode: 'reservation' })) banner('BL '+bon.numero+' ajouté à la tournée '+inst.tourneeId);
+  } else {
+    var r = state.reservations.find(function(x){ return x.id === b.getAttribute('data-cde') && x.planif.instanceId === instId; });
+    if(!confirm('Retirer la commande '+((r && r.labelNumber) || '')+' de la tournée '+inst.tourneeId+' du '+fmtDate(inst.date)+' ?\n\nLa réservation est annulée : la commande reste au dépôt (ou sur son bon de préparation) et pourra être replanifiée.')) return;
+    b.disabled = true;
+    if(await resaRetirer(b.getAttribute('data-cde'), instId)) banner('Commande retirée de la tournée '+inst.tourneeId);
+  }
+  renderTourneesDispo(); renderTourneesPlanifiees();
+});
+
 async function saveInstance(inst){
+  if(inst && inst._reservee){   // tournée réservée depuis la carte : elle devient une vraie tournée planifiée à son premier enregistrement
+    delete inst._reservee;
+    if(!state.instances.some(function(i){ return i.id === inst.id; })) state.instances.push(inst);
+  }
   if(fsReady() && instancesColRef){
     try{ await instancesColRef.doc(inst.id).set(inst); }
     catch(e){ console.error('Firestore saveInstance error', e); banner('⚠ Enregistrement de la tournée échoué : '+(e.message||e)); }
@@ -4063,7 +4187,9 @@ function controleTournee(inst){
   var bons = bonsDeInstance(inst);
   var res = { bons: [], nbConformes: 0, nbAnomalies: 0, bloquant: false, global: [], warnings: [] };
   if(!t) res.global.push('La tournée type '+inst.tourneeId+' est introuvable dans le référentiel');
-  if(!bons.length) res.global.push('Aucun BL dans la tournée');
+  var resaAtt = reservationsEnAttente(inst);
+  if(resaAtt.length) res.global.push(resaAtt.length+' commande'+(resaAtt.length>1?'s':'')+' réservée'+(resaAtt.length>1?'s':'')+' depuis la carte sans BL dans la tournée ('+resaAtt.map(function(r){ return r.labelNumber || r.id; }).join(', ')+') : termine la préparation, ajoute le BL, ou retire la commande de la tournée');
+  else if(!bons.length) res.global.push('Aucun BL dans la tournée');
   if(inst.date && inst.date < todayIso()) res.warnings.push('La date de la tournée ('+fmtDate(inst.date)+') est passée');
   var sansAcces = 0;
   bons.forEach(function(b){
@@ -4174,7 +4300,7 @@ function planMajScopeUi(){
 function renderTourneesPlanifiees(){
   planMajScopeUi();
   var admin = isAdminUser();
-  var all = state.instances.slice();
+  var all = state.instances.concat(instancesReservees());
   var list = all.filter(planDansPeriode)
     .sort(function(a,b){ return (a.date||'').localeCompare(b.date||'') || a.id.localeCompare(b.id); });
   Object.keys(planSupprSel).forEach(function(id){ if(!list.some(function(i){ return i.id===id; })) delete planSupprSel[id]; });
@@ -4212,6 +4338,7 @@ function renderTourneesPlanifiees(){
         h += '<div class="sub" style="color:#e8792e;">🟠 Dérogation BL '+escapeHtml(d.bl)+' : '+escapeHtml(d.motif)+' <span style="color:var(--ink-soft);">(par '+escapeHtml(d.par||'?')+')</span></div>';
       });
       if(planCtlOpen[inst.id]) h += renderControleHtml(inst);
+      h += reservationsHtml(inst);
       h += equipeHtml(inst);
       h += envoiHtml(inst);
 
@@ -4266,7 +4393,7 @@ function renderTourneesPlanifiees(){
     }).join('')+orphHtml;
   }
 
-  var byId = function(id){ return state.instances.find(function(i){ return i.id===id; }); };
+  var byId = function(id){ return instanceParId(id); };
   var on = function(sel, fn){ Array.prototype.forEach.call(el.querySelectorAll(sel), function(btn){ btn.addEventListener('click', function(ev){ ev.preventDefault(); fn(btn); }); }); };
   on('.plan-pdf', function(btn){ var b = state.bons.find(function(x){ return x.numero===btn.getAttribute('data-numero'); }); if(b) generateBLPdf(b); });
   on('.plan-open, .plan-orph', function(btn){ openBonFiche(btn.getAttribute('data-numero')); });
@@ -4344,6 +4471,8 @@ function renderTourneesPlanifiees(){
     var sel = card.querySelector('.env-livreur'), livId = sel.value;
     var tel = card.querySelector('.env-tel').value.trim();
     if(!livId){ banner('Choisis le livreur'); return; }
+    var resaEnv = reservationsEnAttente(inst);
+    if(resaEnv.length){ banner('Envoi impossible : '+resaEnv.length+' commande(s) réservée(s) sans BL dans la tournée ('+resaEnv.map(function(r){ return r.labelNumber || r.id; }).join(', ')+')'); return; }
     var pbEq = equipeProblemes(inst);
     if(pbEq.length){ banner('Complète l\'équipe de la tournée avant l\'envoi : '+pbEq.join(' · ')); return; }
     if((equipeMembres(inst)[0]||{}).id !== livId && !confirm('Le lien part à une autre personne que le chauffeur de l\'équipe ('+((equipeMembres(inst)[0]||{}).nom||'?')+'). Continuer ?')) return;
@@ -4695,7 +4824,7 @@ async function equipeEnregistrer(inst, eq){
 }
 document.addEventListener('change', async function(ev){
   var t = ev.target; if(!t.classList || !(t.classList.contains('eq-type') || t.classList.contains('eq-nb') || t.classList.contains('eq-membre'))) return;
-  var inst = state.instances.find(function(x){ return x.id===t.getAttribute('data-id'); }); if(!inst) return;
+  var inst = instanceParId(t.getAttribute('data-id')); if(!inst) return;
   var eq = { type: equipeType(inst), nb: equipeNb(inst), membres: ((inst.equipe && inst.equipe.membres) || []).slice() };
   if(t.classList.contains('eq-type')){ eq.type = t.value; var ty = prestaTrouver(state.base.prestationTypes, t.value); eq.nb = Math.max(1, Math.min(3, (ty && ty.personnes) || 1)); }
   else if(t.classList.contains('eq-nb')) eq.nb = parseInt(t.value, 10) || 1;
