@@ -1172,6 +1172,12 @@
       </div>
       <div id="forceLogoutMsg" style="margin-top:8px;font-size:12.5px;"></div>
     </div>
+    <div class="card">
+      <h2>👥 Utilisateurs connectés</h2>
+      <p class="hint" style="margin:0 0 12px;">Onglets ouverts sur Gestion Dépôt, Livraisons et Tarifs, mis à jour en direct. « Déconnecter » ferme toutes les sessions de cette personne, sur tous ses appareils : ses onglets ouverts se ferment tout de suite, un appareil hors ligne sera refusé à sa prochaine ouverture.</p>
+      <div id="connectesCorps"><div class="hint">Chargement…</div></div>
+      <div id="connectesMsg" style="margin-top:8px;font-size:12.5px;"></div>
+    </div>
     </div>
     <div class="submodule-content" id="sub-parametres-corbeille" style="display:none;">
     <div class="card">
@@ -13228,6 +13234,7 @@ function showSubmoduleGrid(prefix){
 }
 
 function showSubmodule(prefix, key){
+  if(prefix==='parametres' && key==='deconnexion') connectesOuvrir(); else connectesFermer();
   var grid = document.getElementById(prefix+'TileGrid');
   if(grid) grid.style.display = 'none';
   var backRow = document.querySelector('.submodule-back-row[data-prefix="'+prefix+'"]');
@@ -14624,7 +14631,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0151';
+var APP_VERSION = '2026.0152';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
@@ -14977,6 +14984,7 @@ function applyPendingNewCdeFromFiche(){
 }
 
 async function finalizeLogin(name, isAdmin, agencyCode){
+  presenceMarquerDebut();   // nouvelle session : une déconnexion forcée plus ancienne ne s'applique plus
   lsSet('access-unlocked','1');
   lsSet('access-identity', name);
   lsSet('access-is-admin', isAdmin ? '1' : '');
@@ -14990,6 +14998,7 @@ async function finalizeLogin(name, isAdmin, agencyCode){
   await migrateAgencyDataIfNeeded(agencyCode);
   setActiveAgency(agencyCode);
   await loadAgencyDataAndShowApp();
+  presenceDemarrer('Gestion Dépôt', name, agencyCode);
 }
 
 var pendingAccount = null; // compte trouvé après connexion Firebase réussie, en attente du choix d'agence
@@ -15119,12 +15128,81 @@ async function refreshGlobalConfigFromServer(){
   }catch(e){ console.error('Firestore refreshGlobalConfigFromServer error', e); state.lastGlobalConfigError = (e && e.code) || 'erreur'; return false; }
 }
 
+// ---------- utilisateurs connectés : liste en direct et déconnexion d'une seule personne ----------
+var connectes = { ecoute:null, fiches:[], timer:null };
+function connectesOuvrir(){
+  if(connectes.ecoute) return;
+  var col = presenceCol(), corps = document.getElementById('connectesCorps');
+  if(!col){ corps.innerHTML = '<div class="hint">Connexion à la base indisponible.</div>'; return; }
+  connectes.ecoute = col.onSnapshot(function(snap){
+    var l = []; snap.forEach(function(d){ var x = d.data(); x._id = d.id; l.push(x); });
+    connectes.fiches = l; renderConnectes();
+  }, function(err){
+    console.error('utilisateurs connectés', err);
+    corps.innerHTML = '<div class="hint" style="color:var(--danger);">Lecture des sessions refusée ('+escapeHtml((err && err.code)||'erreur')+') : les règles Firestore doivent autoriser stls_depot/global/sessions.</div>';
+  });
+  connectes.timer = setInterval(renderConnectes, 30000);   // « il y a N min » reste juste sans nouvelle écriture
+}
+function connectesFermer(){
+  if(connectes.ecoute){ try{ connectes.ecoute(); }catch(e){} connectes.ecoute = null; }
+  if(connectes.timer){ clearInterval(connectes.timer); connectes.timer = null; }
+}
+function connectesIlYa(iso){
+  var m = Math.floor((Date.now() - new Date(iso).getTime())/60000);
+  return isNaN(m) ? '?' : (m < 1 ? 'à l\'instant' : (m < 60 ? 'il y a '+m+' min' : 'il y a '+Math.floor(m/60)+' h'));
+}
+function renderConnectes(){
+  var corps = document.getElementById('connectesCorps'); if(!corps) return;
+  var maintenant = Date.now(), moi = currentUid(), comptes = (state.globalSecurity && state.globalSecurity.accounts) || {};
+  // fiches actives (vues depuis moins de 3 min), regroupées par personne ; les fiches de plus de 24 h sont nettoyées
+  var parUid = {};
+  connectes.fiches.forEach(function(f){
+    var age = maintenant - new Date(f.vuLe || 0).getTime();
+    if(age > 24*3600000){ presenceCol().doc(f._id).delete().catch(function(){}); return; }
+    if(age > PRESENCE_ACTIF_MS || f.deconnecter === true || !f.uid) return;
+    (parUid[f.uid] = parUid[f.uid] || []).push(f);
+  });
+  var uids = Object.keys(parUid).sort(function(a, b){ return String((comptes[a]||{}).name || parUid[a][0].nom).localeCompare(String((comptes[b]||{}).name || parUid[b][0].nom)); });
+  if(!uids.length){ corps.innerHTML = '<div class="hint">Personne n\'est connecté en ce moment.</div>'; return; }
+  corps.innerHTML = '<div class="hint" style="margin:0 0 6px;">'+uids.length+' personne'+(uids.length>1?'s':'')+' connectée'+(uids.length>1?'s':'')+'</div>'+uids.map(function(uid){
+    var fs = parUid[uid], acc = comptes[uid] || {}, nom = acc.name || fs[0].nom || fs[0].email || uid, estMoi = uid === moi;
+    return '<div style="border:1px solid var(--line-strong);border-radius:10px;padding:10px;margin:6px 0;display:flex;gap:10px;align-items:flex-start;">'+
+      '<div style="flex:1;min-width:0;"><div style="font-weight:700;">🟢 '+escapeHtml(nom)+(estMoi ? ' <span style="font-weight:400;color:var(--ink-soft);">(toi)</span>' : '')+(acc.isAdmin ? ' <span style="font-weight:400;color:var(--ink-soft);">· admin</span>' : '')+'</div>'+
+      (fs[0].email ? '<div class="sub" style="margin:0;">'+escapeHtml(fs[0].email)+'</div>' : '')+
+      fs.sort(function(a, b){ return String(b.vuLe).localeCompare(String(a.vuLe)); }).map(function(f){
+        return '<div class="sub" style="margin:2px 0 0;">'+escapeHtml(f.module||'?')+(f.agence ? ' · '+escapeHtml(f.agence) : '')+' · '+escapeHtml(f.appareil||'')+' · actif '+connectesIlYa(f.vuLe)+'</div>';
+      }).join('')+'</div>'+
+      (estMoi ? '' : '<button type="button" class="btn danger" data-deconnecter-uid="'+escapeHtml(uid)+'" style="width:auto;padding:7px 12px;font-size:13px;">Déconnecter</button>')+'</div>';
+  }).join('');
+}
+async function connectesDeconnecter(uid){
+  var msg = document.getElementById('connectesMsg'), comptes = (state.globalSecurity && state.globalSecurity.accounts) || {};
+  var nom = (comptes[uid] || {}).name || ((connectes.fiches.find(function(f){ return f.uid === uid; }) || {}).nom) || uid;
+  if(!confirm('Déconnecter '+nom+' de tous ses appareils ?\n\nSes onglets ouverts se ferment tout de suite ; il devra se reconnecter avec son mot de passe.')) return;
+  try{
+    // 1. pour les appareils hors ligne : refus à la prochaine ouverture
+    await refreshGlobalConfigFromServer();
+    if(state.globalSecurity.accounts && state.globalSecurity.accounts[uid]){ state.globalSecurity.accounts[uid].deconnecteLe = new Date().toISOString(); await saveGlobalConfig(); }
+    // 2. pour les onglets ouverts : fermeture immédiate
+    var fs = connectes.fiches.filter(function(f){ return f.uid === uid; });
+    for(var i = 0; i < fs.length; i++) await presenceCol().doc(fs[i]._id).set({ deconnecter: true, deconnecteLe: new Date().toISOString(), deconnectePar: currentIdentity() }, { merge: true });
+    msg.textContent = nom+' est déconnecté'+(fs.length ? ' ('+fs.length+' onglet'+(fs.length>1?'s':'')+' fermé'+(fs.length>1?'s':'')+')' : ''); msg.style.color = 'var(--accent)';
+  }catch(e){ console.error('déconnexion ciblée', e); msg.textContent = 'Déconnexion impossible ('+((e && e.code)||'erreur')+')'; msg.style.color = 'var(--danger)'; }
+}
+document.addEventListener('click', function(ev){
+  var b = ev.target.closest && ev.target.closest('[data-deconnecter-uid]'); if(!b) return;
+  b.disabled = true; connectesDeconnecter(b.getAttribute('data-deconnecter-uid')).finally(function(){ b.disabled = false; });
+});
+
 document.getElementById('btnForceLogoutAll').addEventListener('click', async function(){
   var msg = document.getElementById('forceLogoutMsg');
   if(!confirm('Tous les utilisateurs (y compris toi) devront se reconnecter au prochain chargement de l\'appli. Continuer ?')) return;
   await refreshGlobalConfigFromServer();
   state.globalSecurity.sessionVersion = (state.globalSecurity.sessionVersion || 1) + 1;
   await saveGlobalConfig();
+  // les autres onglets ouverts (tous modules) se ferment tout de suite ; le tien au prochain chargement
+  var col = presenceCol(), moi = currentUid();
+  if(col){ try{ var sn = await col.get(); var ops = []; sn.forEach(function(d){ if(d.data().uid !== moi) ops.push(d.ref.set({ deconnecter: true, deconnecteLe: new Date().toISOString() }, { merge: true })); }); await Promise.all(ops); }catch(e){ console.error('déconnexion de tous', e); } }
   msg.textContent = 'Fait — tous les appareils devront se reconnecter';
   msg.style.color = 'var(--accent)';
 });
@@ -15374,6 +15452,55 @@ document.getElementById('btnFixExitDate').addEventListener('click', fixExitDate)
 function nettoyerAnciennesSessionsSortie(){
   try{ Object.keys(localStorage).filter(function(k){ return k.indexOf(LS_PREFIX+'exit-progress:')===0; }).forEach(function(k){ localStorage.removeItem(k); }); }catch(e){}
 }
+// ---------- présence des utilisateurs et déconnexion ciblée (copie identique dans index.html, livraisons.html et tarifs.html) ----------
+// Chaque onglet ouvert écrit une fiche dans stls_depot/global/sessions et la rafraîchit chaque minute.
+// L'administrateur voit les fiches récentes (Paramètres › Sécurité › Déconnexion forcée) et peut fermer
+// les sessions d'un utilisateur : ses onglets ouverts se déconnectent tout de suite (champ « deconnecter »),
+// et un appareil hors ligne est refusé à sa prochaine ouverture (compte.deconnecteLe plus récent que le début de sa session).
+var PRESENCE_INTERVALLE = 60000, PRESENCE_ACTIF_MS = 3*60000;
+var presence = { ref:null, timer:null, ecoute:null, fini:false };
+function presenceCol(){ return (typeof db!=='undefined' && db) ? db.collection('stls_depot').doc('global').collection('sessions') : null; }
+function presenceAppareil(){
+  var ua = navigator.userAgent||'';
+  var os = /Android/.test(ua) ? 'Android' : (/iPhone|iPad|iPod/.test(ua) ? 'iPhone/iPad' : (/Windows/.test(ua) ? 'Windows' : (/Mac/.test(ua) ? 'Mac' : (/Linux/.test(ua) ? 'Linux' : 'Autre'))));
+  var nav = /Edg\//.test(ua) ? 'Edge' : (/OPR\//.test(ua) ? 'Opera' : (/Chrome\//.test(ua) ? 'Chrome' : (/Firefox\//.test(ua) ? 'Firefox' : (/Safari\//.test(ua) ? 'Safari' : 'Navigateur'))));
+  return nav+' · '+os;
+}
+function presenceNouvelId(){ return 's_'+Date.now().toString(36)+Math.random().toString(36).slice(2,8); }
+function presenceOngletId(){ var id = ''; try{ id = sessionStorage.getItem('stls_presence_onglet') || ''; if(!id){ id = presenceNouvelId(); sessionStorage.setItem('stls_presence_onglet', id); } }catch(e){ id = presenceNouvelId(); } return id; }
+function presenceDebut(){ try{ return localStorage.getItem('stls_session_debut') || ''; }catch(e){ return ''; } }
+function presenceMarquerDebut(){ try{ localStorage.setItem('stls_session_debut', new Date().toISOString()); }catch(e){} }
+// vrai si l'administrateur a fermé les sessions de ce compte après l'ouverture de celle-ci
+function presenceRevoquee(account){ var d = presenceDebut(); return !!(account && account.deconnecteLe && (!d || String(account.deconnecteLe) > d)); }
+async function presenceDemarrer(module, nom, agence){
+  var col = presenceCol(), u = (window.firebase && firebase.auth) ? firebase.auth().currentUser : null;
+  if(!col || !u || presence.ref) return;
+  if(!presenceDebut()) presenceMarquerDebut();
+  presence.ref = col.doc(presenceOngletId()+'_'+String(module).replace(/[^A-Za-z]/g,''));
+  var fiche = { uid:u.uid, nom:nom||'', email:u.email||'', module:module, agence:agence||'', appareil:presenceAppareil(), ouverteLe:new Date().toISOString(), debutSession:presenceDebut() };
+  try{ await presence.ref.set(Object.assign({}, fiche, { vuLe:new Date().toISOString(), deconnecter:false })); }
+  catch(e){ console.error('présence : écriture refusée', e); presence.ref = null; return; }
+  var battre = function(){ if(presence.ref && !presence.fini) presence.ref.set(Object.assign({}, fiche, { vuLe:new Date().toISOString() }), { merge:true }).catch(function(){}); };
+  presence.timer = setInterval(battre, PRESENCE_INTERVALLE);
+  document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='visible') battre(); });
+  window.addEventListener('pagehide', function(){ if(presence.ref && !presence.fini){ try{ presence.ref.delete(); }catch(e){} } });
+  window.addEventListener('pageshow', function(ev){ if(ev.persisted) battre(); });
+  presence.ecoute = presence.ref.onSnapshot(function(s){ if(s.exists && s.data().deconnecter === true) presenceDeconnexionForcee(); }, function(){});
+}
+async function presenceDeconnexionForcee(){
+  if(presence.fini) return;
+  presence.fini = true;
+  clearInterval(presence.timer);
+  try{ if(presence.ecoute) presence.ecoute(); }catch(e){}
+  try{ if(presence.ref) await presence.ref.delete(); }catch(e){}
+  try{ await firebase.auth().signOut(); }catch(e){}
+  try{ if(typeof clearSessionFlags === 'function') clearSessionFlags(); }catch(e){}
+  try{ localStorage.removeItem('stls_session_debut'); }catch(e){}
+  alert('Ta session a été fermée par l\'administrateur. Reconnecte-toi pour continuer.');
+  location.reload();
+}
+// ---------- fin du bloc commun de présence ----------
+
 function clearSessionFlags(){
   lsDelete('access-unlocked'); lsDelete('access-identity'); lsDelete('access-is-admin');
 }
@@ -15392,6 +15519,7 @@ async function resumeSession(user){
   }
   var account = (state.globalSecurity.accounts || {})[user.uid];
   if(!account){ try{ await firebase.auth().signOut(); }catch(e){} clearSessionFlags(); return { ok:false }; }
+  if(presenceRevoquee(account)){ try{ await firebase.auth().signOut(); }catch(e){} clearSessionFlags(); return { ok:false, message:'Ta session a été fermée par l\'administrateur — reconnecte-toi.' }; }
   var cachedSessionVersion = parseInt(lsGet('session-version')||'0', 10);
   var liveSessionVersion = state.globalSecurity.sessionVersion || 1;
   if(cachedSessionVersion && cachedSessionVersion < liveSessionVersion){
@@ -15414,6 +15542,7 @@ async function resumeSession(user){
   await migrateAgencyDataIfNeeded(agencyToUse);
   setActiveAgency(agencyToUse);
   await loadAgencyDataAndShowApp();
+  presenceDemarrer('Gestion Dépôt', account.name, agencyToUse);
   return { ok:true };
 }
 

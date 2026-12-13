@@ -575,7 +575,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0059';
+var APP_VERSION = '2026.0060';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -3275,7 +3275,9 @@ async function finalizeLogin(agencyCode){
   document.getElementById('accessStep1').style.display = 'block';
   document.getElementById('accessStep2').style.display = 'none';
   document.getElementById('accessStep3').style.display = 'none';
+  presenceMarquerDebut();   // nouvelle session : une déconnexion forcée plus ancienne ne s'applique plus
   await startForAgency(agencyCode); // referme lui-même l'écran d'accès, une fois tout chargé
+  presenceDemarrer('Livraisons', pendingAccount ? pendingAccount.name : '', agencyCode);
 }
 
 // ================= Prise de RDV (file d'exploitation) + validation exploitant =================
@@ -6815,6 +6817,55 @@ async function nextBLNumeroForCollecte(){
   return yymm+String(n2).padStart(4,'0');
 }
 
+// ---------- présence des utilisateurs et déconnexion ciblée (copie identique dans index.html, livraisons.html et tarifs.html) ----------
+// Chaque onglet ouvert écrit une fiche dans stls_depot/global/sessions et la rafraîchit chaque minute.
+// L'administrateur voit les fiches récentes (Paramètres › Sécurité › Déconnexion forcée) et peut fermer
+// les sessions d'un utilisateur : ses onglets ouverts se déconnectent tout de suite (champ « deconnecter »),
+// et un appareil hors ligne est refusé à sa prochaine ouverture (compte.deconnecteLe plus récent que le début de sa session).
+var PRESENCE_INTERVALLE = 60000, PRESENCE_ACTIF_MS = 3*60000;
+var presence = { ref:null, timer:null, ecoute:null, fini:false };
+function presenceCol(){ return (typeof db!=='undefined' && db) ? db.collection('stls_depot').doc('global').collection('sessions') : null; }
+function presenceAppareil(){
+  var ua = navigator.userAgent||'';
+  var os = /Android/.test(ua) ? 'Android' : (/iPhone|iPad|iPod/.test(ua) ? 'iPhone/iPad' : (/Windows/.test(ua) ? 'Windows' : (/Mac/.test(ua) ? 'Mac' : (/Linux/.test(ua) ? 'Linux' : 'Autre'))));
+  var nav = /Edg\//.test(ua) ? 'Edge' : (/OPR\//.test(ua) ? 'Opera' : (/Chrome\//.test(ua) ? 'Chrome' : (/Firefox\//.test(ua) ? 'Firefox' : (/Safari\//.test(ua) ? 'Safari' : 'Navigateur'))));
+  return nav+' · '+os;
+}
+function presenceNouvelId(){ return 's_'+Date.now().toString(36)+Math.random().toString(36).slice(2,8); }
+function presenceOngletId(){ var id = ''; try{ id = sessionStorage.getItem('stls_presence_onglet') || ''; if(!id){ id = presenceNouvelId(); sessionStorage.setItem('stls_presence_onglet', id); } }catch(e){ id = presenceNouvelId(); } return id; }
+function presenceDebut(){ try{ return localStorage.getItem('stls_session_debut') || ''; }catch(e){ return ''; } }
+function presenceMarquerDebut(){ try{ localStorage.setItem('stls_session_debut', new Date().toISOString()); }catch(e){} }
+// vrai si l'administrateur a fermé les sessions de ce compte après l'ouverture de celle-ci
+function presenceRevoquee(account){ var d = presenceDebut(); return !!(account && account.deconnecteLe && (!d || String(account.deconnecteLe) > d)); }
+async function presenceDemarrer(module, nom, agence){
+  var col = presenceCol(), u = (window.firebase && firebase.auth) ? firebase.auth().currentUser : null;
+  if(!col || !u || presence.ref) return;
+  if(!presenceDebut()) presenceMarquerDebut();
+  presence.ref = col.doc(presenceOngletId()+'_'+String(module).replace(/[^A-Za-z]/g,''));
+  var fiche = { uid:u.uid, nom:nom||'', email:u.email||'', module:module, agence:agence||'', appareil:presenceAppareil(), ouverteLe:new Date().toISOString(), debutSession:presenceDebut() };
+  try{ await presence.ref.set(Object.assign({}, fiche, { vuLe:new Date().toISOString(), deconnecter:false })); }
+  catch(e){ console.error('présence : écriture refusée', e); presence.ref = null; return; }
+  var battre = function(){ if(presence.ref && !presence.fini) presence.ref.set(Object.assign({}, fiche, { vuLe:new Date().toISOString() }), { merge:true }).catch(function(){}); };
+  presence.timer = setInterval(battre, PRESENCE_INTERVALLE);
+  document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='visible') battre(); });
+  window.addEventListener('pagehide', function(){ if(presence.ref && !presence.fini){ try{ presence.ref.delete(); }catch(e){} } });
+  window.addEventListener('pageshow', function(ev){ if(ev.persisted) battre(); });
+  presence.ecoute = presence.ref.onSnapshot(function(s){ if(s.exists && s.data().deconnecter === true) presenceDeconnexionForcee(); }, function(){});
+}
+async function presenceDeconnexionForcee(){
+  if(presence.fini) return;
+  presence.fini = true;
+  clearInterval(presence.timer);
+  try{ if(presence.ecoute) presence.ecoute(); }catch(e){}
+  try{ if(presence.ref) await presence.ref.delete(); }catch(e){}
+  try{ await firebase.auth().signOut(); }catch(e){}
+  try{ if(typeof clearSessionFlags === 'function') clearSessionFlags(); }catch(e){}
+  try{ localStorage.removeItem('stls_session_debut'); }catch(e){}
+  alert('Ta session a été fermée par l\'administrateur. Reconnecte-toi pour continuer.');
+  location.reload();
+}
+// ---------- fin du bloc commun de présence ----------
+
 // ---------- init ----------
 function clearSessionFlags(){ lsDelete('access-unlocked'); lsDelete('access-identity'); lsDelete('access-is-admin'); }
 // reprend une session de compte déjà ouverte : lecture AUTHENTIFIÉE de la configuration, contrôle que le compte
@@ -6830,11 +6881,13 @@ async function resumeSession(user){
   }
   var account = (globalSecurity.accounts || {})[user.uid];
   if(!account){ try{ await firebase.auth().signOut(); }catch(e){} clearSessionFlags(); return { ok:false }; }
+  if(presenceRevoquee(account)){ try{ await firebase.auth().signOut(); }catch(e){} clearSessionFlags(); return { ok:false, message:'Ta session a été fermée par l\'administrateur — reconnecte-toi.' }; }
   lsSet('access-identity', account.name);
   lsSet('access-is-admin', account.isAdmin ? '1' : '');
   var agency = account.isAdmin ? (lsGet('current-agency') || account.agencyCode) : account.agencyCode;
   if(!agency) return { ok:false };
   await startForAgency(agency);
+  presenceDemarrer('Livraisons', account.name, agency);
   return { ok:true };
 }
 (async function init(){
