@@ -494,7 +494,7 @@ var globalDocRef = null;
 function agencyDocRef(code){ return fsReady() ? db.collection('stls_depot').doc('agency_'+code) : null; }
 var fichesColRef = null;
 
-var APP_VERSION = '2026.0019';
+var APP_VERSION = '2026.0020';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1634,6 +1634,33 @@ document.getElementById('btnSaveZone').addEventListener('click', async function(
   clearZoneForm();
   msg.style.color = 'var(--accent)';
 });
+
+// ---------- centrage des saisies (bloc commun Gestion Dépôt, Livraisons, Tarifs) ----------
+// Le champ à remplir (scan d'étiquette colis ou d'emplacement, nom, motif, code…) et la caméra de scan sont ramenés
+// au milieu de l'écran dès qu'ils sont activés, pour ne plus avoir à les chercher (ni être cachés par le clavier).
+function centrerSiHorsZone(el, delai){
+  if(!el || !el.getBoundingClientRect) return;
+  setTimeout(function(){
+    var r = el.getBoundingClientRect(), vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    if(!r.height) return;
+    if(r.top < vh*0.2 || r.bottom > vh*0.8){ try{ el.scrollIntoView({ behavior:'smooth', block:'center' }); }catch(e){ el.scrollIntoView(); } }
+  }, delai || 0);
+}
+document.addEventListener('focusin', function(ev){
+  var t = ev.target;
+  if(!t || !/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || /^(checkbox|radio|file|button|submit|range|color)$/i.test(t.type||'')) return;
+  centrerSiHorsZone(t, 300);   // après l'ouverture du clavier du téléphone
+});
+(function(){   // caméra de scan (zones « …ScanWrap », y compris celles créées après le chargement) : centrée dès qu'elle s'affiche
+  if(!window.MutationObserver) return;
+  function suivre(){
+    new MutationObserver(function(muts){
+      muts.forEach(function(m){ var w = m.target; if(w && w.id && /ScanWrap$/.test(w.id) && w.style.display !== 'none') centrerSiHorsZone(w, 150); });
+    }).observe(document.body, { attributes: true, attributeFilter: ['style'], subtree: true });
+  }
+  if(document.body) suivre(); else document.addEventListener('DOMContentLoaded', suivre);
+})();
+// ---------- fin du bloc commun de centrage ----------
 
 // ---------- présence des utilisateurs et déconnexion ciblée (copie identique dans index.html, livraisons.html et tarifs.html) ----------
 // Chaque onglet ouvert écrit une fiche dans stls_depot/global/sessions et la rafraîchit chaque minute.

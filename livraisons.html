@@ -575,7 +575,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0062';
+var APP_VERSION = '2026.0063';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1776,25 +1776,26 @@ function avariesChargementHtml(inst){
   var l = avariesChargementInst(inst); if(!l.length) return '';
   var id = escapeHtml(inst.id);
   return l.map(function(a){
-    var e = a.ev, d = a.decision, nA = escapeHtml(a.bl);
-    var desc = '<b>BL '+nA+'</b> · contremarque <b>'+escapeHtml(e.contremarque || '—')+'</b>'+(e.position ? ' · position '+escapeHtml(e.position) : '')+(e.labelNumber ? ' · '+escapeHtml(e.labelNumber) : '')+(e.colis ? ' · '+escapeHtml(e.colis)+' colis' : '')+
+    var e = a.ev, d = a.decision, nA = escapeHtml(a.bl), estBL = state.bons.some(function(b){ return b.numero === a.bl; });
+    var desc = (estBL ? '<b>BL '+nA+'</b> · contremarque <b>'+escapeHtml(e.contremarque || '—')+'</b>' : '<b>Ramasse « '+escapeHtml(e.lieuNom || '') +' »</b>'+(e.contremarque ? ' · '+escapeHtml(e.contremarque) : ''))+(e.position ? ' · position '+escapeHtml(e.position) : '')+(e.labelNumber ? ' · '+escapeHtml(e.labelNumber) : '')+(e.colis ? ' · '+escapeHtml(e.colis)+' colis' : '')+
       '<br>« '+escapeHtml(e.commentaire || '')+' » <small style="color:var(--ink-soft);">signalé le '+fmtDateHeure(e.dateHeureAppareil)+'</small>';
     if(d) return '<div style="margin:6px 0;padding:7px 10px;border-radius:8px;font-size:13px;background:'+(d.decision === 'accepte' ? '#e9f6ee' : '#f5f4ee')+';border-left:4px solid '+(d.decision === 'accepte' ? '#1e8e3e' : '#777')+';">'+
-      '<div style="font-weight:700;">'+(d.decision === 'accepte' ? '✅ Départ validé avec le colis avarié' : '⛔ Départ refusé : livraison gardée au dépôt')+' <span style="font-weight:400;color:var(--ink-soft);">par '+escapeHtml(d.par || '?')+' le '+fmtDateHeure(d.le)+'</span></div>'+desc+(d.commentaire ? '<br>Note : '+escapeHtml(d.commentaire) : '')+'</div>';
+      '<div style="font-weight:700;">'+(d.decision === 'accepte' ? '✅ Départ validé avec le colis avarié' : (estBL ? '⛔ Départ refusé : livraison gardée au dépôt' : '⛔ Colis refusé : laissé sur place'))+' <span style="font-weight:400;color:var(--ink-soft);">par '+escapeHtml(d.par || '?')+' le '+fmtDateHeure(d.le)+'</span></div>'+desc+(d.commentaire ? '<br>Note : '+escapeHtml(d.commentaire) : '')+'</div>';
     return '<div style="margin:6px 0;padding:8px 10px;border-radius:8px;font-size:13px;background:#fdecea;border:1px solid #c0392b;">'+
       '<div style="font-weight:800;color:#c0392b;">📦 COLIS AVARIÉ AU CHARGEMENT — le chauffeur attend ta décision pour partir</div>'+desc+
       '<div class="btn-row" style="gap:6px;flex-wrap:wrap;margin-top:6px;">'+
-        '<button type="button" class="liv-auj" data-suivi-preuves="'+nA+'" data-instance="'+id+'">🔍 Voir les photos</button>'+
+        (estBL ? '<button type="button" class="liv-auj" data-suivi-preuves="'+nA+'" data-instance="'+id+'">🔍 Voir les photos</button>' : '')+
         '<button type="button" class="btn accent" data-avarie-decision="accepte" data-bl="'+nA+'" data-instance="'+id+'" style="width:auto;">✅ Valider le départ avec l\'avarie</button>'+
-        '<button type="button" class="btn danger" data-avarie-decision="refuse" data-bl="'+nA+'" data-instance="'+id+'" style="width:auto;">⛔ Refuser : garder au dépôt</button></div></div>';
+        '<button type="button" class="btn danger" data-avarie-decision="refuse" data-bl="'+nA+'" data-instance="'+id+'" style="width:auto;">⛔ Refuser : '+(estBL ? 'garder au dépôt' : 'laisser sur place')+'</button></div></div>';
   }).join('');
 }
 async function avarieDecider(instId, bl, decision){
   var inst = state.instances.find(function(i){ return i.id === instId; }); if(!inst) return;
   var a = avariesChargementInst(inst).find(function(x){ return x.bl === bl; }); if(!a || a.decision) return;
-  var quoi = 'BL '+bl+' — contremarque '+(a.ev.contremarque || '?')+'\nAvarie : '+(a.ev.commentaire || '');
+  var estBL = state.bons.some(function(b){ return b.numero === bl; });
+  var quoi = (estBL ? 'BL '+bl+' — contremarque '+(a.ev.contremarque || '?') : 'Ramasse « '+(a.ev.lieuNom || '')+' » — '+(a.ev.labelNumber || ''))+'\nAvarie : '+(a.ev.commentaire || '');
   if(decision === 'accepte' && !confirm('Valider le départ de cette livraison AVEC le colis avarié ?\n\n'+quoi)) return;
-  if(decision === 'refuse' && !confirm('Refuser le départ ?\n\n'+quoi+'\n\nLe colis reste au dépôt et la livraison est retirée de la tournée (elle redevient disponible pour une autre tournée).')) return;
+  if(decision === 'refuse' && !confirm('Refuser le départ ?\n\n'+quoi+(estBL ? '\n\nLe colis reste au dépôt et la livraison est retirée de la tournée (elle redevient disponible pour une autre tournée).' : '\n\nLe chauffeur ne charge pas ce colis : il reste chez l\'expéditeur.'))) return;
   var note = prompt('Note pour le chauffeur et l\'historique (facultatif) :', '') || '';
   var dec = { decision: decision, par: currentIdentity() || '', le: new Date().toISOString(), commentaire: note.trim().slice(0, 200), position: a.ev.position || '', contremarque: a.ev.contremarque || '' };
   try{
@@ -1804,10 +1805,10 @@ async function avarieDecider(instId, bl, decision){
     // le téléphone du chauffeur écoute son lien : la décision lui parvient tout de suite
     var col = livreurCol(), upd = {}; upd[bl] = dec;
     if(col) for(var i = 0, t = suiviTokens(inst); i < t.length; i++) await col.doc(t[i]).set({ decisionsAvarie: upd }, { merge: true });
-    if(decision === 'refuse'){
+    if(decision === 'refuse' && estBL){
       if(await retirerBLDeTournee(bl, 'Colis avarié au chargement ('+(a.ev.commentaire || '')+') : départ refusé par '+dec.par, { force: true })) refreshAllBonLists();
     }
-    banner(decision === 'accepte' ? 'Départ validé : le chauffeur peut charger et partir' : 'Départ refusé : BL '+bl+' retiré de la tournée, colis gardé au dépôt');
+    banner(decision === 'accepte' ? 'Départ validé : le chauffeur peut charger et partir' : (estBL ? 'Départ refusé : BL '+bl+' retiré de la tournée, colis gardé au dépôt' : 'Colis refusé : le chauffeur le laisse sur place'));
   }catch(e){ console.error('décision avarie', e); banner('Décision impossible à enregistrer ('+((e && e.code) || 'erreur')+')'); }
   renderSuiviTournees();
 }
@@ -6920,6 +6921,33 @@ async function nextBLNumeroForCollecte(){
   lsSet(key, String(n2));
   return yymm+String(n2).padStart(4,'0');
 }
+
+// ---------- centrage des saisies (bloc commun Gestion Dépôt, Livraisons, Tarifs) ----------
+// Le champ à remplir (scan d'étiquette colis ou d'emplacement, nom, motif, code…) et la caméra de scan sont ramenés
+// au milieu de l'écran dès qu'ils sont activés, pour ne plus avoir à les chercher (ni être cachés par le clavier).
+function centrerSiHorsZone(el, delai){
+  if(!el || !el.getBoundingClientRect) return;
+  setTimeout(function(){
+    var r = el.getBoundingClientRect(), vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    if(!r.height) return;
+    if(r.top < vh*0.2 || r.bottom > vh*0.8){ try{ el.scrollIntoView({ behavior:'smooth', block:'center' }); }catch(e){ el.scrollIntoView(); } }
+  }, delai || 0);
+}
+document.addEventListener('focusin', function(ev){
+  var t = ev.target;
+  if(!t || !/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || /^(checkbox|radio|file|button|submit|range|color)$/i.test(t.type||'')) return;
+  centrerSiHorsZone(t, 300);   // après l'ouverture du clavier du téléphone
+});
+(function(){   // caméra de scan (zones « …ScanWrap », y compris celles créées après le chargement) : centrée dès qu'elle s'affiche
+  if(!window.MutationObserver) return;
+  function suivre(){
+    new MutationObserver(function(muts){
+      muts.forEach(function(m){ var w = m.target; if(w && w.id && /ScanWrap$/.test(w.id) && w.style.display !== 'none') centrerSiHorsZone(w, 150); });
+    }).observe(document.body, { attributes: true, attributeFilter: ['style'], subtree: true });
+  }
+  if(document.body) suivre(); else document.addEventListener('DOMContentLoaded', suivre);
+})();
+// ---------- fin du bloc commun de centrage ----------
 
 // ---------- présence des utilisateurs et déconnexion ciblée (copie identique dans index.html, livraisons.html et tarifs.html) ----------
 // Chaque onglet ouvert écrit une fiche dans stls_depot/global/sessions et la rafraîchit chaque minute.
