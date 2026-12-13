@@ -491,8 +491,18 @@ async function envoyerEvenement(entry, tok){
       await firebase.storage().ref(path2).put(blob2, { contentType:'image/png' });
       data.signaturePath = path2;
     }
-    await db.collection('stls_livreur').doc(tok).collection('evenements').doc(entry.id)
-      .set(Object.assign({ id:entry.id, deviceId:deviceId(), dateHeureAppareil:entry.dateHeureAppareil }, data));
+    var col = db.collection('stls_livreur').doc(tok).collection('evenements');
+    var doc = Object.assign({ id:entry.id, deviceId:deviceId(), dateHeureAppareil:entry.dateHeureAppareil }, data);
+    try{ await col.doc(entry.id).set(doc); }
+    catch(e){
+      // un événement déjà écrit ne peut pas être modifié (règles) : une photo restée en attente sous un id déjà utilisé
+      // est donc écrite à côté, sous id + '_m' — le TMS garde alors cette version avec le fichier
+      if(e && e.code && e.code !== 'permission-denied') throw e;
+      var deja = false; try{ deja = (await col.doc(entry.id).get()).exists; }catch(e2){}
+      if(!(entry.photoBase64 || entry.signatureBase64)){ if(deja) return true; throw e; }   // déjà reçu : rien à renvoyer
+      doc.id = entry.id+'_m';
+      await col.doc(doc.id).set(doc);
+    }
     return true;
   }catch(e){ console.error('envoyerEvenement error', e); return false; }
 }
@@ -956,11 +966,12 @@ document.getElementById('app').addEventListener('change', async function(ev){
   input.disabled = true;
   var base64 = await compresserImage(file, 1280, 0.7);
   if(!base64){ input.disabled = false; alert('Photo illisible, réessaie'); return; }
-  await enregistrerEvenement(numero, type, {});
-  // remplace le dernier événement de ce type par sa version avec photo (le précédent appel a créé un id neuf : on refait proprement)
-  var derniers = S.events.filter(function(e){ return e.bl===numero && e.type===type; });
-  var dernier = derniers[derniers.length-1];
-  S.events = S.events.filter(function(e){ return e.id!==dernier.id; });
+  // un seul envoi, photo comprise : le GPS est relevé ici (avant, un premier événement sans photo était écrit,
+  // et la version avec photo était ensuite refusée par la base, qui n'accepte pas de modifier un événement)
+  var pos = await relevePosition();
+  var dernier = { id: idGen(type), dateHeureAppareil: new Date().toISOString(),
+    latitude: pos.indisponible ? null : pos.latitude, longitude: pos.indisponible ? null : pos.longitude,
+    precision: pos.indisponible ? null : pos.precision, gpsIndisponible: !!pos.indisponible };
   await enregistrerEvenementPhoto(numero, type, dernier, base64);
   input.value = '';
   render(); reouvrirDetail(numero);

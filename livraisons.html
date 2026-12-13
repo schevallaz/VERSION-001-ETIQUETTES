@@ -573,7 +573,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0056';
+var APP_VERSION = '2026.0057';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1717,7 +1717,7 @@ function renderSuiviTournees(){
   Object.keys(suivi.ouvert).forEach(function(num){ var c = document.getElementById('suivi-preuves-'+num); if(c && suivi.ouvert[num]){ c.style.display = 'block'; c.innerHTML = preuvesPanelHtml(num); wirePreuvesPanel(c); } });
 }
 function suiviCarteHtml(inst, phase){
-  var evs = suiviEvents(inst), bons = bonsDeInstance(inst), id = escapeHtml(inst.id);
+  var evs = preuvesDedoublonnees(suiviEvents(inst)), bons = bonsDeInstance(inst), id = escapeHtml(inst.id);
   var titre = '<div class="hd"><span><b>'+escapeHtml(inst.tourneeId)+'</b> · '+escapeHtml(fmtDateLong ? fmtDateLong(inst.date) : fmtDate(inst.date))+'</span><span>'+bons.length+' BL'+((inst.livreur||{}).nom ? ' · 🧑‍✈️ '+escapeHtml(inst.livreur.nom) : '')+'</span></div>';
   var h = '<div class="suivi-carte">'+titre;
   if(phase === 'envoi'){
@@ -4515,9 +4515,20 @@ async function supprimerTournees(ids){
 
 // ================= POD — preuve de livraison PDF =================
 // récupère une preuve (photo/signature) depuis Storage et la convertit pour l'intégrer au PDF
+// podErreurImage garde la cause du dernier échec, affichée une fois le PDF produit
+var podErreurImage = '';
 async function fetchImageAsDataUrl(path){
-  var url = await firebase.storage().ref(path).getDownloadURL();
-  var resp = await fetch(url);
+  var url;
+  try{ url = await firebase.storage().ref(path).getDownloadURL(); }
+  catch(e){ podErreurImage = messageErreurPreuve(e); throw e; }
+  var resp;
+  try{ resp = await fetch(url); }
+  catch(e){
+    // l'image existe et l'accès est autorisé, mais le navigateur bloque sa lecture pour le PDF : configuration CORS du bucket manquante
+    podErreurImage = 'Images trouvées mais bloquées par le navigateur pour le PDF : la configuration CORS du stockage Firebase reste à faire (voir cors.json)';
+    throw e;
+  }
+  if(!resp.ok){ podErreurImage = 'Lecture de l\'image refusée ('+resp.status+')'; throw new Error('HTTP '+resp.status); }
   var blob = await resp.blob();
   return new Promise(function(resolve, reject){
     var reader = new FileReader();
@@ -4529,6 +4540,8 @@ async function fetchImageAsDataUrl(path){
 function imgFormat(path){ return /\.png$/i.test(path) ? 'PNG' : 'JPEG'; }
 
 async function generatePodPdf(numero, events){
+  podErreurImage = '';
+  events = preuvesDedoublonnees(events);
   var jsPDF = window.jspdf.jsPDF;
   var doc = new jsPDF({ unit:'mm', format:'a4' });
   var marginX = 15, y = 20, pageW = 210, contentW = pageW - 2*marginX;
@@ -4682,6 +4695,7 @@ async function generatePodPdf(numero, events){
   }
 
   downloadPdf(doc, 'POD_'+b.numero+'.pdf');
+  if(podErreurImage) banner('⚠ POD sans images : '+podErreurImage);
 }
 function gpsLigneFr(ev, court){
   if(!ev) return '';
@@ -4743,6 +4757,14 @@ function alerteEnlevementHtml(numero, events, dejaRetire){
 var preuvesOuvert = {}, preuvesCache = {};
 
 // preuves d'un BL : cherchées dans le jeton actif de sa tournée, et dans tout jeton déjà envoyé (historique)
+// une photo enregistrée en deux temps (relevé GPS puis photo) peut exister deux fois : on garde celle qui porte le fichier
+function preuvesDedoublonnees(events){
+  var ids = {}; (events||[]).forEach(function(e){ if(e.id) ids[e.id] = e; });
+  return (events||[]).filter(function(e){
+    if(e.photoPath || e.signaturePath || !/^photo_/.test(e.type||'')) return true;
+    var copie = ids[e.id+'_m']; return !(copie && copie.photoPath);
+  });
+}
 function messageErreurPreuve(e){
   var c = (e && e.code) || '';
   if(c === 'storage/unauthorized') return 'Accès refusé par les règles Storage aux photos du livreur : publier storage-rules-v3 dans Firebase › Storage › Règles';
@@ -4767,7 +4789,7 @@ async function chargerPreuvesBL(numero, instanceId){
     }catch(e){ console.error('Firestore chargerPreuvesBL error', e); }
   }
   events.sort(function(a,b){ return (a.dateHeureAppareil||'').localeCompare(b.dateHeureAppareil||''); });
-  return events;
+  return preuvesDedoublonnees(events);
 }
 function fmtDateHeureFr(iso){
   var d = new Date(iso); if(isNaN(d.getTime())) return '';
