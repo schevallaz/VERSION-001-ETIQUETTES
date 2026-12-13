@@ -1109,6 +1109,7 @@
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="derogtypes" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🔓</div><div style="font-weight:700;color:var(--ink);">Types de dérogation</div></button>
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="itineraires" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🧭</div><div style="font-weight:700;color:var(--ink);">Modes d'itinéraire</div></button>
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="prestatypes" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🚚</div><div style="font-weight:700;color:var(--ink);">Types de prestation de livraison</div></button>
+        <button type="button" class="submodule-tile" data-prefix="parametres" data-key="tempsliv" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">⏱️</div><div style="font-weight:700;color:var(--ink);">Temps de livraison</div></button>
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="echellepoids" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🎨</div><div style="font-weight:700;color:var(--ink);">Échelle de poids de la carte</div></button>
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="nomapp" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🏷️</div><div style="font-weight:700;color:var(--ink);">Nom de l'application</div></button>
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="sieges" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🏛️</div><div style="font-weight:700;color:var(--ink);">Sièges</div></button>
@@ -1228,8 +1229,10 @@
       <p class="hint" style="margin:0 0 12px;">Prestation choisie sur chaque BL (Livraisons › Gérer le BL). Chaque client a une prestation par défaut (Gestion Clients › Clients), modifiable ponctuellement sur un BL.</p>
       <div id="prestaTypesCorps"></div>
     </div>
+    </div>
+    <div class="submodule-content" id="sub-parametres-tempsliv" style="display:none;">
     <div class="card">
-      <h2>⏱ Temps de livraison</h2>
+      <h2>⏱️ Temps de livraison</h2>
       <p class="hint" style="margin:0 0 12px;">Temps « Livraison en minutes » calculé sur chaque BL d'après son poids, l'étage et l'ascenseur. Pour une livraison avec montage (LIM), le temps de montage est saisi sur le BL et s'ajoute.</p>
       <div id="tempsLivCorps"></div>
     </div>
@@ -13354,7 +13357,8 @@ Array.prototype.forEach.call(document.querySelectorAll('.submodule-tile'), funct
     if(btn.getAttribute('data-key')==='facturationsupp'){ factParam = null; renderFactSupplements(); }
     if(btn.getAttribute('data-key')==='derogtypes'){ derogParam = null; renderDerogTypes(); }
     if(btn.getAttribute('data-key')==='itineraires'){ itiParam = null; renderItineraires(); }
-    if(btn.getAttribute('data-key')==='prestatypes'){ prestaParam = null; renderPrestaTypes(); tempsLivEdit = null; renderTempsLiv(); }
+    if(btn.getAttribute('data-key')==='prestatypes'){ prestaParam = null; renderPrestaTypes(); }
+    if(btn.getAttribute('data-key')==='tempsliv'){ tempsLivEdit = null; renderTempsLiv(); }
     if(btn.getAttribute('data-key')==='livreurs'){ renderLivreursList(); }
     if(btn.getAttribute('data-key')==='parcagence'){ renderParcVehiculesList(); }
     if(btn.getAttribute('data-key')==='destinations'){ renderDestinationsAdmin(); }
@@ -14145,7 +14149,7 @@ function prestaLibelle(liste, code){ var t = prestaTrouver(liste, code); return 
 
 // ---------- temps de livraison d'un BL (copie identique dans index.html et livraisons.html) ----------
 // Base : X minutes par tranche de 100 kg (tranche entamée = tranche comptée), plus un temps par étage
-// selon qu'il y a un ascenseur ou non. Réglé dans Gestion Dépôt › Paramètres › Types de prestation.
+// selon qu'il y a un ascenseur ou non. Réglé dans Gestion Dépôt › Paramètres › Référentiels › Temps de livraison.
 var TEMPS_LIV_DEFAUT = { minParTranche: 9, tranchesKg: 100, etageSansAscenseur: 9, etageAvecAscenseur: 4 };
 function tempsLivParam(p){
   p = p || {}; var o = {};
@@ -14236,7 +14240,7 @@ document.addEventListener('click', async function(ev){
   }
 });
 
-// ---------- Paramètres › Types de prestation › Temps de livraison ----------
+// ---------- Paramètres › Référentiels › Temps de livraison ----------
 var tempsLivEdit = null;
 async function renderTempsLiv(){
   var el = document.getElementById('tempsLivCorps'); if(!el) return;
@@ -14435,7 +14439,7 @@ function migrerMenusVersTuiles(){
     S('familles', 'Familles et produits', '🛏️'), S('marchandises', 'Marchandises de la fiche', '📦'), S('livreurs', 'Livreurs', '🧑‍✈️'), S('apercuchauffeur', 'Aperçu appli chauffeur', '📱'),
     S('tournees', 'Tournées de livraisons', '🛣️'), S('destinations', 'Destinations de sortie', '🚪'), S('depots', 'Dépôts', '📦'), S('sieges', 'Sièges', '🏛️'),
     S('parcagence', 'Parc agence', '🚐'), S('advalorem', 'Tarif ad valorem', '％'), S('ordreprelevement', 'Ordre de prélèvement', '🧭'),
-    S('etiquettestatuts', 'Étiquette des statuts', '🏷️'), S('emailtemplates', 'Modèles d\'e-mail', '✉️'), S('facturationsupp', 'Suppléments de facturation', '💶'), S('derogtypes', 'Types de dérogation', '🔓'), S('itineraires', 'Modes d\'itinéraire', '🧭'), S('prestatypes', 'Types de prestation de livraison', '🚚'), S('echellepoids', 'Échelle de poids de la carte', '🎨'), S('nomapp', 'Nom de l\'application', '🏷️')
+    S('etiquettestatuts', 'Étiquette des statuts', '🏷️'), S('emailtemplates', 'Modèles d\'e-mail', '✉️'), S('facturationsupp', 'Suppléments de facturation', '💶'), S('derogtypes', 'Types de dérogation', '🔓'), S('itineraires', 'Modes d\'itinéraire', '🧭'), S('prestatypes', 'Types de prestation de livraison', '🚚'), S('tempsliv', 'Temps de livraison', '⏱️'), S('echellepoids', 'Échelle de poids de la carte', '🎨'), S('nomapp', 'Nom de l\'application', '🏷️')
   ]);
   var securite = T('securite', 'Sécurité', '🔒', C);
   L(securite, [S('securite', 'Comptes et rôles', '👥'), S('codesuppression', 'Mon code de suppression', '🔐'), S('deconnexion', 'Déconnexion forcée', '🔌')]);
@@ -14798,7 +14802,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0158';
+var APP_VERSION = '2026.0159';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){

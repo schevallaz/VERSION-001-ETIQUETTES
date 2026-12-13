@@ -575,7 +575,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0067';
+var APP_VERSION = '2026.0068';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1173,7 +1173,7 @@ function renderBLManagePanel(numero, boxId){
     '<div style="font-weight:600;margin-bottom:2px;">⏱ Livraison en minutes</div><div id="bl-tliv-'+numero+'"></div>'+
     '<div class="field" id="bl-tmont-wrap-'+numero+'" style="margin:8px 0 0;"><label>Temps de montage (min)</label><input type="number" min="0" step="5" id="bl-tmont-'+numero+'" value="'+escapeHtml(String(b.tempsMontage||''))+'" placeholder="ex. 45"></div>'+
     '<div id="bl-ttot-'+numero+'" style="font-weight:600;margin-top:4px;"></div>'+
-    '<div class="hint" style="font-size:12px;margin-top:4px;">Calculé sur le poids du BL, l\'étage et l\'ascenseur (réglage : Gestion Dépôt › Paramètres › Types de prestation).</div></div>';
+    '<div class="hint" style="font-size:12px;margin-top:4px;">Calculé sur le poids du BL, l\'étage et l\'ascenseur (réglage : Gestion Dépôt › Paramètres › Référentiels › Temps de livraison).</div></div>';
   html += '<div class="field"><label>Instruction / Observation</label><textarea id="bl-instr-'+numero+'" style="width:100%;min-height:56px;padding:8px;border:1px solid var(--line-strong);border-radius:8px;font-family:inherit;font-size:14px;">'+escapeHtml(b.instructions||'')+'</textarea></div>';
   html += '<div class="btn-row"><button class="btn primary" id="bl-savectrl-'+numero+'" style="width:100%;">Enregistrer et contrôler</button></div>';
 
@@ -2198,7 +2198,7 @@ function prestaLibelle(liste, code){ var t = prestaTrouver(liste, code); return 
 
 // ---------- temps de livraison d'un BL (copie identique dans index.html et livraisons.html) ----------
 // Base : X minutes par tranche de 100 kg (tranche entamée = tranche comptée), plus un temps par étage
-// selon qu'il y a un ascenseur ou non. Réglé dans Gestion Dépôt › Paramètres › Types de prestation.
+// selon qu'il y a un ascenseur ou non. Réglé dans Gestion Dépôt › Paramètres › Référentiels › Temps de livraison.
 var TEMPS_LIV_DEFAUT = { minParTranche: 9, tranchesKg: 100, etageSansAscenseur: 9, etageAvecAscenseur: 4 };
 function tempsLivParam(p){
   p = p || {}; var o = {};
