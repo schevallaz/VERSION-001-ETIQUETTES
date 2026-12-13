@@ -575,7 +575,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0066';
+var APP_VERSION = '2026.0067';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1054,7 +1054,7 @@ function renderBonList(opts){
         (opts.resume ? '<button type="button" class="bl-replier" data-numero="'+escapeHtml(b.numero)+'" title="Revenir à l\'affichage résumé" aria-label="Revenir à l\'affichage résumé">↩</button>' : '')+'</span></div>'+
       '<div class="sub">'+escapeHtml(b.contremarque||'—')+badgeStatutBL(b)+'</div>'+
       impBanner+dispoBanner+
-      '<div class="sub">'+(b.commandeIds?b.commandeIds.length:0)+' commande(s) · '+(b.poidsTotal||0).toFixed(1)+' kg · '+(b.nbColisTotal||0)+' colis</div>'+
+      '<div class="sub">'+(b.commandeIds?b.commandeIds.length:0)+' commande(s) · '+(b.poidsTotal||0).toFixed(1)+' kg · '+(b.nbColisTotal||0)+' colis · '+tempsBLCourt(b)+'</div>'+
       (b.tarifLapeyre ? lapResumeTarif(b.tarifLapeyre) : '')+
       (prestaEffective(b) ? '<div class="sub">🚚 '+escapeHtml(prestaLibelle(state.base.prestationTypes, prestaEffective(b)))+(b.prestation && prestaDefautClient(b) && b.prestation !== prestaDefautClient(b).code ? ' <span style="color:#9a6700;">(changement ponctuel, défaut du client : '+escapeHtml(prestaDefautClient(b).code)+')</span>' : '')+'</div>' : '')+
       factResumeHtml(b)+
@@ -1169,6 +1169,11 @@ function renderBLManagePanel(numero, boxId){
   html += '<div style="display:flex;gap:18px;margin-bottom:10px;">'+
     '<label style="display:flex;align-items:center;gap:6px;font-weight:400;margin:0;"><input type="checkbox" id="bl-reprise-'+numero+'" '+(b.reprise?'checked':'')+' style="width:17px;height:17px;">Reprise</label>'+
     '<label style="display:flex;align-items:center;gap:6px;font-weight:400;margin:0;"><input type="checkbox" id="bl-montage-'+numero+'" '+(b.montage?'checked':'')+' style="width:17px;height:17px;">Montage</label></div>';
+  html += '<div style="border:1px solid var(--line-strong);border-radius:9px;padding:8px 10px;margin:0 0 10px;">'+
+    '<div style="font-weight:600;margin-bottom:2px;">⏱ Livraison en minutes</div><div id="bl-tliv-'+numero+'"></div>'+
+    '<div class="field" id="bl-tmont-wrap-'+numero+'" style="margin:8px 0 0;"><label>Temps de montage (min)</label><input type="number" min="0" step="5" id="bl-tmont-'+numero+'" value="'+escapeHtml(String(b.tempsMontage||''))+'" placeholder="ex. 45"></div>'+
+    '<div id="bl-ttot-'+numero+'" style="font-weight:600;margin-top:4px;"></div>'+
+    '<div class="hint" style="font-size:12px;margin-top:4px;">Calculé sur le poids du BL, l\'étage et l\'ascenseur (réglage : Gestion Dépôt › Paramètres › Types de prestation).</div></div>';
   html += '<div class="field"><label>Instruction / Observation</label><textarea id="bl-instr-'+numero+'" style="width:100%;min-height:56px;padding:8px;border:1px solid var(--line-strong);border-radius:8px;font-family:inherit;font-size:14px;">'+escapeHtml(b.instructions||'')+'</textarea></div>';
   html += '<div class="btn-row"><button class="btn primary" id="bl-savectrl-'+numero+'" style="width:100%;">Enregistrer et contrôler</button></div>';
 
@@ -1176,6 +1181,7 @@ function renderBLManagePanel(numero, boxId){
   html += '<div id="bl-actions-'+numero+'" style="margin-top:14px;"></div>';
 
   box.innerHTML = html;
+  majTempsPanneauBL(numero);
   renderBLFacturation(numero);
   box.style.display = 'block';
   renderBLActions(numero);
@@ -1210,8 +1216,11 @@ function renderBLManagePanel(numero, boxId){
       reprise: document.getElementById('bl-reprise-'+numero).checked,
       montage: document.getElementById('bl-montage-'+numero).checked,
       prestation: document.getElementById('bl-presta-'+numero).value,
+      tempsMontage: Math.max(0, parseInt(document.getElementById('bl-tmont-'+numero).value, 10) || 0),
       instructions: document.getElementById('bl-instr-'+numero).value.trim()
     };
+    var tCalc = tempsBL(Object.assign({}, bCur, patch));
+    patch.tempsLivraisonMin = tCalc.liv.total; patch.tempsMontageMin = tCalc.montage;   // figés à l'enregistrement, pour les documents
     await saveBonPatch(numero, patch);
     var bb = state.bons.find(function(x){ return x.numero===numero; });
     var cc = controlerBL(bb);
@@ -2187,6 +2196,56 @@ function prestaTrouver(liste, code){ return code ? prestaTypes(liste).find(funct
 function prestaLibelle(liste, code){ var t = prestaTrouver(liste, code); return t ? t.code+' — '+t.libelle : (code || ''); }
 // ---------- fin des types de prestation ----------
 
+// ---------- temps de livraison d'un BL (copie identique dans index.html et livraisons.html) ----------
+// Base : X minutes par tranche de 100 kg (tranche entamée = tranche comptée), plus un temps par étage
+// selon qu'il y a un ascenseur ou non. Réglé dans Gestion Dépôt › Paramètres › Types de prestation.
+var TEMPS_LIV_DEFAUT = { minParTranche: 9, tranchesKg: 100, etageSansAscenseur: 9, etageAvecAscenseur: 4 };
+function tempsLivParam(p){
+  p = p || {}; var o = {};
+  Object.keys(TEMPS_LIV_DEFAUT).forEach(function(k){ var v = Number(p[k]); o[k] = (p[k] !== '' && p[k] != null && isFinite(v) && v >= 0) ? v : TEMPS_LIV_DEFAUT[k]; });
+  if(!(o.tranchesKg > 0)) o.tranchesKg = TEMPS_LIV_DEFAUT.tranchesKg;
+  return o;
+}
+function etageNombre(e){
+  var s = String(e || '').trim().toLowerCase();
+  if(!s || /^(rdc|rez|r\.d\.c)/.test(s)) return 0;
+  var m = /\d+/.exec(s); return m ? parseInt(m[0], 10) : 0;
+}
+function tempsLivraisonCalc(poids, etage, ascenseur, param){
+  var p = tempsLivParam(param), kg = Math.max(0, Number(poids) || 0);
+  var tr = kg > 0 ? Math.ceil(kg / p.tranchesKg - 1e-9) : 0, et = etageNombre(etage), parEt = ascenseur ? p.etageAvecAscenseur : p.etageSansAscenseur;
+  return { tranches: tr, tranchesKg: p.tranchesKg, base: tr * p.minParTranche, etages: et, ascenseur: !!ascenseur, parEtage: parEt, etageMin: et * parEt, total: tr * p.minParTranche + et * parEt };
+}
+function tempsLivraisonBL(b, param){ var c = (b && b.contraintes) || {}; return tempsLivraisonCalc(b && b.poidsTotal, c.etage, c.ascenseur, param); }
+function fmtMinutes(m){ m = Math.round(Number(m) || 0); return m < 60 ? m+' min' : Math.floor(m / 60)+' h '+String(m % 60).padStart(2, '0'); }
+function tempsLivDetail(t){
+  var s = t.tranches+' tranche'+(t.tranches > 1 ? 's' : '')+' de '+t.tranchesKg+' kg = '+t.base+' min';
+  if(t.etages) s += ' + '+t.etages+' étage'+(t.etages > 1 ? 's' : '')+' '+(t.ascenseur ? 'avec' : 'sans')+' ascenseur ('+t.parEtage+' min/étage) = '+t.etageMin+' min';
+  return s;
+}
+// ---------- fin du temps de livraison ----------
+// montage : prestation avec montage (LIM) ou case Montage cochée ; le temps de montage est saisi sur le BL
+function montageActifBL(b){ var t = prestaTrouver(state.base.prestationTypes, prestaEffective(b)); return !!(b.montage || (t && t.montage)); }
+function tempsBL(b){
+  var liv = tempsLivraisonBL(b, state.base.tempsLivraison), mont = montageActifBL(b) ? (parseInt(b.tempsMontage, 10) || 0) : 0;
+  return { liv: liv, montage: mont, montageActif: montageActifBL(b), total: liv.total + mont };
+}
+function tempsBLCourt(b){ var t = tempsBL(b); return '⏱ '+fmtMinutes(t.liv.total)+(t.montageActif ? ' + montage '+(t.montage ? fmtMinutes(t.montage) : 'à saisir') : ''); }
+// panneau « Gérer le BL » : recalcul en direct pendant la saisie (poids du BL, étage, ascenseur, prestation)
+function majTempsPanneauBL(numero){
+  var b = state.bons.find(function(x){ return x.numero === numero; }), el = document.getElementById('bl-tliv-'+numero); if(!b || !el) return;
+  var v = function(id){ return document.getElementById(id+numero); };
+  var essai = Object.assign({}, b, { contraintes: Object.assign({}, b.contraintes || {}, { etage: v('bl-etage-') ? v('bl-etage-').value : '', ascenseur: v('bl-ascenseur-') ? v('bl-ascenseur-').checked : false }),
+    prestation: v('bl-presta-') ? v('bl-presta-').value : b.prestation, montage: v('bl-montage-') ? v('bl-montage-').checked : b.montage, tempsMontage: v('bl-tmont-') ? v('bl-tmont-').value : b.tempsMontage });
+  var t = tempsBL(essai);
+  el.innerHTML = '<strong>'+fmtMinutes(t.liv.total)+'</strong> <span style="color:var(--ink-soft);font-size:12.5px;">('+escapeHtml(tempsLivDetail(t.liv))+')</span>';
+  var w = document.getElementById('bl-tmont-wrap-'+numero); if(w) w.style.display = t.montageActif ? '' : 'none';
+  var tot = document.getElementById('bl-ttot-'+numero); if(tot) tot.textContent = t.montageActif ? 'Temps total sur place : '+fmtMinutes(t.total)+(t.montage ? '' : ' (montage à saisir)') : '';
+}
+['input', 'change'].forEach(function(evt){
+  document.addEventListener(evt, function(ev){ var m = ev.target.id && /^bl-(etage|ascenseur|presta|montage|tmont)-(.+)$/.exec(ev.target.id); if(m) majTempsPanneauBL(m[2]); });
+});
+
 // prestation du BL : celle choisie sur le BL, sinon celle par défaut du client facturé
 function prestaDefautClient(b){ var c = factClientDuBL(b); return c && c.prestationDefaut ? (prestaTrouver(state.base.prestationTypes, c.prestationDefaut) || { code: c.prestationDefaut, libelle: c.prestationDefaut }) : null; }
 function prestaEffective(b){ if(b.prestation) return b.prestation; var d = prestaDefautClient(b); return d ? d.code : ''; }
@@ -2707,6 +2766,8 @@ function generateBLPdf(b){
       yR = wrap('Étage / ascenseur / accès : non renseigné', xR, yR, colW, 5);
       doc.setTextColor(0,0,0);
     }
+    var tPdf = tempsBL(b);
+    yR = wrap('Temps prévu sur place : '+fmtMinutes(tPdf.liv.total)+(tPdf.montageActif && tPdf.montage ? ' + montage '+fmtMinutes(tPdf.montage) : ''), xR, yR, colW, 5);
   }
   if(!hasCond){ doc.setTextColor(120,120,120); yR = wrap('Aucune condition particulière renseignée', xR, yR, colW, 5); doc.setTextColor(0,0,0); }
   y = Math.max(yL, yR) + 4;
@@ -3605,6 +3666,7 @@ function eligibiliteBL(b){
   // avertissements : jamais bloquants
   if(!(c.etage || c.ascenseur || c.accesDifficile || c.contactSurPlace)) r.avertissements.push('Contraintes d\'accès non renseignées (étage, ascenseur, accès)');
   if(c.siteAPreciser && !c.typeSite) r.avertissements.push('Type de site « Autre » à préciser avec le client');
+  if(montageActifBL(b) && !(parseInt(b.tempsMontage, 10) > 0)) r.avertissements.push('Temps de montage non renseigné (livraison avec montage)');
   var cs = communeStatus(adr.cp, adr.ville);
   if(cs.etat==='vide' || cs.etat==='non_reconnue') r.avertissements.push('Commune '+(cs.etat==='vide' ? 'non renseignée' : '« '+adr.ville+' » non reconnue')+' pour '+adr.cp+' : à corriger sur le BL');
   if(an.avertissement) r.avertissements.push(an.avertissement);
@@ -3700,7 +3762,7 @@ function renderTourneesDispo(){
     var v = b.validationExploitant || {};
     h += '<div class="sub">Statut BL : <strong style="color:'+st.color+';">'+st.icon+' '+st.label+'</strong> · RDV : '+escapeHtml(statutRdvLabel(b, e))+'</div>';
     h += '<div class="sub">Validation exploitant : '+(e.niveaux.valide ? '✅'+(v.par ? ' par '+escapeHtml(v.par) : '') : '⏳ non validé')+'</div>';
-    h += '<div class="sub">'+(b.poidsTotal||0).toFixed(1)+' kg · '+(b.nbColisTotal||0)+' colis'+(b.volume ? ' · Volume : '+escapeHtml(b.volume) : '')+'</div>';
+    h += '<div class="sub">'+(b.poidsTotal||0).toFixed(1)+' kg · '+(b.nbColisTotal||0)+' colis'+(b.volume ? ' · Volume : '+escapeHtml(b.volume) : '')+' · '+tempsBLCourt(b)+'</div>';
     var nv = e.niveaux;
     h += '<div class="sub" style="color:var(--ink-soft);">Complet '+(nv.complet?'✓':'✗')+' · Validé '+(nv.valide?'✓':'✗')+' · Compatible '+(nv.compatible ? '('+nv.compatible+')' : '—')+' · Affecté '+(nv.affecte?'✓':'—')+'</div>';
 
@@ -4323,12 +4385,13 @@ function renderTourneesPlanifiees(){
       var modif = instanceModifiable(inst), enCours = inst.statut==='en_cours';
       var nLivres = bons.filter(function(b){ return b.statut==='livre'; }).length;
       var kg = bons.reduce(function(s,b){ return s + (b.poidsTotal||0); }, 0), colis = bons.reduce(function(s,b){ return s + (b.nbColisTotal||0); }, 0);
+      var tSurPlace = bons.reduce(function(s,b){ return s + tempsBL(b).total; }, 0), nMontageVide = bons.filter(function(b){ var t = tempsBL(b); return t.montageActif && !t.montage; }).length;
       var imp = bons.filter(function(b){ return b.estImperative; });
       var idA = escapeHtml(inst.id);
       var h = '<div class="hist-item" id="plcard-'+idA+'">'+
         '<div class="hd"><span class="nom" style="color:var(--accent);font-weight:700;">'+(admin ? '<input type="checkbox" class="pl-suppr-sel" data-id="'+idA+'"'+(planSupprSel[inst.id] ? ' checked' : '')+' title="Cocher pour supprimer" style="width:18px;height:18px;margin-right:8px;vertical-align:middle;">' : '')+'🚛 '+escapeHtml(inst.tourneeId)+' — '+escapeHtml(fmtDateLong(inst.date))+'</span>'+
         '<span style="color:'+st.color+';font-weight:700;font-size:12.5px;">'+st.icon+' '+st.label+'</span></div>'+
-        '<div class="sub">'+escapeHtml((TOURNEE_TYPE_LABELS[ref.type]||ref.type||'')+' '+(ref.heureDebut||'')+'–'+(ref.heureFin||''))+' · <strong>'+bons.length+' BL · '+kg.toFixed(1)+' kg · '+colis+' colis</strong>'+(enCours || inst.statut==='terminee' ? ' · '+nLivres+'/'+bons.length+' livré'+(nLivres>1?'s':'') : '')+'</div>';
+        '<div class="sub">'+escapeHtml((TOURNEE_TYPE_LABELS[ref.type]||ref.type||'')+' '+(ref.heureDebut||'')+'–'+(ref.heureFin||''))+' · <strong>'+bons.length+' BL · '+kg.toFixed(1)+' kg · '+colis+' colis · ⏱ '+fmtMinutes(tSurPlace)+' sur place</strong>'+(nMontageVide ? ' <span style="color:#e8792e;">('+nMontageVide+' montage'+(nMontageVide>1?'s':'')+' sans temps)</span>' : '')+(enCours || inst.statut==='terminee' ? ' · '+nLivres+'/'+bons.length+' livré'+(nLivres>1?'s':'') : '')+'</div>';
       if(inst.validePar && ['validee','en_cours','terminee'].indexOf(inst.statut) >= 0) h += '<div class="sub" style="color:var(--ink-soft);">✅ Validée par '+escapeHtml(inst.validePar)+' le '+escapeHtml(fmtDate((inst.valideLe||'').slice(0,10)))+'</div>';
       h += demarrageLigneHtml(inst);
       if(avariesEnAttente(inst).length) h += '<div class="sub" style="color:#c0392b;font-weight:700;">📦 '+avariesEnAttente(inst).length+' colis avarié(s) au chargement : décision à prendre dans le suivi des tournées</div>';
@@ -4672,6 +4735,7 @@ function snapshotLivreur(inst, version, modifications){
         colis: b.nbColisTotal||0, poids: b.poidsTotal||0, volume: b.volume||'',
         creneau: r.creneauDebut ? r.creneauDebut+(r.creneauFin ? '–'+r.creneauFin : '') : (b.creneauSouhaite||''),
         dateLivraison: bonDateLivraison(b), instructions: b.instructions||'', nature: b.natureMarchandise||'',
+        tempsLivraisonMin: tempsBL(b).liv.total, tempsMontageMin: tempsBL(b).montage,
         montage: !!b.montage, reprise: !!b.reprise, prestation: prestaEffective(b) ? prestaLibelle(state.base.prestationTypes, prestaEffective(b)) : '',
         contraintes: { etage: c.etage||'', ascenseur: !!c.ascenseur, accesDifficile: !!c.accesDifficile, contactSurPlace: c.contactSurPlace||'' },
         estImperative: !!b.estImperative, dateImperative: b.dateImperative||'',
@@ -5369,6 +5433,7 @@ async function loadBaseForCollecte(){
       state.base.derogationTypes = d.derogationTypes || [];
       state.base.itineraires = d.itineraires || {};
       state.base.seuilRetardDemarrage = (d.demarrageTournee && typeof d.demarrageTournee.seuilRetardMin === 'number') ? d.demarrageTournee.seuilRetardMin : 0;   // Gestion Dépôt › Paramètres › Tournées de livraisons
+      state.base.tempsLivraison = d.tempsLivraison || null;             // temps de livraison (min / 100 kg, par étage)
       state.base.prestationTypes = d.prestationTypes || null;           // types de prestation (LV1, LV2, LV3, LIM…)                     // modes d'itinéraire par usage (Paramètres › Modes d'itinéraire)             // types de dérogation en tournée (bloc 3)
     }
   }catch(e){ console.error('Firestore loadBaseForCollecte error', e); }

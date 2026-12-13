@@ -1228,6 +1228,11 @@
       <p class="hint" style="margin:0 0 12px;">Prestation choisie sur chaque BL (Livraisons › Gérer le BL). Chaque client a une prestation par défaut (Gestion Clients › Clients), modifiable ponctuellement sur un BL.</p>
       <div id="prestaTypesCorps"></div>
     </div>
+    <div class="card">
+      <h2>⏱ Temps de livraison</h2>
+      <p class="hint" style="margin:0 0 12px;">Temps « Livraison en minutes » calculé sur chaque BL d'après son poids, l'étage et l'ascenseur. Pour une livraison avec montage (LIM), le temps de montage est saisi sur le BL et s'ajoute.</p>
+      <div id="tempsLivCorps"></div>
+    </div>
     </div>
     <div class="submodule-content" id="sub-parametres-echellepoids" style="display:none;">
     <div class="card">
@@ -13349,7 +13354,7 @@ Array.prototype.forEach.call(document.querySelectorAll('.submodule-tile'), funct
     if(btn.getAttribute('data-key')==='facturationsupp'){ factParam = null; renderFactSupplements(); }
     if(btn.getAttribute('data-key')==='derogtypes'){ derogParam = null; renderDerogTypes(); }
     if(btn.getAttribute('data-key')==='itineraires'){ itiParam = null; renderItineraires(); }
-    if(btn.getAttribute('data-key')==='prestatypes'){ prestaParam = null; renderPrestaTypes(); }
+    if(btn.getAttribute('data-key')==='prestatypes'){ prestaParam = null; renderPrestaTypes(); tempsLivEdit = null; renderTempsLiv(); }
     if(btn.getAttribute('data-key')==='livreurs'){ renderLivreursList(); }
     if(btn.getAttribute('data-key')==='parcagence'){ renderParcVehiculesList(); }
     if(btn.getAttribute('data-key')==='destinations'){ renderDestinationsAdmin(); }
@@ -14138,6 +14143,35 @@ function prestaTrouver(liste, code){ return code ? prestaTypes(liste).find(funct
 function prestaLibelle(liste, code){ var t = prestaTrouver(liste, code); return t ? t.code+' — '+t.libelle : (code || ''); }
 // ---------- fin des types de prestation ----------
 
+// ---------- temps de livraison d'un BL (copie identique dans index.html et livraisons.html) ----------
+// Base : X minutes par tranche de 100 kg (tranche entamée = tranche comptée), plus un temps par étage
+// selon qu'il y a un ascenseur ou non. Réglé dans Gestion Dépôt › Paramètres › Types de prestation.
+var TEMPS_LIV_DEFAUT = { minParTranche: 9, tranchesKg: 100, etageSansAscenseur: 9, etageAvecAscenseur: 4 };
+function tempsLivParam(p){
+  p = p || {}; var o = {};
+  Object.keys(TEMPS_LIV_DEFAUT).forEach(function(k){ var v = Number(p[k]); o[k] = (p[k] !== '' && p[k] != null && isFinite(v) && v >= 0) ? v : TEMPS_LIV_DEFAUT[k]; });
+  if(!(o.tranchesKg > 0)) o.tranchesKg = TEMPS_LIV_DEFAUT.tranchesKg;
+  return o;
+}
+function etageNombre(e){
+  var s = String(e || '').trim().toLowerCase();
+  if(!s || /^(rdc|rez|r\.d\.c)/.test(s)) return 0;
+  var m = /\d+/.exec(s); return m ? parseInt(m[0], 10) : 0;
+}
+function tempsLivraisonCalc(poids, etage, ascenseur, param){
+  var p = tempsLivParam(param), kg = Math.max(0, Number(poids) || 0);
+  var tr = kg > 0 ? Math.ceil(kg / p.tranchesKg - 1e-9) : 0, et = etageNombre(etage), parEt = ascenseur ? p.etageAvecAscenseur : p.etageSansAscenseur;
+  return { tranches: tr, tranchesKg: p.tranchesKg, base: tr * p.minParTranche, etages: et, ascenseur: !!ascenseur, parEtage: parEt, etageMin: et * parEt, total: tr * p.minParTranche + et * parEt };
+}
+function tempsLivraisonBL(b, param){ var c = (b && b.contraintes) || {}; return tempsLivraisonCalc(b && b.poidsTotal, c.etage, c.ascenseur, param); }
+function fmtMinutes(m){ m = Math.round(Number(m) || 0); return m < 60 ? m+' min' : Math.floor(m / 60)+' h '+String(m % 60).padStart(2, '0'); }
+function tempsLivDetail(t){
+  var s = t.tranches+' tranche'+(t.tranches > 1 ? 's' : '')+' de '+t.tranchesKg+' kg = '+t.base+' min';
+  if(t.etages) s += ' + '+t.etages+' étage'+(t.etages > 1 ? 's' : '')+' '+(t.ascenseur ? 'avec' : 'sans')+' ascenseur ('+t.parEtage+' min/étage) = '+t.etageMin+' min';
+  return s;
+}
+// ---------- fin du temps de livraison ----------
+
 // ---------- Paramètres › Types de prestation de livraison ----------
 var prestaParam = null;
 async function renderPrestaTypes(){
@@ -14199,6 +14233,43 @@ document.addEventListener('click', async function(ev){
     try{ await configDocRef.set({ prestationTypes: prestaParam }, { merge: true }); state.base.prestationTypes = JSON.parse(JSON.stringify(prestaParam)); banner('Types de prestation enregistrés'); renderPrestaTypes();
       setTimeout(function(){ var m = document.getElementById('prestaTypesMsg'); if(m){ m.style.color = 'var(--accent)'; m.textContent = '✓ Enregistré.'; } }, 0); }
     catch(e){ msg.style.color = 'var(--danger)'; msg.textContent = '⚠ Enregistrement impossible ('+((e && e.code) || 'erreur')+')'; }
+  }
+});
+
+// ---------- Paramètres › Types de prestation › Temps de livraison ----------
+var tempsLivEdit = null;
+async function renderTempsLiv(){
+  var el = document.getElementById('tempsLivCorps'); if(!el) return;
+  if(!tempsLivEdit){
+    var d = {};
+    try{ if(fsReady()){ var sn = await configDocRef.get(); d = sn.exists ? sn.data() : {}; } }catch(e){ console.error('temps de livraison', e); }
+    tempsLivEdit = tempsLivParam(d.tempsLivraison);
+  }
+  var admin = !!state.isAdmin, dis = admin ? '' : ' disabled', p = tempsLivEdit;
+  var champ = 'width:80px;padding:7px 9px;border:1px solid var(--line-strong);border-radius:8px;font-size:14px;background:#fff;font-family:inherit;';
+  var ligne = function(k, avant, apres){ return '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;font-size:14px;">'+avant+' <input type="number" min="0" step="1" data-tliv="'+k+'" value="'+p[k]+'" style="'+champ+'"'+dis+'> '+apres+'</div>'; };
+  var ex = tempsLivraisonCalc(250, '3', false, p), ex2 = tempsLivraisonCalc(250, '3', true, p);
+  el.innerHTML = (admin ? '' : '<div class="hint" style="margin-bottom:10px;">Seul un administrateur peut modifier ces temps.</div>')+
+    '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;font-size:14px;">Temps de base : <input type="number" min="0" step="1" data-tliv="minParTranche" value="'+p.minParTranche+'" style="'+champ+'"'+dis+'> min par tranche de <input type="number" min="1" step="10" data-tliv="tranchesKg" value="'+p.tranchesKg+'" style="'+champ+'"'+dis+'> kg (tranche entamée = comptée)</div>'+
+    ligne('etageSansAscenseur', 'Par étage <strong>sans</strong> ascenseur : +', 'min')+
+    ligne('etageAvecAscenseur', 'Par étage <strong>avec</strong> ascenseur : +', 'min')+
+    '<p class="hint" style="margin:6px 0 0;">Exemple, 250 kg au 3ᵉ étage : '+fmtMinutes(ex.total)+' sans ascenseur ('+escapeHtml(tempsLivDetail(ex))+'), '+fmtMinutes(ex2.total)+' avec ascenseur. Rez-de-chaussée (« RDC » ou vide) : pas de temps d\'étage.</p>'+
+    '<div id="tempsLivMsg" style="margin-top:8px;font-size:12.5px;"></div>'+
+    (admin ? '<div class="btn-row"><button type="button" class="btn ghost" id="btnTlivDefaut" style="width:100%;">Valeurs par défaut (9 / 100 kg / 9 / 4)</button><button type="button" class="btn accent" id="btnTlivEnregistrer" style="width:100%;">Enregistrer</button></div>' : '');
+}
+document.addEventListener('change', function(ev){
+  var k = tempsLivEdit && ev.target.getAttribute && ev.target.getAttribute('data-tliv'); if(!k) return;
+  var v = Number(ev.target.value); tempsLivEdit[k] = (isFinite(v) && v >= 0) ? v : TEMPS_LIV_DEFAUT[k];
+  tempsLivEdit = tempsLivParam(tempsLivEdit); renderTempsLiv();
+});
+document.addEventListener('click', async function(ev){
+  if(!tempsLivEdit || !ev.target.closest) return;
+  if(ev.target.closest('#btnTlivDefaut')){ tempsLivEdit = tempsLivParam({}); renderTempsLiv(); return; }
+  if(ev.target.closest('#btnTlivEnregistrer')){
+    var val = tempsLivParam(tempsLivEdit);
+    try{ await configDocRef.set({ tempsLivraison: val }, { merge: true }); state.base.tempsLivraison = val; banner('Temps de livraison enregistrés'); renderTempsLiv();
+      setTimeout(function(){ var m = document.getElementById('tempsLivMsg'); if(m){ m.style.color = 'var(--accent)'; m.textContent = '✓ Enregistré : appliqué au prochain chargement de Livraisons.'; } }, 0); }
+    catch(e){ var msg = document.getElementById('tempsLivMsg'); msg.style.color = 'var(--danger)'; msg.textContent = '⚠ Enregistrement impossible ('+((e && e.code) || 'erreur')+')'; }
   }
 });
 
@@ -14727,7 +14798,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0157';
+var APP_VERSION = '2026.0158';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){

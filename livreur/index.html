@@ -276,6 +276,7 @@ function blHtml(b){
   if(ct.accesDifficile) cons.push('<strong>Accès difficile</strong>');
   if(ct.contactSurPlace) cons.push('Contact sur place : '+esc(ct.contactSurPlace));
   var presta = []; if(b.prestation) presta.push(b.prestation); if(b.montage) presta.push('Montage'); if(b.reprise) presta.push('Reprise');
+  if(b.tempsLivraisonMin || b.tempsMontageMin) presta.push('⏱ Livraison '+b.tempsLivraisonMin+' min'+(b.tempsMontageMin ? ' + montage '+b.tempsMontageMin+' min' : ''));
   var d = '';
   if(b.estImperative) d += '<div class="imperatif">🔴 LIVRAISON IMPÉRATIVE'+(b.dateImperative ? ' — '+esc(fmtDateLong(b.dateImperative)) : '')+'</div>';
   d += '<h4>Adresse</h4><div>'+esc(adr || '—')+'<br>'+esc([b.cp, b.ville].filter(Boolean).join(' '))+'</div>';
