@@ -559,7 +559,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0053';
+var APP_VERSION = '2026.0054';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1040,6 +1040,7 @@ function renderBonList(opts){
       impBanner+dispoBanner+
       '<div class="sub">'+(b.commandeIds?b.commandeIds.length:0)+' commande(s) · '+(b.poidsTotal||0).toFixed(1)+' kg · '+(b.nbColisTotal||0)+' colis</div>'+
       (b.tarifLapeyre ? lapResumeTarif(b.tarifLapeyre) : '')+
+      (prestaEffective(b) ? '<div class="sub">🚚 '+escapeHtml(prestaLibelle(state.base.prestationTypes, prestaEffective(b)))+(b.prestation && prestaDefautClient(b) && b.prestation !== prestaDefautClient(b).code ? ' <span style="color:#9a6700;">(changement ponctuel, défaut du client : '+escapeHtml(prestaDefautClient(b).code)+')</span>' : '')+'</div>' : '')+
       factResumeHtml(b)+
       '<div class="field" style="margin-top:8px;margin-bottom:0;">'+
         '<label>Date de livraison prévue</label>'+
@@ -1145,6 +1146,10 @@ function renderBLManagePanel(numero, boxId){
   html += '<div class="row2"><div class="field"><label>Volume</label><input type="text" id="bl-volume-'+numero+'" value="'+escapeHtml(b.volume||'')+'"></div>'+
     '<div class="field"><label>Nature marchandise</label><input type="text" id="bl-nature-'+numero+'" value="'+escapeHtml(b.natureMarchandise||'')+'"></div></div>';
   html += '<div class="field"><label>Email destinataire</label><input type="email" id="bl-email-'+numero+'" value="'+escapeHtml(b.emailDestinataire||'')+'"></div>';
+  var prDef = prestaDefautClient(b), prCode = b.prestation || (prDef && prDef.code) || '';
+  html += '<div class="field"><label>Type de prestation de livraison</label><select id="bl-presta-'+numero+'" style="width:100%;padding:10px 11px;border:1px solid var(--line-strong);border-radius:9px;font-size:15px;background:#fff;"><option value="">— non précisé —</option>'+
+    prestaTypes(state.base.prestationTypes).filter(function(t){ return t.actif !== false || t.code === prCode; }).map(function(t){ return '<option value="'+escapeHtml(t.code)+'"'+(t.code === prCode ? ' selected' : '')+'>'+escapeHtml(t.code+' — '+t.libelle)+(prDef && prDef.code === t.code ? ' (défaut du client)' : '')+'</option>'; }).join('')+'</select>'+
+    '<div class="hint" id="bl-presta-info-'+numero+'" style="font-size:12px;margin-top:3px;">'+prestaInfoBL(b, prCode)+'</div></div>';
   html += '<div style="display:flex;gap:18px;margin-bottom:10px;">'+
     '<label style="display:flex;align-items:center;gap:6px;font-weight:400;margin:0;"><input type="checkbox" id="bl-reprise-'+numero+'" '+(b.reprise?'checked':'')+' style="width:17px;height:17px;">Reprise</label>'+
     '<label style="display:flex;align-items:center;gap:6px;font-weight:400;margin:0;"><input type="checkbox" id="bl-montage-'+numero+'" '+(b.montage?'checked':'')+' style="width:17px;height:17px;">Montage</label></div>';
@@ -1188,6 +1193,7 @@ function renderBLManagePanel(numero, boxId){
       emailDestinataire: document.getElementById('bl-email-'+numero).value.trim(),
       reprise: document.getElementById('bl-reprise-'+numero).checked,
       montage: document.getElementById('bl-montage-'+numero).checked,
+      prestation: document.getElementById('bl-presta-'+numero).value,
       instructions: document.getElementById('bl-instr-'+numero).value.trim()
     };
     await saveBonPatch(numero, patch);
@@ -1785,6 +1791,33 @@ async function itiRoute(points, mode, geometrie){
 }
 // ---------- fin du calcul d'itinéraire ----------
 
+// ---------- types de prestation de livraison (copie identique dans index.html et livraisons.html) ----------
+var PRESTA_TYPES_DEFAUT = [
+  { code: 'LV1', libelle: 'Livraison au pied du camion', personnes: 1, actif: true },
+  { code: 'LV2', libelle: 'Livraison à 2 personnes dans la pièce du choix', personnes: 2, actif: true },
+  { code: 'LV3', libelle: 'Livraison à 3 personnes dans la pièce du choix', personnes: 3, actif: true },
+  { code: 'LIM', libelle: 'Livraison avec montage', personnes: 2, montage: true, actif: true }
+];
+function prestaTypes(liste){ return Array.isArray(liste) && liste.length ? liste : PRESTA_TYPES_DEFAUT; }
+function prestaTrouver(liste, code){ return code ? prestaTypes(liste).find(function(t){ return t.code === code; }) || null : null; }
+function prestaLibelle(liste, code){ var t = prestaTrouver(liste, code); return t ? t.code+' — '+t.libelle : (code || ''); }
+// ---------- fin des types de prestation ----------
+
+// prestation du BL : celle choisie sur le BL, sinon celle par défaut du client facturé
+function prestaDefautClient(b){ var c = factClientDuBL(b); return c && c.prestationDefaut ? (prestaTrouver(state.base.prestationTypes, c.prestationDefaut) || { code: c.prestationDefaut, libelle: c.prestationDefaut }) : null; }
+function prestaEffective(b){ if(b.prestation) return b.prestation; var d = prestaDefautClient(b); return d ? d.code : ''; }
+function prestaInfoBL(b, code){
+  var d = prestaDefautClient(b), c = factClientDuBL(b);
+  if(!c) return 'Client du BL non reconnu : pas de prestation par défaut.';
+  if(!d) return 'Aucune prestation par défaut pour '+escapeHtml(c.nom||c.code)+' (Gestion Clients › Clients).';
+  return code && code !== d.code ? '⚠ Changement ponctuel : '+escapeHtml(c.nom||c.code)+' est en '+escapeHtml(d.code)+' par défaut.' : 'Prestation par défaut de '+escapeHtml(c.nom||c.code)+'.';
+}
+document.addEventListener('change', function(ev){
+  var m = ev.target.id && /^bl-presta-(.+)$/.exec(ev.target.id); if(!m) return;
+  var numero = m[1], b = state.bons.find(function(x){ return x.numero === numero; }), t = prestaTrouver(state.base.prestationTypes, ev.target.value);
+  var info = document.getElementById('bl-presta-info-'+numero); if(info && b) info.innerHTML = prestaInfoBL(b, ev.target.value);
+  var mo = document.getElementById('bl-montage-'+numero); if(t && t.montage && mo) mo.checked = true;   // LIM : livraison avec montage
+});
 // ---------- Facturation, bloc 2 : écran préparatif avec blocage ----------
 // BL livrés sur la période. Un BL sans valeur (tarif / CA forcé) ni motif de valeur 0 est bloqué, et son client
 // avec lui : le client n'est facturable qu'une fois tous ses BL corrigés. La correction se fait ici, sans quitter l'écran.
@@ -2321,6 +2354,11 @@ function generateBLPdf(b){
     doc.setFont('helvetica','bold'); doc.setFontSize(11);
     doc.text('Prestations et instructions', marginX, y); y += 6;
     doc.setFontSize(10);
+    if(prestaEffective(b)){
+      doc.setFont('helvetica','bold');
+      doc.text('Prestation : '+prestaLibelle(state.base.prestationTypes, prestaEffective(b)), marginX, y);
+      doc.setFont('helvetica','normal'); y += 6;
+    }
     if(hasPresta){
       var anyOui = !!(b.montage || b.reprise);
       doc.setFont('helvetica', anyOui ? 'bold' : 'normal');
@@ -4088,7 +4126,7 @@ function snapshotLivreur(inst, version, modifications){
         colis: b.nbColisTotal||0, poids: b.poidsTotal||0, volume: b.volume||'',
         creneau: r.creneauDebut ? r.creneauDebut+(r.creneauFin ? '–'+r.creneauFin : '') : (b.creneauSouhaite||''),
         dateLivraison: bonDateLivraison(b), instructions: b.instructions||'', nature: b.natureMarchandise||'',
-        montage: !!b.montage, reprise: !!b.reprise,
+        montage: !!b.montage, reprise: !!b.reprise, prestation: prestaEffective(b) ? prestaLibelle(state.base.prestationTypes, prestaEffective(b)) : '',
         contraintes: { etage: c.etage||'', ascenseur: !!c.ascenseur, accesDifficile: !!c.accesDifficile, contactSurPlace: c.contactSurPlace||'' },
         estImperative: !!b.estImperative, dateImperative: b.dateImperative||'',
         commandes: (b.commandes||[]).map(function(cm){ return { labelNumber: cm.labelNumber||'', colis: cm.colis||0, poids: cm.poids||0, emplacement: cm.emplacement||'' }; }),
@@ -4635,7 +4673,8 @@ async function loadBaseForCollecte(){
       state.base.supplements = d.facturationSupplements || [];        // réglés dans Gestion Dépôt › Paramètres
       state.base.facturationGrille = d.facturationGrille || {};
       state.base.derogationTypes = d.derogationTypes || [];
-      state.base.itineraires = d.itineraires || {};                     // modes d'itinéraire par usage (Paramètres › Modes d'itinéraire)             // types de dérogation en tournée (bloc 3)
+      state.base.itineraires = d.itineraires || {};
+      state.base.prestationTypes = d.prestationTypes || null;           // types de prestation (LV1, LV2, LV3, LIM…)                     // modes d'itinéraire par usage (Paramètres › Modes d'itinéraire)             // types de dérogation en tournée (bloc 3)
     }
   }catch(e){ console.error('Firestore loadBaseForCollecte error', e); }
 }

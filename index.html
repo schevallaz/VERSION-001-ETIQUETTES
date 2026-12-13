@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>Gestion dépôt STLS</title>
-<meta name="app-version" content="2026.0150">
+<meta name="app-version" content="2026.0151">
 <script>
 // Diagnostic de démarrage : placé AVANT le code de l'application pour fonctionner même si celui-ci ne s'exécute pas.
 // Il affiche la version réellement chargée et la cause (erreur de script, SDK Firebase bloqué, démarrage qui n'aboutit pas).
@@ -1095,6 +1095,7 @@
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="facturationsupp" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">💶</div><div style="font-weight:700;color:var(--ink);">Suppléments de facturation</div></button>
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="derogtypes" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🔓</div><div style="font-weight:700;color:var(--ink);">Types de dérogation</div></button>
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="itineraires" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🧭</div><div style="font-weight:700;color:var(--ink);">Modes d'itinéraire</div></button>
+        <button type="button" class="submodule-tile" data-prefix="parametres" data-key="prestatypes" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🚚</div><div style="font-weight:700;color:var(--ink);">Types de prestation de livraison</div></button>
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="echellepoids" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🎨</div><div style="font-weight:700;color:var(--ink);">Échelle de poids de la carte</div></button>
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="nomapp" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🏷️</div><div style="font-weight:700;color:var(--ink);">Nom de l'application</div></button>
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="sieges" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🏛️</div><div style="font-weight:700;color:var(--ink);">Sièges</div></button>
@@ -1199,6 +1200,13 @@
       <h2>🧭 Modes d'itinéraire</h2>
       <p class="hint" style="margin:0 0 12px;">Méthode de calcul des itinéraires, réglable pour chaque usage. Par défaut : le trajet le plus court.</p>
       <div id="itinerairesCorps"></div>
+    </div>
+    </div>
+    <div class="submodule-content" id="sub-parametres-prestatypes" style="display:none;">
+    <div class="card">
+      <h2>🚚 Types de prestation de livraison</h2>
+      <p class="hint" style="margin:0 0 12px;">Prestation choisie sur chaque BL (Livraisons › Gérer le BL). Chaque client a une prestation par défaut (Gestion Clients › Clients), modifiable ponctuellement sur un BL.</p>
+      <div id="prestaTypesCorps"></div>
     </div>
     </div>
     <div class="submodule-content" id="sub-parametres-echellepoids" style="display:none;">
@@ -2023,7 +2031,7 @@ async function loadBase(){
         var d0 = snap.data();
         state.base = {
           clients: d0.clients||[], fournisseurs: d0.fournisseurs||[], transporteurs: d0.transporteurs||[], emplacements: d0.emplacements||DEFAULT_EMPLACEMENTS.slice(),
-          contremarques: d0.contremarques||[], contremarquesCorbeille: d0.contremarquesCorbeille||[], emplacementStatus: d0.emplacementStatus||{}, livreurs: d0.livreurs||[], vehicules: d0.vehicules||[],
+          contremarques: d0.contremarques||[], contremarquesCorbeille: d0.contremarquesCorbeille||[], emplacementStatus: d0.emplacementStatus||{}, livreurs: d0.livreurs||[], vehicules: d0.vehicules||[], prestationTypes: d0.prestationTypes||null,
           emailTemplateReserve: d0.emailTemplateReserve || DEFAULT_EMAIL_RESERVE,
           emailTemplateReception: d0.emailTemplateReception || DEFAULT_EMAIL_RECEPTION,
           receivedAtMigrated: !!d0.receivedAtMigrated
@@ -2081,7 +2089,7 @@ function watchBase(){
     if(!d.clients) return; // évite d'écraser avec un doc vide pendant la 1re écriture
     state.base = {
       clients: d.clients||[], fournisseurs: d.fournisseurs||[], transporteurs: d.transporteurs||[], emplacements: d.emplacements||[],
-      contremarques: d.contremarques||[], contremarquesCorbeille: d.contremarquesCorbeille||[], emplacementStatus: d.emplacementStatus||{}, livreurs: d.livreurs||[], vehicules: d.vehicules||[],
+      contremarques: d.contremarques||[], contremarquesCorbeille: d.contremarquesCorbeille||[], emplacementStatus: d.emplacementStatus||{}, livreurs: d.livreurs||[], vehicules: d.vehicules||[], prestationTypes: d.prestationTypes||null,
       emailTemplateReserve: d.emailTemplateReserve || DEFAULT_EMAIL_RESERVE,
       emailTemplateReception: d.emailTemplateReception || DEFAULT_EMAIL_RECEPTION,
       receivedAtMigrated: !!d.receivedAtMigrated
@@ -4862,6 +4870,8 @@ function renderClientsList(){
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">'+
         '<span>'+escapeHtml(c.nom)+' <span class="code">'+escapeHtml(c.code||'')+'</span>'+(actif ? '' : ' <span style="color:#9a6700;font-weight:700;font-size:12px;">INACTIF</span>')+'</span>'+
         '<span style="display:flex;align-items:center;gap:10px;"><label style="display:flex;align-items:center;gap:5px;font-weight:400;margin:0;font-size:13px;cursor:pointer;"><input type="checkbox" data-idx="'+idx+'" data-act="clientactif"'+(actif ? ' checked' : '')+' style="width:17px;height:17px;"> Client actif</label>'+
+        '<label style="display:flex;align-items:center;gap:5px;font-weight:400;margin:0;font-size:13px;">Prestation <select data-idx="'+idx+'" data-act="prestadefaut" style="padding:4px 6px;border:1px solid var(--line-strong);border-radius:7px;font-size:13px;background:#fff;"><option value="">—</option>'+
+          prestaTypes(state.base.prestationTypes).filter(function(t){ return t.actif !== false || t.code === c.prestationDefaut; }).map(function(t){ return '<option value="'+escapeHtml(t.code)+'" title="'+escapeHtml(t.libelle)+'"'+(t.code === c.prestationDefaut ? ' selected' : '')+'>'+escapeHtml(t.code)+'</option>'; }).join('')+'</select></label>'+
         '<label title="Au chargement, une commande incomplète bloque le départ du chauffeur (dérogation par code de l\'exploitant)" style="display:flex;align-items:center;gap:5px;font-weight:400;margin:0;font-size:13px;cursor:pointer;"><input type="checkbox" data-idx="'+idx+'" data-act="incompletbloq"'+(c.incompleteBloquante ? ' checked' : '')+' style="width:17px;height:17px;"> Commande incomplète bloquante</label>'+
         '<button data-idx="'+idx+'" data-act="delclient">Suppr.</button></span>'+
       '</div>'+
@@ -4883,6 +4893,15 @@ function renderClientsList(){
       try{ await saveBase(); }catch(e){ if(avant===undefined) delete c.actif; else c.actif = avant; cb.checked = !cb.checked; banner('⚠ Enregistrement impossible ('+((e && e.code)||'erreur')+')'); return; }
       renderClientsList(); populateClientFicheSelect(); refreshDatalists();
       banner(c.nom+(cb.checked ? ' : client actif, de nouveau proposé dans les listes' : ' : client inactif, il n\'est plus proposé dans les listes de choix'));
+    });
+  });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-act="prestadefaut"]'), function(sel){
+    sel.addEventListener('change', async function(){
+      var c = state.base.clients[parseInt(sel.getAttribute('data-idx'),10)]; if(!c) return;
+      var avant = c.prestationDefaut;
+      if(sel.value) c.prestationDefaut = sel.value; else delete c.prestationDefaut;
+      try{ await saveBase(); }catch(e){ if(avant) c.prestationDefaut = avant; else delete c.prestationDefaut; sel.value = avant || ''; banner('⚠ Enregistrement impossible ('+((e && e.code)||'erreur')+')'); return; }
+      banner(c.nom+' : prestation par défaut '+(sel.value ? prestaLibelle(state.base.prestationTypes, sel.value) : 'non définie'));
     });
   });
   Array.prototype.forEach.call(el.querySelectorAll('[data-act="incompletbloq"]'), function(cb){
@@ -13227,6 +13246,7 @@ Array.prototype.forEach.call(document.querySelectorAll('.submodule-tile'), funct
     if(btn.getAttribute('data-key')==='facturationsupp'){ factParam = null; renderFactSupplements(); }
     if(btn.getAttribute('data-key')==='derogtypes'){ derogParam = null; renderDerogTypes(); }
     if(btn.getAttribute('data-key')==='itineraires'){ itiParam = null; renderItineraires(); }
+    if(btn.getAttribute('data-key')==='prestatypes'){ prestaParam = null; renderPrestaTypes(); }
     if(btn.getAttribute('data-key')==='livreurs'){ renderLivreursList(); }
     if(btn.getAttribute('data-key')==='parcagence'){ renderParcVehiculesList(); }
     if(btn.getAttribute('data-key')==='destinations'){ renderDestinationsAdmin(); }
@@ -14003,6 +14023,82 @@ document.addEventListener('click', async function(ev){
   }catch(e){ msg.style.color = 'var(--danger)'; msg.textContent = '⚠ Enregistrement impossible ('+((e && e.code) || 'erreur')+')'; }
 });
 
+// ---------- types de prestation de livraison (copie identique dans index.html et livraisons.html) ----------
+var PRESTA_TYPES_DEFAUT = [
+  { code: 'LV1', libelle: 'Livraison au pied du camion', personnes: 1, actif: true },
+  { code: 'LV2', libelle: 'Livraison à 2 personnes dans la pièce du choix', personnes: 2, actif: true },
+  { code: 'LV3', libelle: 'Livraison à 3 personnes dans la pièce du choix', personnes: 3, actif: true },
+  { code: 'LIM', libelle: 'Livraison avec montage', personnes: 2, montage: true, actif: true }
+];
+function prestaTypes(liste){ return Array.isArray(liste) && liste.length ? liste : PRESTA_TYPES_DEFAUT; }
+function prestaTrouver(liste, code){ return code ? prestaTypes(liste).find(function(t){ return t.code === code; }) || null : null; }
+function prestaLibelle(liste, code){ var t = prestaTrouver(liste, code); return t ? t.code+' — '+t.libelle : (code || ''); }
+// ---------- fin des types de prestation ----------
+
+// ---------- Paramètres › Types de prestation de livraison ----------
+var prestaParam = null;
+async function renderPrestaTypes(){
+  var el = document.getElementById('prestaTypesCorps'); if(!el) return;
+  if(!prestaParam){
+    var d = {};
+    try{ if(fsReady()){ var sn = await configDocRef.get(); d = sn.exists ? sn.data() : {}; } }catch(e){ console.error('types de prestation', e); }
+    prestaParam = JSON.parse(JSON.stringify(prestaTypes(d.prestationTypes)));
+  }
+  var admin = !!state.isAdmin, dis = admin ? '' : ' disabled';
+  var champ = 'padding:7px 9px;border:1px solid var(--line-strong);border-radius:8px;font-size:14px;background:#fff;font-family:inherit;';
+  var utilises = {}; (state.base.clients || []).forEach(function(c){ if(c.prestationDefaut) utilises[c.prestationDefaut] = (utilises[c.prestationDefaut] || 0) + 1; });
+  el.innerHTML = (admin ? '' : '<div class="hint" style="margin-bottom:10px;">Seul un administrateur peut modifier la liste.</div>')+
+    '<div style="display:grid;grid-template-columns:90px 1fr 70px 80px 70px 40px;gap:6px 8px;font-size:12px;font-weight:600;color:var(--ink-soft);margin-bottom:4px;"><span>Code</span><span>Libellé</span><span>Personnes</span><span>Montage</span><span>Actif</span><span></span></div>'+
+    prestaParam.map(function(t, i){
+      return '<div style="display:grid;grid-template-columns:90px 1fr 70px 80px 70px 40px;gap:6px 8px;align-items:center;margin-bottom:6px;">'+
+        '<input type="text" data-pty="code" data-i="'+i+'" value="'+escapeHtml(t.code||'')+'" maxlength="8" style="'+champ+'text-transform:uppercase;"'+dis+'>'+
+        '<input type="text" data-pty="libelle" data-i="'+i+'" value="'+escapeHtml(t.libelle||'')+'" style="'+champ+'"'+dis+'>'+
+        '<input type="number" min="1" max="6" data-pty="personnes" data-i="'+i+'" value="'+(t.personnes||'')+'" style="'+champ+'"'+dis+'>'+
+        '<label style="display:flex;justify-content:center;margin:0;"><input type="checkbox" data-pty="montage" data-i="'+i+'"'+(t.montage ? ' checked' : '')+dis+'></label>'+
+        '<label style="display:flex;justify-content:center;margin:0;"><input type="checkbox" data-pty="actif" data-i="'+i+'"'+(t.actif !== false ? ' checked' : '')+dis+'></label>'+
+        (admin ? '<button type="button" class="btn ghost" data-pty-suppr="'+i+'" title="'+(utilises[t.code] ? 'Utilisé par '+utilises[t.code]+' client(s)' : 'Supprimer')+'" style="width:40px;padding:6px 0;">🗑</button>' : '<span></span>')+
+      '</div>';
+    }).join('')+
+    (admin ? '<button type="button" class="btn ghost" id="btnPtyAjouter" style="width:auto;padding:7px 12px;">+ Ajouter un type</button>' : '')+
+    '<p class="hint" style="margin:10px 0 0;">« Montage » coche automatiquement la case Montage du BL. Un type inactif n\'est plus proposé, mais reste lisible sur les BL qui l\'ont déjà.</p>'+
+    '<div id="prestaTypesMsg" style="margin-top:8px;font-size:12.5px;"></div>'+
+    (admin ? '<div class="btn-row"><button type="button" class="btn ghost" id="btnPtyDefaut" style="width:100%;">Rétablir la liste par défaut</button><button type="button" class="btn accent" id="btnPtyEnregistrer" style="width:100%;">Enregistrer</button></div>' : '');
+}
+document.addEventListener('input', function(ev){
+  var k = prestaParam && ev.target.getAttribute && ev.target.getAttribute('data-pty'); if(!k || k === 'montage' || k === 'actif') return;
+  var t = prestaParam[+ev.target.getAttribute('data-i')]; if(!t) return;
+  if(k === 'code') t.code = ev.target.value.trim().toUpperCase();
+  else if(k === 'personnes') t.personnes = parseInt(ev.target.value, 10) || null;
+  else t[k] = ev.target.value;
+});
+document.addEventListener('change', function(ev){
+  var k = prestaParam && ev.target.getAttribute && ev.target.getAttribute('data-pty'); if(k !== 'montage' && k !== 'actif') return;
+  var t = prestaParam[+ev.target.getAttribute('data-i')]; if(t) t[k] = ev.target.checked;
+});
+document.addEventListener('click', async function(ev){
+  if(!prestaParam || !ev.target.closest) return;
+  if(ev.target.closest('#btnPtyAjouter')){ prestaParam.push({ code: '', libelle: '', personnes: 2, actif: true }); renderPrestaTypes(); return; }
+  var d = ev.target.closest('[data-pty-suppr]');
+  if(d){
+    var t = prestaParam[+d.getAttribute('data-pty-suppr')], n = (state.base.clients || []).filter(function(c){ return c.prestationDefaut === t.code; }).length;
+    if(n && !confirm(t.code+' est la prestation par défaut de '+n+' client(s). Le supprimer quand même ? (Mieux vaut peut-être le désactiver.)')) return;
+    prestaParam.splice(+d.getAttribute('data-pty-suppr'), 1); renderPrestaTypes(); return;
+  }
+  if(ev.target.closest('#btnPtyDefaut')){ if(confirm('Rétablir LV1, LV2, LV3 et LIM ? Pense à enregistrer ensuite.')){ prestaParam = JSON.parse(JSON.stringify(PRESTA_TYPES_DEFAUT)); renderPrestaTypes(); } return; }
+  if(ev.target.closest('#btnPtyEnregistrer')){
+    var msg = document.getElementById('prestaTypesMsg'), codes = {};
+    for(var i = 0; i < prestaParam.length; i++){
+      var x = prestaParam[i];
+      if(!x.code || !String(x.libelle||'').trim()){ msg.style.color = 'var(--danger)'; msg.textContent = '⚠ Chaque type doit avoir un code et un libellé'; return; }
+      if(codes[x.code]){ msg.style.color = 'var(--danger)'; msg.textContent = '⚠ Le code '+x.code+' est en double'; return; }
+      codes[x.code] = true; x.libelle = String(x.libelle).trim();
+    }
+    try{ await configDocRef.set({ prestationTypes: prestaParam }, { merge: true }); state.base.prestationTypes = JSON.parse(JSON.stringify(prestaParam)); banner('Types de prestation enregistrés'); renderPrestaTypes();
+      setTimeout(function(){ var m = document.getElementById('prestaTypesMsg'); if(m){ m.style.color = 'var(--accent)'; m.textContent = '✓ Enregistré.'; } }, 0); }
+    catch(e){ msg.style.color = 'var(--danger)'; msg.textContent = '⚠ Enregistrement impossible ('+((e && e.code) || 'erreur')+')'; }
+  }
+});
+
 // ---------- navigation par tuiles : adaptateur propre à Gestion Dépôt ----------
 // Relie le moteur aux écrans existants : une tuile « écran » appelle switchTab puis clique la tuile de sous-module
 // existante, exactement comme un utilisateur ; aucune logique métier n'est réécrite.
@@ -14165,7 +14261,7 @@ function migrerMenusVersTuiles(){
     S('familles', 'Familles et produits', '🛏️'), S('marchandises', 'Marchandises de la fiche', '📦'), S('livreurs', 'Livreurs', '🧑‍✈️'),
     S('tournees', 'Tournées de livraisons', '🛣️'), S('destinations', 'Destinations de sortie', '🚪'), S('depots', 'Dépôts', '📦'), S('sieges', 'Sièges', '🏛️'),
     S('parcagence', 'Parc agence', '🚐'), S('advalorem', 'Tarif ad valorem', '％'), S('ordreprelevement', 'Ordre de prélèvement', '🧭'),
-    S('etiquettestatuts', 'Étiquette des statuts', '🏷️'), S('emailtemplates', 'Modèles d\'e-mail', '✉️'), S('facturationsupp', 'Suppléments de facturation', '💶'), S('derogtypes', 'Types de dérogation', '🔓'), S('itineraires', 'Modes d\'itinéraire', '🧭'), S('echellepoids', 'Échelle de poids de la carte', '🎨'), S('nomapp', 'Nom de l\'application', '🏷️')
+    S('etiquettestatuts', 'Étiquette des statuts', '🏷️'), S('emailtemplates', 'Modèles d\'e-mail', '✉️'), S('facturationsupp', 'Suppléments de facturation', '💶'), S('derogtypes', 'Types de dérogation', '🔓'), S('itineraires', 'Modes d\'itinéraire', '🧭'), S('prestatypes', 'Types de prestation de livraison', '🚚'), S('echellepoids', 'Échelle de poids de la carte', '🎨'), S('nomapp', 'Nom de l\'application', '🏷️')
   ]);
   var securite = T('securite', 'Sécurité', '🔒', C);
   L(securite, [S('securite', 'Comptes et rôles', '👥'), S('codesuppression', 'Mon code de suppression', '🔐'), S('deconnexion', 'Déconnexion forcée', '🔌')]);
@@ -14528,7 +14624,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0150';
+var APP_VERSION = '2026.0151';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){

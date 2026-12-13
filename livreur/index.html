@@ -213,7 +213,7 @@ function blHtml(b){
   if(ct.etage || ct.ascenseur) cons.push('Ascenseur '+(ct.ascenseur ? 'oui' : 'non'));
   if(ct.accesDifficile) cons.push('<strong>Accès difficile</strong>');
   if(ct.contactSurPlace) cons.push('Contact sur place : '+esc(ct.contactSurPlace));
-  var presta = []; if(b.montage) presta.push('Montage'); if(b.reprise) presta.push('Reprise');
+  var presta = []; if(b.prestation) presta.push(b.prestation); if(b.montage) presta.push('Montage'); if(b.reprise) presta.push('Reprise');
   var d = '';
   if(b.estImperative) d += '<div class="imperatif">🔴 LIVRAISON IMPÉRATIVE'+(b.dateImperative ? ' — '+esc(fmtDateLong(b.dateImperative)) : '')+'</div>';
   d += '<h4>Adresse</h4><div>'+esc(adr || '—')+'<br>'+esc([b.cp, b.ville].filter(Boolean).join(' '))+'</div>';
