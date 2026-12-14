@@ -1533,6 +1533,7 @@
       <p class="hint" style="margin:0 0 12px;">Vérifie qu'aucune commande en stock n'est perdue de vue : affectation vers un BL/BP inexistant, sortie sans aucune affectation, ou BL annulé jamais traité. Un contrôle manuel, à lancer quand tu veux — rien n'est modifié automatiquement.</p>
       <div class="btn-row"><button class="btn accent" id="btnLancerControle" style="width:100%;">Lancer le contrôle</button></div>
       <div id="controleIntegriteResult" style="margin-top:14px;"></div>
+      <div class="hint" id="tailleReferentiel" style="margin:14px 0 0;"></div>
     </div>
     </div>
     <div class="submodule-content" id="sub-parametres-destinations" style="display:none;">
@@ -2130,11 +2131,78 @@ async function loadBase(){
   watchBase();
 }
 
+// ---------- Référentiel du dépôt (clients, fournisseurs, emplacements, fiches contremarques, livreurs, véhicules…) ----------
+// Tout tient dans le document du dépôt. Avant, chaque enregistrement réécrivait les listes entières depuis la copie du poste :
+// deux personnes en même temps s'écrasaient, et un poste resté fermé réécrivait au démarrage sa vieille copie par-dessus la base.
+// Désormais, dans une transaction, on relit le document et on n'y reporte que ce que ce poste a changé depuis sa dernière lecture
+// (baseLue) : élément par élément pour les listes, clé par clé pour les tables. Sans lecture préalable, on ne fait que compléter.
+var baseLue = null, tailleRefAlerte = false;
+var TAILLE_REF_MAX = 1030000, TAILLE_REF_ALERTE = 750000;
+function cleElementRef(x){
+  if(x === null || typeof x !== 'object') return 's:'+String(x);
+  if(x.id) return 'id:'+x.id;
+  if(x.nom) return 'nom:'+String(x.nom).trim().toLowerCase();
+  if(x.code) return 'code:'+x.code;
+  return 'j:'+jsonStable(x);
+}
+function indexerListeRef(l){   // clé de chaque élément ; un doublon de clé reçoit un rang (#2, #3…) pour ne jamais être confondu
+  var vus = {}, m = {}, ordre = [];
+  (l || []).forEach(function(x){ var k = cleElementRef(x); vus[k] = (vus[k] || 0) + 1; if(vus[k] > 1) k += '#'+vus[k]; m[k] = x; ordre.push(k); });
+  return { m:m, ordre:ordre };
+}
+function fusionnerListeRef(base, nous, serveur){
+  var B = indexerListeRef(base), N = indexerListeRef(nous), S = indexerListeRef(serveur), res = [], pris = {};
+  S.ordre.forEach(function(k){
+    var dansB = k in B.m, dansN = k in N.m;
+    if(dansB && !dansN) return;                                                      // supprimé ici
+    if(dansN && !(dansB && egalStable(N.m[k], B.m[k]))){ res.push(cloneData(N.m[k])); pris[k] = true; return; }   // ajouté ou modifié ici
+    res.push(S.m[k]); pris[k] = true;                                                // pas touché ici : version en base
+  });
+  N.ordre.forEach(function(k){
+    if(pris[k]) return;
+    var dansB = k in B.m;
+    if(!dansB || !egalStable(N.m[k], B.m[k])) res.push(cloneData(N.m[k]));          // nouveau ici (ou modifié ici alors qu'un autre l'avait retiré)
+  });
+  return res;
+}
+function fusionnerValeurRef(b, n, srv){
+  if(Array.isArray(n) && (srv === undefined || Array.isArray(srv))) return fusionnerListeRef(Array.isArray(b) ? b : [], n, srv || []);
+  if(estTable(n) && estTable(b) && estTable(srv)){
+    var t = cloneData(srv), cles = {}; Object.keys(b).forEach(function(x){ cles[x] = true; }); Object.keys(n).forEach(function(x){ cles[x] = true; });
+    Object.keys(cles).forEach(function(x){ if(egalStable(n[x], b[x])) return; if(n[x] === undefined) delete t[x]; else t[x] = cloneData(n[x]); });
+    return t;
+  }
+  return cloneData(n);
+}
+function afficherTailleRef(taille){
+  var el = document.getElementById('tailleReferentiel'), ko = Math.round(taille/1024), pct = Math.round(taille*100/1048576);
+  if(el){ el.textContent = 'Taille du référentiel du dépôt : '+ko+' Ko sur 1 024 Ko autorisés ('+pct+' %)'+(taille > TAILLE_REF_ALERTE ? ' — ⚠ proche du maximum' : ''); el.style.color = taille > TAILLE_REF_ALERTE ? 'var(--danger)' : ''; }
+  if(taille > TAILLE_REF_ALERTE && !tailleRefAlerte){ tailleRefAlerte = true; banner('⚠ Le référentiel du dépôt (fiches contremarques, clients…) pèse '+ko+' Ko sur 1 024 Ko autorisés : au-delà, plus rien ne pourra y être enregistré. Prévenir pour le découper.'); }
+}
 async function saveBase(){
   lsSet('base-data', JSON.stringify(state.base));
-  if(fsReady()){
-    try{ await configDocRef.set(state.base, { merge: true }); }catch(e){ console.error('Firestore saveBase error', e); }
-  }
+  if(!fsReady()) return false;
+  try{
+    var r = await db.runTransaction(async function(tx){
+      var sn = await tx.get(configDocRef), srv = sn.exists ? sn.data() : {}, maj = {};
+      Object.keys(state.base).forEach(function(k){
+        var n = state.base[k];
+        if(n === undefined) return;
+        if(!baseLue){ if(!(k in srv)) maj[k] = cloneData(n); return; }   // pas encore lu la base : on complète seulement ce qui manque
+        if(egalStable(n, baseLue[k])) return;                             // pas changé ici : rien à écrire
+        maj[k] = fusionnerValeurRef(baseLue[k], n, srv[k]);
+      });
+      var taille = JSON.stringify(Object.assign({}, srv, maj)).length;
+      if(taille > TAILLE_REF_MAX) return { refuse:true, taille:taille };
+      if(Object.keys(maj).length) tx.set(configDocRef, maj, { merge:true });
+      return { taille:taille, maj:maj };
+    });
+    if(r.refuse){ banner('⚠ Référentiel NON enregistré : il dépasserait la taille maximale ('+Math.round(r.taille/1024)+' Ko sur 1 024). Prévenir pour le découper.'); return false; }
+    Object.keys(r.maj).forEach(function(k){ state.base[k] = r.maj[k]; if(baseLue) baseLue[k] = cloneData(r.maj[k]); });   // ce poste voit aussi les ajouts des collègues
+    lsSet('base-data', JSON.stringify(state.base));
+    afficherTailleRef(r.taille);
+    return true;
+  }catch(e){ console.error('Firestore saveBase error', e); banner('⚠ Référentiel non enregistré ('+((e && e.code) || 'erreur')+') : vérifie la connexion puis réessaie.'); return false; }
 }
 
 var baseWatchStarted = false;
@@ -2152,6 +2220,8 @@ function watchBase(){
       emailTemplateReception: d.emailTemplateReception || DEFAULT_EMAIL_RECEPTION,
       receivedAtMigrated: !!d.receivedAtMigrated
     };
+    baseLue = cloneData(state.base);   // version de référence pour le prochain enregistrement (on n'écrira que l'écart)
+    try{ afficherTailleRef(JSON.stringify(d).length); }catch(e){}
     state.modelesFiche = d.modelesFiche || null; state.famillesProduits = d.famillesProduits || null; state.poidsProduitDefaut = (typeof d.poidsProduitDefaut === 'number') ? d.poidsProduitDefaut : null;
     lsSet('base-data', JSON.stringify(state.base));
     refreshDatalists();
@@ -14922,7 +14992,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0163';
+var APP_VERSION = '2026.0164';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
