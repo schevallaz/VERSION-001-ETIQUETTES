@@ -510,7 +510,7 @@ var globalDocRef = null;
 function agencyDocRef(code){ return fsReady() ? db.collection('stls_depot').doc('agency_'+code) : null; }
 var fichesColRef = null;
 
-var APP_VERSION = '2026.0021';
+var APP_VERSION = '2026.0022';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -826,6 +826,14 @@ document.getElementById('btnCalculerFiche').addEventListener('click', function()
 });
 
 // ---------- numérotation, liste, chargement, enregistrement ----------
+// Numéro (étiquette, bon, BL, collecte, fiche) : il vient TOUJOURS du compteur en ligne, en une transaction.
+// Plus de compteur de secours sur le poste : il donnait des doublons (étiquette déjà collée sur une autre palette, bon écrasé).
+// Sans réponse de la base, on prévient et on lève une erreur : rien n'est créé.
+function erreurCompteur(quoi){
+  var m = 'Impossible d\'obtenir un numéro ('+quoi+') : la base ne répond pas. Rien n\'a été créé. Vérifie la connexion puis réessaie.';
+  banner('⚠ '+m);
+  var err = new Error(m); err.compteur = true; return err;
+}
 async function nextFicheNumero(){
   var now = new Date();
   var yymm = String(now.getFullYear()).slice(2)+String(now.getMonth()+1).padStart(2,'0');
@@ -841,11 +849,9 @@ async function nextFicheNumero(){
         return next;
       });
       return 'F'+yymm+String(n).padStart(4,'0');
-    }catch(e){ console.error('Firestore nextFicheNumero error', e); }
+    }catch(e){ console.error('Firestore nextFicheNumero error', e); throw erreurCompteur('fiche'); }
   }
-  var key = 'fiche-counter-'+yymm, raw = lsGet(key), n2 = (raw?parseInt(raw,10):0)+1;
-  lsSet(key, String(n2));
-  return 'F'+yymm+String(n2).padStart(4,'0');
+  throw erreurCompteur('fiche');
 }
 
 var state_soumissions = [];

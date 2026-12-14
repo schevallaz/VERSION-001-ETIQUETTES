@@ -575,7 +575,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0071';
+var APP_VERSION = '2026.0072';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -5485,6 +5485,14 @@ async function loadCollectes(){
   }catch(e){ console.error('Firestore loadCollectes error', e); }
 }
 
+// Numéro (étiquette, bon, BL, collecte, fiche) : il vient TOUJOURS du compteur en ligne, en une transaction.
+// Plus de compteur de secours sur le poste : il donnait des doublons (étiquette déjà collée sur une autre palette, bon écrasé).
+// Sans réponse de la base, on prévient et on lève une erreur : rien n'est créé.
+function erreurCompteur(quoi){
+  var m = 'Impossible d\'obtenir un numéro ('+quoi+') : la base ne répond pas. Rien n\'a été créé. Vérifie la connexion puis réessaie.';
+  banner('⚠ '+m);
+  var err = new Error(m); err.compteur = true; return err;
+}
 async function nextCollecteNumero(){
   var now = new Date();
   var yymm = String(now.getFullYear()).slice(2)+String(now.getMonth()+1).padStart(2,'0');
@@ -5500,13 +5508,9 @@ async function nextCollecteNumero(){
         return next;
       });
       return 'C'+yymm+String(n).padStart(4,'0');
-    }catch(e){ console.error('Firestore nextCollecteNumero error', e); }
+    }catch(e){ console.error('Firestore nextCollecteNumero error', e); throw erreurCompteur('collecte'); }
   }
-  var key = 'collecte-counter-'+yymm;
-  var raw = lsGet(key);
-  var n2 = (raw?parseInt(raw,10):0)+1;
-  lsSet(key, String(n2));
-  return 'C'+yymm+String(n2).padStart(4,'0');
+  throw erreurCompteur('collecte');
 }
 
 // numéro d'étiquette (même compteur que Gestion Dépôt, pour rester cohérent)
@@ -5521,12 +5525,9 @@ async function nextLabelNumberForCollecte(){
         return next;
       });
       return 'R'+String(n).padStart(6,'0');
-    }catch(e){ console.error('Firestore nextLabelNumberForCollecte error', e); }
+    }catch(e){ console.error('Firestore nextLabelNumberForCollecte error', e); throw erreurCompteur('étiquette'); }
   }
-  var raw = lsGet('label-counter');
-  var n2 = (raw?parseInt(raw,10):0)+1;
-  lsSet('label-counter', String(n2));
-  return 'R'+String(n2).padStart(6,'0');
+  throw erreurCompteur('étiquette');
 }
 
 // autorisation d'enlèvement archivée par Gestion Dépôt : on la rouvre telle quelle
@@ -7305,13 +7306,9 @@ async function nextBLNumeroForCollecte(){
         return next;
       });
       return yymm+String(n).padStart(4,'0');
-    }catch(e){ console.error('Firestore nextBLNumeroForCollecte error', e); }
+    }catch(e){ console.error('Firestore nextBLNumeroForCollecte error', e); throw erreurCompteur('BL'); }
   }
-  var key = 'bl-counter-'+yymm;
-  var raw = lsGet(key);
-  var n2 = (raw?parseInt(raw,10):0)+1;
-  lsSet(key, String(n2));
-  return yymm+String(n2).padStart(4,'0');
+  throw erreurCompteur('BL');
 }
 
 // ---------- centrage des saisies (bloc commun Gestion Dépôt, Livraisons, Tarifs) ----------

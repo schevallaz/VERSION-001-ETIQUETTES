@@ -2229,30 +2229,20 @@ async function ensureLabelCounterAtLeastLocalMax(){
 // répare d'éventuels doublons de n° d'étiquette (ex: causés par le décalage de compteur ci-dessus) :
 // garde le plus ancien enregistrement tel quel, réattribue un nouveau numéro aux suivants
 var duplicatesChecked = false;
+// Doublons de n° d'étiquette : on ne renumérote PLUS automatiquement. L'étiquette est déjà collée sur la palette ;
+// changer le numéro en base ferait tomber le scan sur la mauvaise commande. On signale, une personne décide.
 async function repairDuplicateLabelNumbers(){
-  if(!fsReady() || duplicatesChecked) return;
+  if(duplicatesChecked) return;
   duplicatesChecked = true;
   var byNumber = {};
   state.historyIndex.forEach(function(h){
-    if(!h.labelNumber) return;
+    if(!h.labelNumber || h.deletedAt) return;
     (byNumber[h.labelNumber] = byNumber[h.labelNumber] || []).push(h);
   });
-  var dupKeys = Object.keys(byNumber).filter(function(k){ return byNumber[k].length>1; });
+  var dupKeys = Object.keys(byNumber).filter(function(k){ return byNumber[k].length>1; }).sort();
   if(!dupKeys.length) return;
-  var fixedCount = 0;
-  for(var i=0;i<dupKeys.length;i++){
-    var group = byNumber[dupKeys[i]].slice().sort(function(a,b){ return (a.savedAt||'').localeCompare(b.savedAt||''); });
-    for(var j=1;j<group.length;j++){
-      var h = group[j];
-      var rec = await getReceptionRecord(h.id);
-      if(!rec) continue;
-      var newNum = await nextLabelNumber();
-      rec.data.labelNumber = newNum;
-      await saveReceptionRecord(h.id, rec);
-      fixedCount++;
-    }
-  }
-  if(fixedCount){ banner(fixedCount+' doublon(s) de n° d\'étiquette corrigé(s)'); }
+  dupKeys.forEach(function(k){ console.warn('N° d\'étiquette en double : '+k, byNumber[k].map(function(h){ return (h.client||'?')+' / '+(h.contremarque||'')+' (id '+h.id+')'; })); });
+  banner('⚠ N° d\'étiquette en double, à vérifier : '+dupKeys.slice(0, 5).join(', ')+(dupKeys.length > 5 ? ' et '+(dupKeys.length-5)+' autre(s)' : '')+'. Ils ne sont plus renumérotés automatiquement : recherche ce numéro dans « CDE en stock » pour voir les commandes concernées.');
 }
 
 async function saveHistoryIndex(){
@@ -6389,6 +6379,14 @@ async function renderFichesRecues(){
 // Gestion Livraisons > Collecte marchandise) ; une fiche qui annonce des livraisons de fournisseurs au dépôt doit
 // créer les CDE en attente correspondantes.
 function collectesCol(){ return (fsReady() && configDocRef) ? configDocRef.collection('collectes') : null; }
+// Numéro (étiquette, bon, BL, collecte, fiche) : il vient TOUJOURS du compteur en ligne, en une transaction.
+// Plus de compteur de secours sur le poste : il donnait des doublons (étiquette déjà collée sur une autre palette, bon écrasé).
+// Sans réponse de la base, on prévient et on lève une erreur : rien n'est créé.
+function erreurCompteur(quoi){
+  var m = 'Impossible d\'obtenir un numéro ('+quoi+') : la base ne répond pas. Rien n\'a été créé. Vérifie la connexion puis réessaie.';
+  banner('⚠ '+m);
+  var err = new Error(m); err.compteur = true; return err;
+}
 async function nextCollecteNumeroDepot(){
   var d = new Date(), yymm = String(d.getFullYear()).slice(2)+String(d.getMonth()+1).padStart(2,'0');
   if(fsReady() && configDocRef){
@@ -6401,10 +6399,9 @@ async function nextCollecteNumeroDepot(){
         return next;
       });
       return 'C'+yymm+String(n).padStart(4,'0');
-    }catch(e){ console.error('nextCollecteNumeroDepot', e); }
+    }catch(e){ console.error('nextCollecteNumeroDepot', e); throw erreurCompteur('collecte'); }
   }
-  var raw = lsGet('collecte-counter-'+yymm), n2 = (raw ? parseInt(raw,10) : 0) + 1; lsSet('collecte-counter-'+yymm, String(n2));
-  return 'C'+yymm+String(n2).padStart(4,'0');
+  throw erreurCompteur('collecte');
 }
 // « 12 rue de l'Industrie, 13400 Aubagne » -> rue / code postal / ville ; à défaut, tout va dans la première ligne d'adresse
 function decouperAdresse(adr){
@@ -7130,7 +7127,7 @@ async function createBonLivraisonFromBP(numero, dateInfo){
   if(!sortieGenereBL(bp)) return { erreur:true, motif:'La destination « '+(bp.destinationLibelle||libelleDestination(bp.destination))+' » ne génère pas de BL' };
 
   var selections = bp.lignes.map(function(l){ return { commandeId:l.commandeId, itemIds:l.itemIds }; });
-  var numeroBL = await nextBLNumero();
+  var numeroBL; try{ numeroBL = await nextBLNumero(); }catch(e){ return { erreur:true, motif:e.message }; }
   var transfert = await transfererArticles(selections, { type:'bp', id:numero }, { type:'bl', id:numeroBL });
   if(!transfert.ok) return { erreur:true, conflits: transfert.conflits||[], motif: transfert.erreur||'' };
 
@@ -7180,13 +7177,9 @@ async function nextBPNumero(){
         return next;
       });
       return 'BP'+yymm+String(n).padStart(4,'0');
-    }catch(e){ console.error('Firestore nextBPNumero error', e); }
+    }catch(e){ console.error('Firestore nextBPNumero error', e); throw erreurCompteur('bon de préparation'); }
   }
-  var key = 'bp-counter-'+yymm;
-  var raw = lsGet(key);
-  var n2 = (raw ? parseInt(raw,10) : 0) + 1;
-  lsSet(key, String(n2));
-  return 'BP'+yymm+String(n2).padStart(4,'0');
+  throw erreurCompteur('bon de préparation');
 }
 
 async function loadBonsPreparationForContremarque(cmId){
@@ -7287,7 +7280,7 @@ async function createBonPreparation(cmId, cmNom, selection, destination, extra, 
   }
   var zeroKg = entrees.map(function(e){ return state.historyIndex.find(function(x){ return x.id===e.commandeId; }); }).filter(function(h){ return h && poidsNum(h) <= 0; });
   if(zeroKg.length) banner('⚠ Commande(s) à 0 kg : '+zeroKg.map(function(h){ return h.labelNumber||h.id; }).join(', ')+' — saisis le poids avant la sortie, elle sera bloquée sinon');
-  var numero = await nextBPNumero();
+  var numero; try{ numero = await nextBPNumero(); }catch(e){ return { erreur:true, conflits:[], motif:e.message }; }
   var verrou = await reclamerArticles(entrees.map(function(e){ return { commandeId:e.commandeId, itemIds:e.itemIds }; }), { type:'bp', id:numero }, { accepterRetour: !!(opts && opts.accepterRetour) });
   if(!verrou.ok) return { erreur:true, conflits: verrou.conflits||[], motif: verrou.erreur||'' };
 
@@ -8583,13 +8576,9 @@ async function nextBLNumero(){
         return next;
       });
       return yymm+String(n).padStart(4,'0');
-    }catch(e){ console.error('Firestore nextBLNumero error', e); }
+    }catch(e){ console.error('Firestore nextBLNumero error', e); throw erreurCompteur('BL'); }
   }
-  var key = 'bl-counter-'+yymm;
-  var raw = lsGet(key);
-  var next2 = (raw ? parseInt(raw,10) : 0) + 1;
-  lsSet(key, String(next2));
-  return yymm+String(next2).padStart(4,'0');
+  throw erreurCompteur('BL');
 }
 
 // contrôle si un BL possède toutes les informations nécessaires pour sortir du statut "incomplet" —
@@ -8624,7 +8613,7 @@ async function createBonLivraison(contremarque, selection, dateInfo, cmId){
     }
   }
 
-  var numero = await nextBLNumero();
+  var numero; try{ numero = await nextBLNumero(); }catch(e){ return { erreur:true, conflits:[], motif:e.message }; }
   // phase 2 : passage obligatoire par le verrou central — refuse tout en bloc si un seul article
   // demandé est déjà pris ailleurs, avant même de songer à créer le BL
   var verrou = await reclamerArticles(entrees.map(function(e){ return { commandeId:e.commandeId, itemIds:e.itemIds }; }), { type:'bl', id:numero });
@@ -10028,13 +10017,9 @@ async function nextLabelNumber(){
       });
       lsSet('label-counter', String(n));
       return 'R'+String(n).padStart(6,'0');
-    }catch(e){ console.error('Firestore nextLabelNumber error', e); }
+    }catch(e){ console.error('Firestore nextLabelNumber error', e); throw erreurCompteur('étiquette'); }
   }
-  var raw = lsGet('label-counter');
-  var n2 = raw ? parseInt(raw,10) : 0;
-  n2 = n2 + 1;
-  lsSet('label-counter', String(n2));
-  return 'R'+String(n2).padStart(6,'0');
+  throw erreurCompteur('étiquette');
 }
 
 // ---------- mode édition ----------
@@ -14881,7 +14866,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0161';
+var APP_VERSION = '2026.0162';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
