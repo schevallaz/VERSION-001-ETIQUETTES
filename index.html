@@ -650,6 +650,7 @@
         <button type="button" class="submodule-tile" data-prefix="planning" data-key="emporte" id="planTile-emporte" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🛍️</div><div style="font-weight:700;color:var(--ink);">Commande en emporté</div><div id="planCount-emporte" style="font-size:26px;font-weight:800;margin-top:4px;color:var(--accent);">0</div><div id="planSub-emporte" style="font-size:12px;color:var(--ink-soft);min-height:15px;"></div></button>
         <button type="button" class="submodule-tile" data-prefix="planning" data-key="souffrance" id="planTile-souffrance" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">⚠️</div><div style="font-weight:700;color:var(--ink);">Commande en souffrance</div><div id="planCount-souffrance" style="font-size:26px;font-weight:800;margin-top:4px;color:var(--accent);">0</div><div id="planSub-souffrance" style="font-size:12px;color:var(--ink-soft);min-height:15px;"></div></button>
         <button type="button" class="submodule-tile" data-prefix="planning" data-key="retour" id="planTile-retour" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">↩️</div><div style="font-weight:700;color:var(--ink);">Commande en retour de tournée</div><div id="planCount-retour" style="font-size:26px;font-weight:800;margin-top:4px;color:var(--accent);">0</div><div id="planSub-retour" style="font-size:12px;color:var(--ink-soft);min-height:15px;"></div></button>
+        <button type="button" class="submodule-tile" data-prefix="planning" data-key="aquai" id="planTile-aquai" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🚧</div><div style="font-weight:700;color:var(--ink);">Visuel CDE à Quai</div><div id="planCount-aquai" style="font-size:26px;font-weight:800;margin-top:4px;color:var(--accent);">0</div><div id="planSub-aquai" style="font-size:12px;color:var(--ink-soft);min-height:15px;"></div></button>
         <button type="button" class="submodule-tile" data-prefix="planning" data-key="rdv" id="planTile-rdv" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">📞</div><div style="font-weight:700;color:var(--ink);">RDV à proposer</div><div id="planCount-rdv" style="font-size:26px;font-weight:800;margin-top:4px;color:var(--accent);">0</div><div id="planSub-rdv" style="font-size:12px;color:var(--ink-soft);min-height:15px;"></div></button>
         <button type="button" class="submodule-tile" data-prefix="planning" data-key="blencours" id="planTile-blencours" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🧾</div><div style="font-weight:700;color:var(--ink);">BL en cours</div><div id="planCount-blencours" style="font-size:26px;font-weight:800;margin-top:4px;color:var(--accent);">0</div><div id="planSub-blencours" style="font-size:12px;color:var(--ink-soft);min-height:15px;"></div></button>
       </div>
@@ -742,6 +743,14 @@
       <p class="hint" style="margin:0 0 12px;">Marchandise revenue au dépôt (non livrée) : elle doit être rangée de nouveau avant de redevenir disponible. En seconde partie : les enlèvements à ramasser, en attente de retour au dépôt.</p>
       <div class="field" style="margin-bottom:12px;"><input type="text" id="planSearch-retour" placeholder="Rechercher : n° étiquette, client, contremarque, fournisseur, BL…"></div>
       <div id="planList-retour"></div>
+    </div>
+    </div>
+    <div class="submodule-content" id="sub-planning-aquai" style="display:none;">
+    <div class="card">
+      <h2>🚧 Visuel CDE à Quai <span class="plan-nb" id="planNb-aquai" style="font-weight:400;color:var(--ink-soft);"></span></h2>
+      <p class="hint" style="margin:0 0 12px;">Commandes physiquement à quai (statut ST 10) : réceptionnées ou revenues de tournée et validées à quai, pas encore entièrement rangées. Les plus anciennes en premier ; la couleur indique depuis combien de temps elles attendent (vert : aujourd'hui, orange : 1 à 2 jours, rouge : 3 jours et plus). Un clic ouvre « CDE à ranger ».</p>
+      <div class="field" style="margin-bottom:12px;"><input type="text" id="planSearch-aquai" placeholder="Rechercher : n° étiquette, client, contremarque, fournisseur…"></div>
+      <div id="planList-aquai"></div>
     </div>
     </div>
   </section>
@@ -11126,14 +11135,14 @@ function planFicheDe(h){
   return n ? (fiches.find(function(c){ return String(c.nom||'').trim().toLowerCase()===n; }) || null) : null;
 }
 function planClasser(){
-  var g = { apreparer:[], sansfiche:[], avenir:[], ramasser:[], enprep:[], alivrer:[], emporte:[], souffrance:[], retour:[] }, today = todayISO();
+  var g = { apreparer:[], sansfiche:[], avenir:[], ramasser:[], enprep:[], alivrer:[], emporte:[], souffrance:[], retour:[], aquai:[] }, today = todayISO();
   (state.historyIndex||[]).forEach(function(h){
     if(h.deletedAt) return;
     var st = statutCommande(h), c = st.code, num = (h.bonLivraisonId && h.bonLivraisonId!=='partiel') ? h.bonLivraisonId : '', b = num ? (blDetails[num] || null) : null;
     var x = { h:h, st:st, bl:b, num:num, date:planDateBL(b) };
     if(c===15) (planFicheDe(h) ? g.apreparer : g.sansfiche).push(x);
     else if(c===8) g.ramasser.push(x);
-    else if(c===5 || c===10) g.avenir.push(x);
+    else if(c===5 || c===10){ g.avenir.push(x); if(c===10) g.aquai.push(x); }   // ST 10 : aussi dans « Visuel CDE à Quai »
     else if(c===35) g.retour.push(x);
     else if(c===20) g.enprep.push(x);   // prise par un bon de préparation, pas encore prête à partir
     else if(c===25 || c===30){
@@ -11250,6 +11259,28 @@ function planBlocPreparationHtml(b){
     }).join('')+'</div>';
 }
 function planDateTri(x){ var af = x.bl && x.bl.affectation; return (x.st.code===30 && af && af.date) || x.date || ''; }
+// « Visuel CDE à Quai » : une carte par commande au statut ST 10, la plus ancienne en premier, colorée selon l'attente
+function planQuaiAttente(h){ var d = String(h.receivedAt||'').slice(0,10); return d ? Math.max(0, joursEntreDates(d, todayISO())) : 0; }
+function planQuaiCarteHtml(x){
+  var h = x.h, j = planQuaiAttente(h), coul = j >= 3 ? '#b91c1c' : (j >= 1 ? '#b45309' : '#166534'), fond = j >= 3 ? '#fdf2f2' : (j >= 1 ? '#fff8eb' : '#f1faf4');
+  var attente = j === 0 ? "Arrivée aujourd'hui" : 'À quai depuis '+j+' jour'+(j>1 ? 's' : '');
+  var colis = []; if(h.palettes) colis.push(h.palettes+' pal.'); if(h.colis) colis.push(h.colis+' colis'); if(!colis.length) colis.push((h.itemsTotal||1)+' article(s)');
+  var rangement = (h.itemsRanged||0) > 0 ? '<div class="sub">📍 '+(h.itemsRanged||0)+'/'+(h.itemsTotal||0)+' rangé(s)'+(h.emplacement ? ' · '+escapeHtml(h.emplacement) : '')+'</div>' : '';
+  return '<button type="button" class="plan-quai-carte" style="display:block;width:100%;text-align:left;border:2px solid '+coul+';border-radius:12px;padding:10px;background:'+fond+';cursor:pointer;font-family:inherit;color:var(--ink);">'+
+    '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;"><span style="font-size:18px;font-weight:800;color:var(--accent);">'+escapeHtml(h.labelNumber||'—')+'</span>'+badgeStatut(h)+'</div>'+
+    '<div style="font-weight:700;margin-top:4px;">'+escapeHtml(h.client||'—')+'</div>'+
+    (h.contremarque ? '<div class="sub">'+escapeHtml(h.contremarque)+'</div>' : '')+
+    '<div class="sub">'+escapeHtml(h.fournisseur||'—')+' · '+escapeHtml(colis.join(' + '))+(h.poids ? ' · '+escapeHtml(String(h.poids))+' kg' : '')+'</div>'+
+    (h.retourQuaiValide ? '<div class="sub" style="font-weight:600;">↩️ Retour de tournée validé à quai</div>' : '')+rangement+
+    '<div style="margin-top:6px;font-weight:700;color:'+coul+';">⏱ '+attente+(h.receivedAt ? ' <span style="font-weight:400;color:var(--ink-soft);">(reçue le '+fmtDate(String(h.receivedAt).slice(0,10))+')</span>' : '')+'</div></button>';
+}
+function renderPlanQuai(g){
+  var el = document.getElementById('planList-aquai'); if(!el) return;
+  var q = (document.getElementById('planSearch-aquai').value||'').trim().toLowerCase();
+  var liste = g.aquai.filter(function(x){ return planFiltre(x, q); }).sort(function(a, b){ return planQuaiAttente(b.h) - planQuaiAttente(a.h) || String(a.h.labelNumber||'').localeCompare(String(b.h.labelNumber||'')); });
+  el.innerHTML = liste.length ? '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;">'+liste.map(planQuaiCarteHtml).join('')+'</div>' : '<div class="empty">'+(g.aquai.length ? 'Aucun résultat' : 'Aucune commande à quai')+'</div>';
+  Array.prototype.forEach.call(el.querySelectorAll('.plan-quai-carte'), function(b){ b.addEventListener('click', function(ev){ if(ev.target.closest('.st-badge')) return; switchTab('ranger'); }); });
+}
 function renderPlanning(){
   var g = planClasser(), q1 = (document.getElementById('planningSearch').value||'').trim().toLowerCase(), masquer = document.getElementById('planningHideUnplanned').checked, avenir = document.getElementById('planningAvenir').checked;
   // tuile 1 : à préparer (ST 15 avec fiche) ; les commandes sans fiche et, au choix, celles pas encore en stock sont listées à part
@@ -11318,12 +11349,14 @@ function renderPlanning(){
       banner(r.nb+' commande(s) validée(s) à quai : elles passent en « CDE à ranger »'); renderPlanning();
     });
   });
+  try{ renderPlanQuai(g); }catch(e){ console.error('Visuel CDE à Quai', e); }
   // compteurs
-  var n = { apreparer:g.apreparer.length, enprep:g.enprep.length, alivrer:g.alivrer.length, emporte:g.emporte.length, souffrance:g.souffrance.length, retour:g.retour.length + g.ramasser.length };
+  var n = { apreparer:g.apreparer.length, enprep:g.enprep.length, alivrer:g.alivrer.length, emporte:g.emporte.length, souffrance:g.souffrance.length, retour:g.retour.length + g.ramasser.length, aquai:g.aquai.length };
   Object.keys(n).forEach(function(k){ document.getElementById('planCount-'+k).textContent = n[k]; var nb = document.getElementById('planNb-'+k); if(nb) nb.textContent = '('+n[k]+')'; });
   document.getElementById('planSub-apreparer').textContent = g.sansfiche.length ? '+ '+g.sansfiche.length+' sans fiche' : '';
   var nbBP = planBlocsPreparation(g.enprep).length; document.getElementById('planSub-enprep').textContent = nbBP ? nbBP+' bon'+(nbBP>1 ? 's' : '')+' de préparation' : '';
   document.getElementById('planSub-retour').textContent = g.ramasser.length ? 'dont '+g.ramasser.length+' enlèvement'+(g.ramasser.length>1 ? 's' : '')+' à ramasser' : '';
+  var vieux = g.aquai.filter(function(x){ return planQuaiAttente(x.h) >= 3; }).length; document.getElementById('planSub-aquai').textContent = vieux ? 'dont '+vieux+' depuis 3 jours ou plus' : '';
   var t4 = document.getElementById('planTile-souffrance'); t4.style.borderColor = n.souffrance ? 'var(--danger)' : 'var(--line-strong)'; document.getElementById('planCount-souffrance').style.color = n.souffrance ? 'var(--danger)' : 'var(--accent)';
   if(nav.adaptateur) navRafraichirCompteurs();
 }
@@ -11336,7 +11369,7 @@ function renderPlanningList(ev){
 document.getElementById('planningSearch').addEventListener('input', renderPlanningList);
 document.getElementById('planningHideUnplanned').addEventListener('change', renderPlanningList);
 document.getElementById('planningAvenir').addEventListener('change', renderPlanningList);
-['enprep','alivrer','emporte','souffrance','retour'].forEach(function(k){ document.getElementById('planSearch-'+k).addEventListener('input', renderPlanningList); });
+['enprep','alivrer','emporte','souffrance','retour','aquai'].forEach(function(k){ document.getElementById('planSearch-'+k).addEventListener('input', renderPlanningList); });
 
 // ================= Planning › Commande à livrer : carte des commandes prêtes (ST 25) =================
 // Un point par adresse de livraison (fiche contremarque). Couleur : tournée qui dessert la commune, ou échéance de livraison.
@@ -14330,7 +14363,7 @@ var navAdaptateurIndex = {
   conteneur: function(){ return document.getElementById('navAccueil'); },
   compteurs: (function(){
     var c = {};
-    ['apreparer','enprep','alivrer','emporte','souffrance','retour','rdv','blencours'].forEach(function(k){
+    ['apreparer','enprep','alivrer','emporte','souffrance','retour','aquai','rdv','blencours'].forEach(function(k){
       c['planning.'+k] = function(){ var el = document.getElementById('planCount-'+k); return el ? parseInt(el.textContent, 10) : null; };
     });
     // commandes réceptionnées, pas encore totalement rangées (même règle que l'écran « CDE à ranger »)
@@ -14389,8 +14422,9 @@ function migrerMenusVersTuiles(){
   // écrans partagés (multi-appartenance)
   var ranger = T('depot.ranger', 'CDE à ranger', '📍', E('ranger'), { compteur: 'depot.ranger' });
   var aprep = P('apreparer', 'Commande à préparer', '🧰'), enprep = P('enprep', 'Commande en préparation', '📋'), retour = P('retour', 'Commande en retour de tournée', '↩️');
+  var aquai = P('aquai', 'Visuel CDE à Quai', '🚧');
   var activite = T('activite', 'Activité dépôt', '🏭', C);
-  L(activite, [aprep, enprep, retour, ranger]);
+  L(activite, [aprep, enprep, retour, aquai, ranger]);
   var suivi = T('suiviclients', 'Suivi clients', '🗂️', U('suivi-clients.html'), { roles: NAV_ROLES.slice() });
 
   // Dépôt
@@ -14399,6 +14433,7 @@ function migrerMenusVersTuiles(){
     T('depot.new', 'News CDE', '📥', E('new')),
     T('depot.attente', 'CDE en attente', '⏳', E('attente')),
     ranger,
+    aquai,
     T('depot.hist', 'CDE en stock', '🏬', E('hist')),
     T('depot.archive', 'CDE sortie', '📤', E('archive')),
     T('inventaire', 'Inventaire', '📋', E('inventaire'), { module: 'inventaire' }),
@@ -14408,7 +14443,7 @@ function migrerMenusVersTuiles(){
 
   // Exploitation
   var planning = T('planning', 'Planning', '📅', C, { module: 'planning' });
-  L(planning, [aprep, enprep, P('alivrer', 'Commande à livrer', '🚚'), P('emporte', 'Commande en emporté', '🛍️'), P('souffrance', 'Commande en souffrance', '⚠️'), retour, P('rdv', 'RDV à proposer', '📞'), P('blencours', 'BL en cours', '🧾')]);
+  L(planning, [aprep, enprep, P('alivrer', 'Commande à livrer', '🚚'), P('emporte', 'Commande en emporté', '🛍️'), P('souffrance', 'Commande en souffrance', '⚠️'), retour, aquai, P('rdv', 'RDV à proposer', '📞'), P('blencours', 'BL en cours', '🧾')]);
   var clients = T('clients', 'Clients', '🏢', C, { module: 'clients' });
   L(clients, [
     T('clients.list', 'Clients', '🏢', E('clients', 'list')), T('clients.fiche', 'Fiche client détaillée', '📋', E('clients', 'fiche')),
@@ -14802,7 +14837,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0159';
+var APP_VERSION = '2026.0160';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
