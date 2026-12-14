@@ -740,7 +740,7 @@
     <div class="submodule-content" id="sub-planning-retour" style="display:none;">
     <div class="card">
       <h2>↩️ Commande en retour de tournée <span class="plan-nb" id="planNb-retour" style="font-weight:400;color:var(--ink-soft);"></span></h2>
-      <p class="hint" style="margin:0 0 12px;">Marchandise revenue au dépôt (non livrée) : elle doit être rangée de nouveau avant de redevenir disponible. En seconde partie : les enlèvements à ramasser, en attente de retour au dépôt.</p>
+      <p class="hint" style="margin:0 0 12px;">Commandes en zone de retour (ST 35), regroupées par fiche client. Pour chacune : « → CDE à ranger » (elle sera rangée à un emplacement puis redeviendra disponible) ou « À relivrer » : les commandes cochées sont regroupées sur une fiche dans un seul bon de préparation, qui donne un seul BL à la sortie. En seconde partie : les enlèvements à ramasser, en attente de retour au dépôt.</p>
       <div class="field" style="margin-bottom:12px;"><input type="text" id="planSearch-retour" placeholder="Rechercher : n° étiquette, client, contremarque, fournisseur, BL…"></div>
       <div id="planList-retour"></div>
     </div>
@@ -2320,7 +2320,7 @@ function isFullyRanged(h){
 }
 // à ranger : déjà réceptionnée (pas en attente), pas encore sortie, pas à la corbeille, mais pas totalement rangée
 function isToRangeEntry(h){
-  return !h.exitedAt && !h.deletedAt && !isPendingEntry(h) && !isFullyRanged(h) && !(h.retourQuaiAttente > 0);   // un retour de tournée n'arrive ici qu'une fois validé à quai
+  return !h.exitedAt && !h.deletedAt && !isPendingEntry(h) && !isFullyRanged(h) && !(h.retourQuaiAttente > 0) && !h.bonPreparationId;   // un retour de tournée n'arrive ici qu'une fois validé à quai ; repris sur un bon de préparation (relivraison), il n'est plus à ranger
 }
 
 
@@ -2805,10 +2805,13 @@ function creerFichesParNom(){ var m = {}; (state.base.contremarques || []).forEa
 function creerAppartient(h, cm){ if(h.deletedAt) return false; if(h.contremarqueId) return h.contremarqueId===cm.id; return String(h.contremarque||'').trim().toLowerCase()===String(cm.nom||'').trim().toLowerCase(); }
 function creerEntierementDisponible(h){ return isStockEntry(h) && (h.itemsDisponibles==null ? !h.bonLivraisonId : h.itemsDisponibles===h.itemsTotal); }
 function creerPartiellementAffectee(h){ return isStockEntry(h) && h.itemsDisponibles!=null && h.itemsDisponibles>0 && h.itemsDisponibles<h.itemsTotal; }
+// relivraison : commande entièrement en zone de retour (ST 35), encore au dépôt, sans autre bon en cours
+function creerRelivrable(h){ return !h.deletedAt && !h.exitedAt && (h.itemsRetour||0) > 0 && h.itemsRetour===h.itemsTotal; }
+function creerPeutEntrer(h){ return creerEntierementDisponible(h) || (!!(creerEtat && creerEtat.depuisRetour) && creerRelivrable(h)); }
 function creerCommandesFiche(cm){ return (state.historyIndex||[]).filter(function(h){ return creerAppartient(h, cm) && (creerEntierementDisponible(h) || creerPartiellementAffectee(h)); }); }
 function creerAutresCommandes(cm){ return (state.historyIndex||[]).filter(function(h){ return !h.deletedAt && creerEntierementDisponible(h) && !creerAppartient(h, cm); }); }   // sans fiche, ou rattachées à une autre fiche
 function creerLibelleFiche(cm){ return (cm.nom||'')+(cm.prenom ? ' '+cm.prenom : ''); }
-function creerLigneCommande(h){ return '<strong>'+escapeHtml(h.labelNumber||'')+'</strong> — '+escapeHtml(h.client||'—')+(h.contremarque && h.contremarque!==h.client ? ' · '+escapeHtml(h.contremarque) : '')+'<br><span style="color:var(--ink-soft);font-size:12.5px;">'+escapeHtml(h.fournisseur||'')+' · '+escapeHtml(h.emplacement||'sans emplacement')+' · '+(h.poids ? escapeHtml(String(h.poids))+' kg · ' : '')+(h.itemsTotal||1)+' article(s)</span>'; }
+function creerLigneCommande(h){ return '<strong>'+escapeHtml(h.labelNumber||'')+'</strong> — '+escapeHtml(h.client||'—')+(h.contremarque && h.contremarque!==h.client ? ' · '+escapeHtml(h.contremarque) : '')+'<br><span style="color:var(--ink-soft);font-size:12.5px;">'+escapeHtml(h.fournisseur||'')+' · '+escapeHtml(h.emplacement||'sans emplacement')+' · '+(h.poids ? escapeHtml(String(h.poids))+' kg · ' : '')+(h.itemsTotal||1)+' article(s)'+((h.itemsRetour||0) > 0 ? ' · ↩️ en zone de retour' : '')+'</span>'; }
 function creerOuvrir(){
   creerEtat = { etape:'fiche', cm:null, panier:[], bp:null };
   var ov = document.getElementById('creerOverlay'); ov.style.display = 'block'; ov.scrollTop = 0; creerEtapeFiche();
@@ -2816,9 +2819,9 @@ function creerOuvrir(){
 function creerFermer(){ document.getElementById('creerOverlay').style.display = 'none'; creerEtat = null; renderHistory(); renderDecisionsPreparation(); renderPlanningList(); }
 // ----- étape 1 : la fiche -----
 function creerEtapeFiche(texte){
-  creerEtat.etape = 'fiche'; creerEtat.cm = null; creerEtat.panier = [];
+  creerEtat.etape = 'fiche';   // en relivraison, la présélection et le mode retour sont conservés creerEtat.cm = null; creerEtat.panier = [];
   var nbSel = (creerEtat.preselection||[]).length;
-  document.getElementById('creerTitre').textContent = 'Mettre en préparation'; document.getElementById('creerSousTitre').textContent = (nbSel ? nbSel+' commande(s) sélectionnée(s). Choisis la fiche à laquelle les rattacher : elles seront préparées et livrées ensemble.' : '1/2 — Choisis la fiche contremarque. Une commande ne peut pas sortir sans fiche.');
+  document.getElementById('creerTitre').textContent = 'Mettre en préparation'; document.getElementById('creerSousTitre').textContent = (nbSel ? nbSel+' commande(s) sélectionnée(s)'+(creerEtat.depuisRetour ? ' en zone de retour' : '')+'. Choisis la fiche à laquelle les rattacher : elles seront préparées et livrées ensemble'+(creerEtat.depuisRetour ? ', sur un seul BL.' : '.') : '1/2 — Choisis la fiche contremarque. Une commande ne peut pas sortir sans fiche.');
   document.getElementById('creerCorps').innerHTML =
     '<div class="card"><div class="field" style="margin-bottom:8px;"><input type="text" id="creerRechFiche" placeholder="Rechercher une fiche : nom, prénom, ville…" value="'+escapeHtml(texte||'')+'" style="width:100%;padding:11px;border:1px solid var(--line-strong);border-radius:9px;font-size:15px;"></div>'+
     '<div id="creerListeFiches"></div></div>'+
@@ -2873,7 +2876,7 @@ async function creerCreerFiche(){
 function creerEtapeConstituer(cm){
   creerEtat.etape = 'constituer'; creerEtat.cm = cm;
   var parIdC = {}; (state.historyIndex||[]).forEach(function(h){ parIdC[h.id] = h; });
-  creerEtat.panier = (creerEtat.preselection||[]).filter(function(id){ return parIdC[id] && creerEntierementDisponible(parIdC[id]); });   // les commandes cochées dans « CDE en stock » sont déjà dans le panier
+  creerEtat.panier = (creerEtat.preselection||[]).filter(function(id){ return parIdC[id] && creerPeutEntrer(parIdC[id]); });   // les commandes cochées dans « CDE en stock » sont déjà dans le panier
   document.getElementById('creerTitre').textContent = 'Préparation de '+creerLibelleFiche(cm); document.getElementById('creerSousTitre').textContent = '2/2 — Ajoute les commandes à préparer, choisis la destination, puis lance la préparation.';
   document.getElementById('creerCorps').innerHTML =
     '<div class="btn-row" style="margin:0 0 8px;"><button class="btn ghost" id="btnCreerChangerFiche" style="width:auto;padding:6px 12px;">← Changer de fiche</button></div>'+
@@ -2938,7 +2941,7 @@ async function creerLancer(){
   }
   btn.disabled = true; btn.textContent = 'Création…';
   for(var ri = 0; ri < aRattacher.length; ri++){ if(!(await creerRattacher(aRattacher[ri], e.cm))){ msg.textContent = '⚠️ Rattachement impossible : commande introuvable'; msg.style.color = 'var(--danger)'; btn.disabled = false; btn.textContent = '🚀 Lancer la préparation'; return; } }
-  var bp = await createBonPreparation(e.cm.id, e.cm.nom, e.panier.map(function(id){ return { commandeId:id, itemIds:null }; }), dest, champs.service);
+  var bp = await createBonPreparation(e.cm.id, e.cm.nom, e.panier.map(function(id){ return { commandeId:id, itemIds:null }; }), dest, champs.service, { accepterRetour: !!e.depuisRetour });
   if(bp && bp.erreur){
     var detail = (bp.conflits||[]).map(function(c){ return c.commandeId+'/'+c.itemId; }).join(' — ');
     msg.textContent = '⚠️ '+(bp.motif || 'Création refusée : une commande est déjà affectée ailleurs')+(detail ? ' ('+detail+')' : ''); msg.style.color = 'var(--danger)'; btn.disabled = false; btn.textContent = '🚀 Lancer la préparation'; return;
@@ -3022,7 +3025,7 @@ async function validerRetourQuai(ids){
       snaps.forEach(function(sn, i){
         if(!sn.exists) return;
         var rec = sn.data(), d = rec.data, aff = d.itemAffectation || {}, items = [];
-        Object.keys(aff).forEach(function(it){ var a = aff[it]; if(a && a.type==='retour' && a.quaiRequis && !a.quaiValide){ a.quaiValide = { par:par, parUid:parUid, le:le }; items.push(it); } });
+        Object.keys(aff).forEach(function(it){ var a = aff[it]; if(a && a.type==='retour' && !a.quaiValide){ a.quaiValide = { par:par, parUid:parUid, le:le }; items.push(it); } });
         if(!items.length) return;
         ajouterEvenements(d, [evenement('retour_quai', { items:items })]); maj.push({ ref:refs[i], rec:rec });
       });
@@ -5423,6 +5426,7 @@ function libelleEvenement(e){
     case 'transfert':
       if(d.de && d.vers && d.de.type==='bp' && d.vers.type==='bl') return ['🧾', 'BL '+d.vers.id+' créé à partir du BP '+d.de.id];
       if(d.de && d.vers && d.vers.type==='retour') return ['↩️', 'Passée en « retour » (suite à '+d.de.type.toUpperCase()+' '+d.de.id+')'];
+      if(d.de && d.vers && d.de.type==='retour' && d.vers.type==='bp') return ['🚚', 'Reprise de la zone de retour pour être relivrée (BP '+d.vers.id+')'];
       if(d.de && !d.vers && d.de.type==='retour') return ['✅', 'Rangée : le verrou « retour » est levé, la marchandise est de nouveau disponible'];
       if(d.de && !d.vers) return ['🔓', 'Libérée de '+d.de.type.toUpperCase()+' '+d.de.id];
       return ['🔁', 'Affectation transférée'+(d.de?' de '+d.de.type+' '+d.de.id:'')+(d.vers?' vers '+d.vers.type+' '+d.vers.id:'')];
@@ -7270,7 +7274,7 @@ function sortieGenereBL(bp){
 // crée un Bon de Préparation : pose le verrou (type 'bp') sur les articles choisis dès la création —
 // la marchandise est « prise » pour cette préparation avant même que la sortie physique soit validée,
 // ce qui empêche une autre préparation ou un BL de la sélectionner entre-temps
-async function createBonPreparation(cmId, cmNom, selection, destination, extra){
+async function createBonPreparation(cmId, cmNom, selection, destination, extra, opts){
   var destCfg = getDestination(destination);
   // la justification est contrôlée AVANT de verrouiller quoi que ce soit
   if(destCfg.motifObligatoire && !(extra && extra.motif && extra.description)){ return { erreur:true, motif:'Motif et description obligatoires pour « '+destCfg.libelle+' »' }; }
@@ -7284,7 +7288,7 @@ async function createBonPreparation(cmId, cmNom, selection, destination, extra){
   var zeroKg = entrees.map(function(e){ return state.historyIndex.find(function(x){ return x.id===e.commandeId; }); }).filter(function(h){ return h && poidsNum(h) <= 0; });
   if(zeroKg.length) banner('⚠ Commande(s) à 0 kg : '+zeroKg.map(function(h){ return h.labelNumber||h.id; }).join(', ')+' — saisis le poids avant la sortie, elle sera bloquée sinon');
   var numero = await nextBPNumero();
-  var verrou = await reclamerArticles(entrees.map(function(e){ return { commandeId:e.commandeId, itemIds:e.itemIds }; }), { type:'bp', id:numero });
+  var verrou = await reclamerArticles(entrees.map(function(e){ return { commandeId:e.commandeId, itemIds:e.itemIds }; }), { type:'bp', id:numero }, { accepterRetour: !!(opts && opts.accepterRetour) });
   if(!verrou.ok) return { erreur:true, conflits: verrou.conflits||[], motif: verrou.erreur||'' };
 
   var lignes = [];
@@ -11182,8 +11186,11 @@ function planLigneSuivi(x, genre){
     l.push('↩️ '+(h.retourId ? (blDetails[h.retourId] ? planLienBL(h.retourId) : 'BP '+escapeHtml(h.retourId)) : 'Retour au dépôt')+(quand ? ' · retour le '+fmtDate(String(quand).slice(0,10)) : '')+(rd.par ? ' par '+escapeHtml(rd.par) : ''));
     if(rd.tourneeId) l.push('🚛 Tournée '+escapeHtml(rd.tourneeId)+(rd.dateTournee ? ' du '+fmtDate(rd.dateTournee) : ''));
     l.push('<strong>Motif :</strong> '+escapeHtml(rd.motif || 'non renseigné'));
-    if(h.retourQuaiAttente > 0) l.push('<span style="color:#9a6700;font-weight:600;">⏳ À valider à quai par le magasinier</span> <button class="btn accent plan-quai" data-id="'+escapeHtml(String(h.id))+'" style="width:auto;padding:4px 12px;font-size:13px;margin-left:6px;">✅ À quai</button>');
-    else l.push('<span style="color:#9a6700;font-weight:600;">À ranger avant de redevenir disponible</span> <button class="btn ghost plan-vers-ranger" style="width:auto;padding:3px 10px;font-size:12px;margin-left:6px;">→ CDE à ranger</button>');
+    if(h.retourQuaiAttente > 0) l.push('<span style="color:#9a6700;font-weight:600;">⏳ Pas encore validée à quai par le magasinier</span>');
+    var relivrable = creerRelivrable(h);
+    l.push('<span style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px;">'+
+      '<label style="display:flex;align-items:center;gap:5px;font-weight:600;margin:0;'+(relivrable ? '' : 'opacity:.5;')+'"><input type="checkbox" class="plan-ret-sel" data-id="'+escapeHtml(String(h.id))+'"'+(relivrable ? '' : ' disabled title="Une partie seulement de la commande est en retour : à traiter depuis la fiche contremarque"')+(planRetourSel[h.id] ? ' checked' : '')+' style="width:17px;height:17px;">À relivrer</label>'+
+      '<button class="btn ghost plan-quai" data-id="'+escapeHtml(String(h.id))+'" style="width:auto;padding:4px 12px;font-size:13px;">📍 → CDE à ranger</button></span>');
   } else {
     l.push(x.num ? planLienBL(x.num) : (x.st.anomalie ? '<span style="color:var(--danger);">'+escapeHtml(x.st.motif||'anomalie')+'</span>' : 'Sortie validée : <strong>BL à créer</strong>'));
     var af = x.bl && x.bl.affectation;
@@ -11281,6 +11288,34 @@ function renderPlanQuai(g){
   el.innerHTML = liste.length ? '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;">'+liste.map(planQuaiCarteHtml).join('')+'</div>' : '<div class="empty">'+(g.aquai.length ? 'Aucun résultat' : 'Aucune commande à quai')+'</div>';
   Array.prototype.forEach.call(el.querySelectorAll('.plan-quai-carte'), function(b){ b.addEventListener('click', function(ev){ if(ev.target.closest('.st-badge')) return; switchTab('ranger'); }); });
 }
+// « Commande en retour de tournée » : sélection des commandes à relivrer (regroupées sur une fiche, un seul bon donc un seul BL)
+var planRetourSel = {};
+function planRetourMajBarre(){
+  var ids = Object.keys(planRetourSel), b = document.getElementById('planRetBarre'); if(!b) return;
+  b.style.display = ids.length ? 'block' : 'none';
+  var t = document.getElementById('planRetNb'); if(t) t.textContent = ids.length;
+}
+function planRetourRelivrer(ids){
+  var parId = {}; (state.historyIndex||[]).forEach(function(h){ parId[h.id] = h; });
+  ids = ids.filter(function(id){ return parId[id] && creerRelivrable(parId[id]); });
+  if(!ids.length){ banner('Aucune commande relivrable dans la sélection'); return; }
+  // fiche commune à toute la sélection : on passe directement à la constitution du bon ; sinon on choisit (ou crée) la fiche
+  var fiches = ids.map(function(id){ var f = planFicheDe(parId[id]); return f ? f.id : ''; }), commune = fiches[0] && fiches.every(function(f){ return f===fiches[0]; }) ? fiches[0] : '';
+  creerEtat = { etape:'fiche', cm:null, panier:[], bp:null, preselection:ids, depuisRetour:true };
+  var ov = document.getElementById('creerOverlay'); ov.style.display = 'block'; ov.scrollTop = 0;
+  var cm = commune ? (state.base.contremarques||[]).find(function(c){ return c.id===commune; }) : null;
+  if(cm) creerEtapeConstituer(cm); else creerEtapeFiche();
+  planRetourSel = {};
+}
+function planGroupeRetourHtml(gr){
+  var tete = gr.cm ? '👤 '+escapeHtml(creerLibelleFiche(gr.cm)) : '❔ Sans fiche contremarque';
+  var nbRel = gr.items.filter(function(x){ return creerRelivrable(x.h); }).length;
+  var bouton = nbRel ? '<button class="btn primary plan-ret-fiche" data-ids="'+gr.items.filter(function(x){ return creerRelivrable(x.h); }).map(function(x){ return escapeHtml(String(x.h.id)); }).join(',')+'" style="width:auto;padding:6px 12px;font-size:13px;">🚚 Relivrer '+(nbRel>1 ? 'les '+nbRel+' ensemble' : '')+' (un seul BL)</button>' : '';
+  return '<div style="border:1px solid var(--line-strong);border-radius:12px;padding:10px;margin-bottom:12px;background:#fff8f3;">'+
+    '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;"><strong style="font-size:15px;">'+tete+' <span style="font-weight:400;color:var(--ink-soft);">('+gr.items.length+' commande'+(gr.items.length>1 ? 's' : '')+')</span></strong>'+(gr.cm ? bouton : '')+'</div>'+
+    (gr.cm ? '' : '<div class="sub" style="color:#9a6700;margin-bottom:6px;">Coche-les puis « Relivrer la sélection » : tu choisiras (ou créeras) la fiche à laquelle les rattacher.</div>')+
+    gr.items.map(function(x){ return planLigneSuivi(x, 'retour'); }).join('')+'</div>';
+}
 function renderPlanning(){
   var g = planClasser(), q1 = (document.getElementById('planningSearch').value||'').trim().toLowerCase(), masquer = document.getElementById('planningHideUnplanned').checked, avenir = document.getElementById('planningAvenir').checked;
   // tuile 1 : à préparer (ST 15 avec fiche) ; les commandes sans fiche et, au choix, celles pas encore en stock sont listées à part
@@ -11317,9 +11352,11 @@ function renderPlanning(){
     retour:function(a, b){ return String(a.h.retourLe||'').localeCompare(String(b.h.retourLe||'')); } };
   ['alivrer','emporte','souffrance','retour'].forEach(function(k){
     var qk = (document.getElementById('planSearch-'+k).value||'').trim().toLowerCase(), liste = g[k].filter(function(x){ return planFiltre(x, qk); }).sort(tris[k]);
-    var htmlK = liste.length ? liste.map(function(x){ return planLigneSuivi(x, k); }).join('') : '';
+    var htmlK = liste.length ? (k==='retour' ? planGroupesParFiche(liste).map(planGroupeRetourHtml).join('') : liste.map(function(x){ return planLigneSuivi(x, k); }).join('')) : '';
     var nbTotal = g[k].length;
     if(k==='retour'){
+      Object.keys(planRetourSel).forEach(function(id){ if(!g.retour.some(function(x){ return x.h.id===id && creerRelivrable(x.h); })) delete planRetourSel[id]; });
+      if(liste.length) htmlK = '<div id="planRetBarre" style="display:none;position:sticky;top:0;z-index:5;border:2px solid var(--accent);border-radius:12px;padding:10px;margin-bottom:12px;background:#fff;"><button class="btn primary" id="btnPlanRetRelivrer" style="width:100%;">🚚 Relivrer la sélection (<span id="planRetNb">0</span>) sur un seul BL</button><div class="hint" style="margin:6px 0 0;">Les commandes sont regroupées sur une fiche client dans un seul bon de préparation : à la sortie, un seul BL est créé.</div></div>'+htmlK;
       var aValider = liste.filter(function(x){ return x.h.retourQuaiAttente > 0; });
       if(aValider.length) htmlK = '<div style="border:2px solid var(--accent);border-radius:12px;padding:10px;margin-bottom:12px;background:#f1faf6;"><div style="font-weight:700;margin-bottom:6px;">'+aValider.length+' commande(s) revenue(s) de tournée à valider à quai</div><button class="btn primary" id="btnPlanQuaiTout" data-ids="'+aValider.map(function(x){ return escapeHtml(String(x.h.id)); }).join(',')+'" style="width:100%;">✅ Valider à quai les '+aValider.length+' commande(s) affichée(s)</button><div class="hint" style="margin:6px 0 0;">Le magasinier confirme que la marchandise est bien physiquement à quai : elle passe alors dans « CDE à ranger ».</div></div>'+htmlK;
     }
@@ -11335,11 +11372,18 @@ function renderPlanning(){
     Array.prototype.forEach.call(document.querySelectorAll('#planList-'+k+' .plan-vers-ranger'), function(b){ b.addEventListener('click', function(){ switchTab('ranger'); }); });
     Array.prototype.forEach.call(document.querySelectorAll('#planList-'+k+' .plan-vers-attente'), function(b){ b.addEventListener('click', function(){ switchTab('attente'); }); });
     Array.prototype.forEach.call(document.querySelectorAll('#planList-'+k+' .plan-quai'), function(b){ b.addEventListener('click', async function(){
-      if(!confirm('Confirmer : cette marchandise est bien physiquement à quai ?')) return;
+      if(!confirm('Envoyer cette commande dans « CDE à ranger » ?\n\nTu confirmes que la marchandise est bien physiquement à quai : elle devra être rangée à un emplacement avant de redevenir disponible.')) return;
       b.disabled = true; var r = await validerRetourQuai([b.getAttribute('data-id')]);
       if(!r.ok){ banner('Validation impossible — '+r.motif); b.disabled = false; return; }
+      delete planRetourSel[b.getAttribute('data-id')];
       banner('Retour validé à quai : la commande passe en « CDE à ranger »'); renderPlanning();
     }); });
+    if(k==='retour'){
+      Array.prototype.forEach.call(document.querySelectorAll('#planList-retour .plan-ret-sel'), function(c){ c.addEventListener('change', function(){ var id = c.getAttribute('data-id'); if(c.checked) planRetourSel[id] = true; else delete planRetourSel[id]; planRetourMajBarre(); }); });
+      Array.prototype.forEach.call(document.querySelectorAll('#planList-retour .plan-ret-fiche'), function(b){ b.addEventListener('click', function(){ planRetourRelivrer(b.getAttribute('data-ids').split(',').filter(Boolean)); }); });
+      var rel = document.getElementById('btnPlanRetRelivrer'); if(rel) rel.addEventListener('click', function(){ planRetourRelivrer(Object.keys(planRetourSel)); });
+      planRetourMajBarre();
+    }
     var toutQ = document.getElementById('btnPlanQuaiTout');
     if(toutQ && k==='retour') toutQ.addEventListener('click', async function(){
       var ids = toutQ.getAttribute('data-ids').split(',').filter(Boolean);
@@ -14837,7 +14881,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0160';
+var APP_VERSION = '2026.0161';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
@@ -15532,7 +15576,8 @@ async function migrateContremarqueId(){
 // directement sur itemAffectation. C'est ce passage obligé, en transaction Firestore, qui ferme
 // la faille trouvée dans l'audit : deux demandes simultanées sur le même article ne peuvent
 // jamais réussir toutes les deux, même si elles arrivent à la même milliseconde.
-async function reclamerArticles(selections, nouvelleAffectation){
+async function reclamerArticles(selections, nouvelleAffectation, opts){
+  opts = opts || {};
   if(!fsReady() || !receptionsColRef) return { ok:false, conflits:[], erreur:'Connexion indisponible' };
   var par = (typeof currentIdentity==='function' ? currentIdentity() : '') || lsGet('access-identity') || '';
   var le = new Date().toISOString();
@@ -15554,7 +15599,7 @@ async function reclamerArticles(selections, nouvelleAffectation){
         if(!r || !r.exists){ conflits.push({ commandeId:sel.commandeId, itemId:null, affectationActuelle:'introuvable' }); return; }
         var aff = (r.record.data && r.record.data.itemAffectation) || {};
         sel.itemIds.forEach(function(itemId){
-          if(aff[itemId]) conflits.push({ commandeId:sel.commandeId, itemId:itemId, affectationActuelle:aff[itemId] });
+          if(aff[itemId] && !(opts.accepterRetour && aff[itemId].type==='retour')) conflits.push({ commandeId:sel.commandeId, itemId:itemId, affectationActuelle:aff[itemId] });   // relivraison : un article en zone de retour peut être repris
         });
       });
       if(conflits.length) return { ok:false, conflits:conflits };
@@ -15562,7 +15607,10 @@ async function reclamerArticles(selections, nouvelleAffectation){
       selections.forEach(function(sel){
         var r = recs[sel.commandeId];
         if(!r.record.data.itemAffectation) r.record.data.itemAffectation = {};
+        var repris = sel.itemIds.filter(function(itemId){ var a = r.record.data.itemAffectation[itemId]; return a && a.type==='retour'; });
+        var depuisRetour = repris.length ? r.record.data.itemAffectation[repris[0]].id : '';
         sel.itemIds.forEach(function(itemId){ r.record.data.itemAffectation[itemId] = Object.assign({ par:par, parUid:currentUid(), le:le }, nouvelleAffectation); });
+        if(repris.length) ajouterEvenements(r.record.data, [evenement('transfert', { de:{ type:'retour', id:depuisRetour }, vers:{ type:nouvelleAffectation.type, id:nouvelleAffectation.id }, items:repris })]);
         ajouterEvenements(r.record.data, [evenement('affectation', { type:nouvelleAffectation.type, id:nouvelleAffectation.id, items:sel.itemIds })]);
         tx.set(r.ref, r.record);
       });
