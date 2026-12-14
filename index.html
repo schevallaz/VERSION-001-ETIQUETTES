@@ -505,31 +505,33 @@
   <section id="tab-ranger" style="display:none;">
     <div class="card">
       <h2>Ranger une commande</h2>
-      <p class="hint" id="rangerStepHint" style="margin:0 0 10px;">Scanne l'étiquette de la palette/colis à ranger (ou tape son n°), puis scanne l'étiquette de son emplacement.</p>
+      <div id="rangerStepHint" style="font-size:16px;font-weight:700;color:var(--ink);margin:0 0 8px;">📷 Étape 1 — Scanne l'étiquette de la palette ou du colis</div>
+      <div class="hint" id="rangerSelected" style="margin:0 0 4px;"></div>
+      <div class="hint" id="rangerActiveItemLabel" style="margin:0 0 8px;font-weight:600;color:var(--ink);"></div>
       <div id="rangerScanUnavailable" class="hint" style="display:none;margin-bottom:10px;">Scan caméra indisponible ici (nécessite un hébergement en HTTPS). Utilise la saisie manuelle ci-dessous.</div>
       <div id="rangerScanWrap" style="display:none;margin-bottom:10px;text-align:center;">
         <video id="rangerScanVideo" playsinline muted style="width:100%;max-width:420px;border-radius:10px;background:#000;display:inline-block;"></video>
       </div>
       <canvas id="rangerScanCanvas" style="display:none;"></canvas>
       <div class="btn-row">
-        <button class="btn primary" id="btnRangerScanStart">Démarrer le scanner</button>
-        <button class="btn ghost" id="btnRangerScanStop" style="display:none;">Arrêter</button>
+        <button class="btn primary" id="btnRangerScanStart">📷 Allumer la caméra</button>
+        <button class="btn ghost" id="btnRangerScanStop" style="display:none;">Arrêter la caméra</button>
       </div>
-
-      <div class="addrow" style="margin-top:12px;">
-        <input type="text" id="rangerLabelInput" placeholder="N° étiquette (ex. R000123)">
-        <button class="btn primary" id="btnRangerLoad" style="width:auto;">Charger</button>
-      </div>
-      <div class="hint" id="rangerSelected" style="margin-top:8px;"></div>
       <div id="rangerItemsList" style="margin-top:8px;"></div>
 
-      <div id="rangerEmpRow" style="display:none;margin-top:12px;padding-top:12px;border-top:1px solid var(--line);">
-        <div class="hint" id="rangerActiveItemLabel" style="margin-bottom:8px;font-weight:600;color:var(--ink);"></div>
-        <div class="addrow">
-          <input type="text" id="rangerEmpInput" placeholder="AA-01-01" maxlength="8">
-          <button class="btn accent" id="btnRangerSave" style="width:auto;">Valider</button>
+      <details id="rangerManuel" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line);">
+        <summary style="cursor:pointer;color:var(--ink-soft);font-size:13.5px;">⌨️ Saisie manuelle — secours, si le QR code ne passe pas</summary>
+        <div class="addrow" style="margin-top:10px;">
+          <input type="text" id="rangerLabelInput" placeholder="N° étiquette (ex. R000123)">
+          <button class="btn primary" id="btnRangerLoad" style="width:auto;">Charger</button>
         </div>
-      </div>
+        <div id="rangerEmpRow" style="display:none;margin-top:10px;">
+          <div class="addrow">
+            <input type="text" id="rangerEmpInput" placeholder="Emplacement AA-01-01" maxlength="8">
+            <button class="btn accent" id="btnRangerSave" style="width:auto;">Valider</button>
+          </div>
+        </div>
+      </details>
     </div>
     <div class="card">
       <h2>Commandes à ranger</h2>
@@ -12783,8 +12785,7 @@ function renderToRangeList(){
     var labelNumber = item.getAttribute('data-labelnumber');
     btn.addEventListener('click', function(){
       document.getElementById('rangerLabelInput').value = labelNumber;
-      rangerLoadReception(labelNumber);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      rangerLoadReception(labelNumber);   // la caméra se centre ensuite toute seule
     });
   });
 
@@ -12880,8 +12881,10 @@ async function rangerLoadReception(ln, presetItemId){
   document.getElementById('rangerLabelInput').value = ln;
   document.getElementById('rangerSelected').textContent = 'Commande : '+ln+' — '+(rec.data.client||'')+(rec.data.contremarque?' - '+rec.data.contremarque:'');
   document.getElementById('rangerEmpRow').style.display = 'none';
+  document.getElementById('rangerActiveItemLabel').textContent = '';
   renderRangerItems();
   if(presetItemId){ selectRangerItem(presetItemId); }
+  else rangerCentrerCamera();
 }
 
 function renderRangerItems(){
@@ -12901,6 +12904,26 @@ function renderRangerItems(){
   });
 }
 
+// Ranger : la caméra est l'écran principal à chaque étape ; la saisie manuelle n'est qu'un secours (bloc replié)
+var rangerCameraCoupee = false, rangerCamDemarre = false;   // l'utilisateur a éteint la caméra : on ne la rallume pas tout seul
+function rangerMajEtape(){
+  var el = document.getElementById('rangerStepHint'); if(!el) return;
+  if(rangerReceptionId && rangerActiveItemId){
+    var meta = rangerRecordCache ? computeLabels(rangerRecordCache.data).find(function(m){ return m.itemId===rangerActiveItemId; }) : null;
+    el.textContent = "📷 Étape 2 — Scanne l'étiquette de l'emplacement"+(meta && meta.posLabel ? ' pour '+meta.posLabel : '');
+  } else if(rangerReceptionId) el.textContent = "📷 Scanne l'étiquette de la palette ou du colis à ranger (ou choisis-la dans la liste)";
+  else el.textContent = "📷 Étape 1 — Scanne l'étiquette de la palette ou du colis";
+}
+async function rangerCentrerCamera(){
+  rangerMajEtape();
+  if(document.getElementById('tab-ranger').style.display === 'none') return;
+  if(!cameraAvailable()){ var d = document.getElementById('rangerManuel'); if(d) d.open = true; return; }
+  if(!rangerScanStream && !rangerCameraCoupee && !rangerCamDemarre){ rangerCamDemarre = true; try{ await startRangerScan(); } finally { rangerCamDemarre = false; } }
+  if(!rangerScanStream && !rangerCamDemarre){ var dm = document.getElementById('rangerManuel'); if(dm && !rangerCameraCoupee) dm.open = true; }   // caméra refusée : la saisie de secours s'ouvre
+  var cible = rangerScanStream ? document.getElementById('rangerScanWrap') : document.getElementById('btnRangerScanStart');
+  if(document.activeElement && document.activeElement.blur && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) document.activeElement.blur();   // referme le clavier
+  setTimeout(function(){ try{ cible.scrollIntoView({ behavior:'smooth', block:'center' }); }catch(e){} }, 80);
+}
 function selectRangerItem(itemId){
   rangerActiveItemId = itemId;
   var d = rangerRecordCache.data;
@@ -12910,8 +12933,9 @@ function selectRangerItem(itemId){
   var current = (d.emplacements||{})[itemId] || '';
   var empInput = document.getElementById('rangerEmpInput');
   empInput.value = current;
-  empInput.focus();
-  document.getElementById('rangerStepHint').textContent = 'Étape 2 : scanne l\'étiquette de l\'emplacement (ou tape-le).';
+  if(document.getElementById('rangerManuel').open || !cameraAvailable()) empInput.focus();   // clavier seulement en saisie de secours
+  else rangerCentrerCamera();
+  rangerMajEtape();
 }
 
 document.getElementById('rangerLabelInput').addEventListener('keydown', function(e){
@@ -12962,8 +12986,9 @@ document.getElementById('btnRangerSave').addEventListener('click', async functio
 
   rangerActiveItemId = null;
   document.getElementById('rangerEmpRow').style.display = 'none';
-  document.getElementById('rangerStepHint').textContent = "Scanne l'étiquette de la palette/colis à ranger (ou tape son n°), puis scanne l'étiquette de son emplacement.";
+  document.getElementById('rangerActiveItemLabel').textContent = '';
   renderRangerItems();
+  rangerCentrerCamera();   // prêt pour la palette suivante, caméra au centre
 });
 
 // ---- scanner caméra du module "Ranger" (générique : étape 1 = étiquette commande, étape 2 = étiquette emplacement) ----
@@ -13037,8 +13062,8 @@ function handleRangerScan(text){
     banner('QR non reconnu (pas une étiquette emplacement)');
   }
 }
-document.getElementById('btnRangerScanStart').addEventListener('click', startRangerScan);
-document.getElementById('btnRangerScanStop').addEventListener('click', stopRangerScan);
+document.getElementById('btnRangerScanStart').addEventListener('click', function(){ rangerCameraCoupee = false; rangerCentrerCamera(); });
+document.getElementById('btnRangerScanStop').addEventListener('click', function(){ rangerCameraCoupee = true; stopRangerScan(); });
 
 // ---------- Déplacer une étiquette (CDE en stock) : outil indépendant, dédié au changement d'emplacement ----------
 var PALLET_TRUCK_ICON_SVG = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 17h8"/><path d="M2 13v4"/><path d="M10 13v4"/><circle cx="4" cy="19.5" r="1.5"/><circle cx="8" cy="19.5" r="1.5"/><path d="M10 15h4l3-7h3"/></svg>';
@@ -13583,6 +13608,7 @@ function switchTab(name){
       document.getElementById('btnRangerScanStart').style.display = 'none';
     }
     renderToRangeList();
+    rangerCameraCoupee = false; rangerCentrerCamera();   // la caméra s'allume et se centre dès l'ouverture
   }
   if(name==='hist'){
     renderDecisionsPreparation();
@@ -14992,7 +15018,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0164';
+var APP_VERSION = '2026.0165';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
