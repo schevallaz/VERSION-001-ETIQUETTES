@@ -575,7 +575,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0070';
+var APP_VERSION = '2026.0071';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1011,6 +1011,14 @@ function renderBonList(opts){
       return (b.numero||'').toLowerCase().indexOf(q)>=0 || (b.contremarque||'').toLowerCase().indexOf(q)>=0 || (opts.resume && clientsDuBL(b).toLowerCase().indexOf(q)>=0);
     });
   }
+  // BL d'une tournée en cours : la marchandise est partie avec le chauffeur, il ne fait plus partie des commandes à livrer
+  // (une recherche le retrouve quand même) ; il revient s'il est remis en stock ou replanifié après un échec
+  var enTournee = 0;
+  if(opts.periode && !q){
+    var avantT = items.length;
+    items = items.filter(function(b){ return !blEnTourneeEnCours(b); });
+    enTournee = avantT - items.length;
+  }
   // période d'affichage (Commandes à livrer) ; une recherche par n° de BL passe outre, pour retrouver un BL précis
   var horsPeriode = 0;
   if(opts.periode && !q){
@@ -1018,7 +1026,7 @@ function renderBonList(opts){
     items = items.filter(livDansPeriode);
     horsPeriode = avant - items.length;
   }
-  if(opts.periode) livMajInfoPeriode(items.length, horsPeriode, !!q);
+  if(opts.periode) livMajInfoPeriode(items.length, horsPeriode, !!q, enTournee);
   var coches = {};
   Array.prototype.forEach.call(el.querySelectorAll('.bl-check-'+opts.elId+':checked'), function(c){ coches[c.getAttribute('data-numero')] = true; });
   // priorité aux livraisons impératives, puis par date
@@ -1413,7 +1421,12 @@ function livMajControlesPeriode(){
   document.getElementById('livSemNum').value = s.num;
   document.getElementById('livSemAn').value = s.an;
 }
-function livMajInfoPeriode(n, hors, recherche){
+function blEnTourneeEnCours(b){
+  var id = b.affectation && b.affectation.instanceId; if(!id || b.statut !== 'affecte_tournee') return false;
+  var inst = (state.instances||[]).find(function(i){ return i.id === id; });
+  return !!inst && inst.statut === 'en_cours';
+}
+function livMajInfoPeriode(n, hors, recherche, enTournee){
   var el = document.getElementById('livPerInfo'); if(!el) return;
   var txt = n+' BL';
   if(recherche && livPeriode.mode!=='tout') txt += ' (recherche sur toutes les dates)';
@@ -1421,6 +1434,7 @@ function livMajInfoPeriode(n, hors, recherche){
   else if(livPeriode.mode==='jour') txt += ' le '+fmtDate(livPeriode.ref);
   else if(livPeriode.mode==='sansdate') txt += ' sans date de livraison';
   if(hors && livPeriode.mode!=='tout') txt += ' · '+hors+' autre'+(hors>1?'s':'')+' hors période';
+  if(enTournee) txt += ' · '+enTournee+' en tournée en cours (masqué'+(enTournee>1?'s':'')+')';
   el.textContent = txt;
 }
 document.querySelector('.liv-periode').addEventListener('click', function(ev){
@@ -1705,7 +1719,7 @@ async function suiviSynchroDemarrage(){
     var extra = { demarrePar: (inst.livreur||{}).nom || 'Chauffeur', demarreLe: dem.dateHeureAppareil || new Date().toISOString() };
     var di = demarrageInfo(inst);   // ligne d'écart conservée sur la tournée (retard ou avance) même si les événements ne sont plus lus
     if(di) extra.demarrageChauffeur = { le: di.le, prevu: di.prevu, ecartMin: di.ecart, type: di.type, seuilMin: di.seuil, lieu: di.lieu };
-    try{ await transitionInstance(inst, 'en_cours', extra, 'demarrage_livreur'); }
+    try{ await transitionInstance(inst, 'en_cours', extra, 'demarrage_livreur'); refreshAllBonLists(); }
     catch(e){ console.error('synchro démarrage', e); }
   }
 }
@@ -2523,7 +2537,7 @@ function livCarteBornes(){
 }
 function livCarteBLs(){
   var bo = livCarteBornes();
-  return state.bons.filter(function(b){ return (b.type||'livraison') !== 'emporte' && b.dateLivraisonPrevue && b.dateLivraisonPrevue >= bo.du && b.dateLivraisonPrevue <= bo.au; });
+  return state.bons.filter(function(b){ return (b.type||'livraison') !== 'emporte' && !blEnTourneeEnCours(b) && b.dateLivraisonPrevue && b.dateLivraisonPrevue >= bo.du && b.dateLivraisonPrevue <= bo.au; });
 }
 function livCarteMajBadge(){
   var el = document.getElementById('livCarteNb'); if(!el) return;
@@ -4597,7 +4611,7 @@ function renderTourneesPlanifiees(){
     var inst = byId(btn.getAttribute('data-id'));
     if(!confirm('Démarrer la tournée '+inst.tourneeId+' du '+fmtDateLong(inst.date)+' ?')) return;
     await transitionInstance(inst, 'en_cours', { demarrePar: currentIdentity(), demarreLe: new Date().toISOString() }, 'demarrage');
-    banner('Tournée démarrée'); renderTourneesPlanifiees();
+    banner('Tournée démarrée'); renderTourneesPlanifiees(); refreshAllBonLists();
   });
   on('.pl-livre', async function(btn){
     var n = btn.getAttribute('data-numero');
