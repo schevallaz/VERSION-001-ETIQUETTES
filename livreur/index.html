@@ -182,6 +182,12 @@ function verifierLien(lien){
   if(lien.expireLe && new Date(lien.expireLe) < new Date()) return { t: 'Lien expiré', m: 'Ce lien a expiré. Demande un nouveau lien à l\'exploitation.' };
   return null;
 }
+// lien refusé par la base (expiré, désactivé, inexistant) : la copie de la tournée (adresses, téléphones) est effacée du téléphone ;
+// les preuves encore en attente d'envoi, elles, sont gardées
+function lienRefuse(){
+  ls(cleCache(), null);
+  afficherMessage('Lien expiré ou désactivé', 'Ce lien n\'est plus valable. Demande un nouveau lien à l\'exploitation.'+(nbPending() ? ' Tes '+nbPending()+' étape(s) encore en attente restent sur le téléphone et partiront dès que possible.' : ''));
+}
 function afficherMessage(titre, texte, retry){
   document.getElementById('app').innerHTML = '<div class="msg"><h1>'+esc(titre)+'</h1><p class="sous">'+esc(texte)+'</p>'+
     (retry ? '<p><button class="btn" id="btnRetry">Réessayer</button></p>' : '')+'</div>';
@@ -225,6 +231,7 @@ async function charger(){
     enregistrerOuverture();
     render();
   }catch(err){
+    if(err && err.code === 'permission-denied'){ lienRefuse(); return; }   // règles v24 : lien expiré, désactivé ou inconnu
     var c = lireCache();
     if(c && !verifierLien(c.lien || {})){ S = { lien: c.lien, tournee: c.tournee, bls: c.bls, events: c.events, hors: true, majLe: c.majLe }; render(); }
     else if(c){ var r = verifierLien(c.lien || {}); afficherMessage(r.t, r.m); }
@@ -570,7 +577,7 @@ function demarrerVeille(){
       if(lien.version !== S.lien.version){ charger(); return; }
       var avant = JSON.stringify(S.lien.decisionsAvarie||{}), apres = JSON.stringify(lien.decisionsAvarie||{});
       if(avant !== apres){ S.lien = lien; sauverCache(); render(); try{ if(navigator.vibrate) navigator.vibrate([300,120,300]); }catch(e){} }
-    }, function(){});
+    }, function(err){ if(err && err.code === 'permission-denied') lienRefuse(); });
     ref.collection('tournee').doc('main').onSnapshot(function(s){
       if(s.exists && S.tournee && s.data().version !== S.tournee.version){
         // tournée modifiée pendant que le chauffeur roule (ramasse ajoutée…) : le téléphone vibre pour attirer son attention

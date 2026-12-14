@@ -575,7 +575,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0072';
+var APP_VERSION = '2026.0073';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -2984,6 +2984,7 @@ async function startForAgency(code){
   await loadBaseForCollecte();
   await loadCollectes();
   await loadInstances();
+  reprendreExpirationLiens();   // en arrière-plan, une fois par session
   await loadReservations();
   await migrerAffectationsAnciennes();
   renderLivList();
@@ -4799,6 +4800,7 @@ async function creerLienLivreur(inst, opts){
   var lien = { token: token, agence: state.currentAgencyCode||'', instanceId: inst.id, tourneeId: inst.tourneeId, date: inst.date,
     livreurId: opts.livreurId||'', livreurNom: opts.livreurNom||'', telephone: opts.telephone||'', vehicule: opts.vehicule||'',
     creeLe: now, creePar: par, expireLe: opts.expireLe, actif: true, version: version, canal: 'whatsapp' };
+  var expTs = dateExpirationLien(opts.expireLe); if(expTs) lien.expireAt = expTs;   // lu par les règles Firebase (v24) : un lien expiré n'ouvre plus rien
   inst.livreur = { id: lien.livreurId, nom: lien.livreurNom, telephone: lien.telephone };
   inst.vehicule = lien.vehicule;
   inst.version = version;
@@ -4809,6 +4811,26 @@ async function creerLienLivreur(inst, opts){
   await publierSnapshotLivreur(inst, lien, [{ version: version, type: 'envoi', le: now }]);
   await saveInstance(inst);
   return lien;
+}
+// date d'expiration au format « horodatage » Firebase : les règles (v24) la comparent à l'heure du serveur
+function dateExpirationLien(iso){ var d = iso ? new Date(iso) : null; return (d && !isNaN(d.getTime())) ? firebase.firestore.Timestamp.fromDate(d) : null; }
+// liens déjà envoyés avant la v24 : on leur ajoute cette date une fois, sinon les nouvelles règles les refuseraient
+var liensExpirationRepris = false;
+async function reprendreExpirationLiens(){
+  var col = livreurCol(); if(!col || liensExpirationRepris) return;
+  liensExpirationRepris = true;
+  var limite = Date.now() - 8*24*3600*1000, n = 0;
+  for(var i = 0; i < (state.instances||[]).length; i++){
+    var envois = state.instances[i].envois || [];
+    for(var j = 0; j < envois.length; j++){
+      var e = envois[j], t = e.expireLe ? new Date(e.expireLe).getTime() : 0;
+      if(!e.token || !t || t < limite) continue;   // lien expiré depuis plus d'une semaine : plus rien à y envoyer
+      var cle = 'expat-'+e.token; if(lsGet(cle)) continue;
+      try{ await col.doc(e.token).set({ expireAt: dateExpirationLien(e.expireLe) }, { merge:true }); lsSet(cle, '1'); n++; }
+      catch(err){ console.error('reprise expiration lien', e.token, err); }
+    }
+  }
+  if(n) console.info('Liens chauffeur : date d\'expiration ajoutée à '+n+' lien(s)');
 }
 async function desactiverLien(inst, motif){
   var col = livreurCol(), token = inst.lienActif;
