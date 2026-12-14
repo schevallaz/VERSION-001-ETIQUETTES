@@ -4223,11 +4223,45 @@ function diffReception(prev, cur){
   return ev;
 }
 
+// ---------- Enregistrement d'une commande : on n'écrit QUE ce que cet écran a changé ----------
+// Avant, la commande était réécrite en entier à partir de la copie lue à l'ouverture de l'écran : une réservation (bon, BL, retour)
+// posée entre-temps par un collègue était effacée. Désormais, dans une transaction, on relit la commande en base et on n'y reporte
+// que les champs modifiés depuis notre lecture (comparaison avec receptionBase) ; tout le reste garde la valeur la plus récente.
+// Les tables par article (emplacements, affectations…) sont fusionnées article par article ; le journal garde les entrées de chacun.
+function egalStable(a, b){ return jsonStable(a) === jsonStable(b); }
+function jsonStable(v){
+  if(v === undefined) return 'undefined';
+  if(v === null || typeof v !== 'object') return JSON.stringify(v);
+  if(Array.isArray(v)) return '['+v.map(jsonStable).join(',')+']';
+  return '{'+Object.keys(v).sort().filter(function(k){ return v[k] !== undefined; }).map(function(k){ return JSON.stringify(k)+':'+jsonStable(v[k]); }).join(',')+'}';
+}
+function estTable(v){ return !!v && typeof v === 'object' && !Array.isArray(v); }
+function fusionnerDonnees(base, nous, serveur){
+  var res = cloneData(serveur) || {};
+  var cles = {}; Object.keys(base || {}).forEach(function(k){ cles[k] = true; }); Object.keys(nous || {}).forEach(function(k){ cles[k] = true; });
+  Object.keys(cles).forEach(function(k){
+    if(k === 'journal') return;   // traité à part
+    var b = base ? base[k] : undefined, n = nous[k];
+    if(egalStable(n, b)) return;                                  // pas touché ici : la valeur en base (peut-être plus récente) est gardée
+    if(estTable(n) && estTable(b) && estTable(res[k])){            // table par article : fusion clé par clé
+      var t = cloneData(res[k]), sc = {}; Object.keys(b).forEach(function(x){ sc[x] = true; }); Object.keys(n).forEach(function(x){ sc[x] = true; });
+      Object.keys(sc).forEach(function(x){ if(egalStable(n[x], b[x])) return; if(n[x] === undefined) delete t[x]; else t[x] = cloneData(n[x]); });
+      res[k] = t; return;
+    }
+    if(n === undefined) delete res[k]; else res[k] = cloneData(n);
+  });
+  // journal : celui de la base, plus les entrées ajoutées par cet écran
+  var vus = {}; ((base && base.journal) || []).forEach(function(e){ vus[jsonStable(e)] = true; });
+  var ajouts = (nous.journal || []).filter(function(e){ return !vus[jsonStable(e)]; });
+  if(ajouts.length){ res.journal = (res.journal || []).concat(ajouts); if(res.journal.length > JOURNAL_MAX) res.journal = res.journal.slice(-JOURNAL_MAX); }
+  return res;
+}
 async function saveReceptionRecord(id, record){
   if(record && !record.id) record.id = id;   // un document enregistré porte toujours son identifiant
   // journal : on compare à la commande telle qu'elle a été lue (ou, à défaut, telle qu'elle est en base)
+  var base = (id in receptionBase) ? receptionBase[id] : undefined;
   try{
-    var prev = (id in receptionBase) ? receptionBase[id] : undefined;
+    var prev = base;
     if(prev===undefined && fsReady() && receptionsColRef){
       try{ var ps = await receptionsColRef.doc(id).get(); prev = ps.exists ? (ps.data().data || null) : null; }catch(e){ prev = undefined; }
     }
@@ -4236,12 +4270,34 @@ async function saveReceptionRecord(id, record){
   // Firestore refuse un document de plus de 1 Mo : on le dit tout de suite plutôt que de laisser l'écriture échouer en silence
   var taille = 0; try{ taille = JSON.stringify(record).length; }catch(e){}
   if(taille > 1030000){ banner('⚠ Fiche trop volumineuse ('+Math.round(taille/1024)+' Ko) : enregistrement refusé. Les pièces jointes doivent être ajoutées comme pièces de réception.'); return false; }
-  lsSet('reception:'+id, JSON.stringify(record));
   var ok = true;
   if(fsReady()){
-    try{ await receptionsColRef.doc(id).set(record); }
+    try{
+      var ecrit = await db.runTransaction(async function(tx){
+        var ref = receptionsColRef.doc(id), sn = await tx.get(ref);
+        if(!sn.exists || !record.data){ tx.set(ref, record); return record; }   // création : rien à préserver
+        var enBase = sn.data(), dEnBase = enBase.data || {}, fus;
+        if(base) fus = fusionnerDonnees(base, record.data, dEnBase);
+        else {   // copie dont on ne connaît pas la version lue (copie locale) : on garde ses champs, sauf les affectations, qui ne changent que par transaction
+          fus = cloneData(record.data);
+          if(dEnBase.itemAffectation) fus.itemAffectation = cloneData(dEnBase.itemAffectation); else delete fus.itemAffectation;
+          var dejaLa = {}; (dEnBase.journal||[]).forEach(function(e){ dejaLa[jsonStable(e)] = true; });
+          fus.journal = (dEnBase.journal||[]).concat((record.data.journal||[]).filter(function(e){ return !dejaLa[jsonStable(e)]; })).slice(-JOURNAL_MAX);
+        }
+        var aEcrire = Object.assign({}, enBase, record, { data:fus });
+        tx.set(ref, aEcrire);
+        return aEcrire;
+      });
+      // l'écran continue avec la version réellement enregistrée (réservations d'un collègue comprises)
+      if(ecrit !== record){
+        Object.keys(record).forEach(function(k){ if(k !== 'data') record[k] = ecrit[k]; });
+        Object.keys(record.data).forEach(function(k){ delete record.data[k]; });
+        Object.assign(record.data, ecrit.data);
+      }
+    }
     catch(e){ ok = false; console.error('Firestore saveReceptionRecord error', e); banner('⚠ Enregistrement refusé par la base ('+((e && e.code) || 'erreur')+')'); }
   }
+  if(ok) lsSet('reception:'+id, JSON.stringify(record));
   if(ok && record && record.data) receptionBase[id] = cloneData(record.data);
   return ok;
 }
@@ -10074,9 +10130,9 @@ document.getElementById('btnSave').addEventListener('click', async function(){
   if(isEdit){
     var existing = await getReceptionRecord(id);
     existingSavedAt = existing ? existing.savedAt : null;
-    if(existing && existing.data && existing.data.exitedAt){ d.exitedAt = existing.data.exitedAt; }
-    if(existing && existing.data && existing.data.exitStats){ d.exitStats = existing.data.exitStats; }
-    if(existing && existing.data && existing.data.emplacements){ d.emplacements = existing.data.emplacements; }
+    // le formulaire ne porte que quelques champs : on part de la commande existante (réception, réservations, journal, pièces,
+    // fiche contremarque, date de livraison…) et on n'y remplace que ce que le formulaire contient — avant, tout le reste était effacé
+    if(existing && existing.data) d = Object.assign(cloneData(existing.data), d);
   }
   // le champ "Emplacement dépôt" du formulaire sert de valeur par défaut pour chaque étiquette
   // (palette/colis) qui n'a pas encore d'emplacement propre assigné via "Ranger une commande"
@@ -14866,7 +14922,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0162';
+var APP_VERSION = '2026.0163';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
