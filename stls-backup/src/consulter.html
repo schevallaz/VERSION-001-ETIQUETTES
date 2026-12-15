@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Archive STLS — lecture seule</title>
+<style>
+  body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;background:#f5f4ee;color:#1c1c1a;font-size:14px;}
+  header{background:#1c1c1a;color:#fff;padding:14px 20px;}
+  header h1{margin:0;font-size:18px;} header p{margin:4px 0 0;color:#ccc;font-size:13px;}
+  main{padding:16px 20px;max-width:1300px;margin:0 auto;}
+  .onglets{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;}
+  .onglets button{border:1px solid #bbb;background:#fff;border-radius:18px;padding:6px 12px;cursor:pointer;font:inherit;}
+  .onglets button.on{background:#1e6b52;color:#fff;border-color:#1e6b52;}
+  input[type=search]{width:100%;max-width:420px;padding:8px 10px;border:1px solid #bbb;border-radius:8px;font:inherit;margin-bottom:12px;}
+  table{width:100%;border-collapse:collapse;background:#fff;border-radius:10px;overflow:hidden;}
+  th,td{padding:7px 9px;border-bottom:1px solid #e4e2da;text-align:left;vertical-align:top;font-size:13px;}
+  th{background:#efede5;font-weight:600;}
+  tr.cl{cursor:pointer;} tr.cl:hover td{background:#f0f7f3;}
+  .fiche{background:#fff;border:1px solid #ddd;border-radius:12px;padding:14px;margin:10px 0;}
+  .ev{border-top:1px dashed #ddd;padding:6px 0;font-size:13px;}
+  .photos{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;} .photos img{width:150px;height:150px;object-fit:cover;border:1px solid #ccc;border-radius:8px;cursor:zoom-in;background:#eee;}
+  pre{background:#faf9f4;border:1px solid #e4e2da;border-radius:8px;padding:10px;overflow:auto;font-size:12px;max-height:420px;}
+  .muted{color:#777;} .bandeau{background:#fff3cd;border:1px solid #e6cf7a;border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:13px;}
+</style>
+</head>
+<body>
+<header><h1 id="titre">Archive STLS</h1><p id="sousTitre"></p></header>
+<main>
+  <div class="bandeau">Lecture seule : cette page affiche le contenu de l'archive sans rien modifier dans le TMS. Pour remettre ces données dans la base, utilise « Restauration » dans Paramètres › Sauvegardes.</div>
+  <div class="onglets" id="onglets"></div>
+  <input type="search" id="q" placeholder="Rechercher (n° de BL, client, tournée, référence…)">
+  <div id="corps"></div>
+</main>
+<script src="donnees.js"></script>
+<script>
+(function(){
+  var A = window.ARCHIVE;
+  if(!A){ document.getElementById('corps').innerHTML = '<p>donnees.js introuvable : décompresse toute l\'archive dans un dossier, puis ouvre consulter.html depuis ce dossier.</p>'; return; }
+  var E = A.entete || {}, docs = A.docs || [];
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]; }); }
+  function cle(p){ var s = p.split('/'), c = s.filter(function(_, i){ return i % 2 === 0; }); return (c[0] === 'stls_depot' && c.length > 1) ? c.slice(1).join('/') : c.join('/'); }
+  function fdate(v){ if(!v) return ''; if(v.$ts) v = new Date(v.$ts[0] * 1000).toISOString(); var d = new Date(v); return isNaN(d) ? esc(v) : d.toLocaleString('fr-FR'); }
+  var par = {}; docs.forEach(function(d){ var k = cle(d.path); (par[k] = par[k] || []).push(d); });
+  document.getElementById('titre').textContent = 'Archive STLS — ' + (E.type === 'quotidienne' ? 'sauvegarde du ' + E.jour : 'BACKUP du ' + E.du + ' au ' + E.au);
+  document.getElementById('sousTitre').textContent = 'Créée le ' + fdate(E.cree) + ' · ' + docs.length + ' documents';
+  var evs = (par['stls_livreur/evenements'] || []).map(function(d){ return d.data; });
+  function evsBL(n){ return evs.filter(function(e){ return e.bl === n || (e.blsAffectes || []).indexOf(n) >= 0; }).sort(function(a, b){ return String(a.dateHeureAppareil).localeCompare(String(b.dateHeureAppareil)); }); }
+  function photo(p){ return p ? '<img src="fichiers/' + esc(p) + '" alt="" onclick="window.open(this.src)" onerror="this.style.opacity=.3;this.title=\'image absente de l\\\'archive\'">' : ''; }
+  var vues = {
+    'BL': function(q){
+      var l = (par.bonsLivraison || []).filter(function(d){ return !q || JSON.stringify(d.data).toLowerCase().indexOf(q) >= 0; });
+      return '<table><tr><th>BL</th><th>Contremarque</th><th>Ville</th><th>Statut</th><th>Livré le</th><th>Tournée</th></tr>' + l.map(function(d){ var b = d.data, a = b.contremarqueAdresse || {};
+        return '<tr class="cl" data-bl="' + esc(b.numero || d.path.split('/').pop()) + '"><td><b>' + esc(b.numero) + '</b></td><td>' + esc(b.contremarque) + '</td><td>' + esc([a.cp, a.ville].join(' ')) + '</td><td>' + esc(b.statut) + '</td><td>' + fdate((b.livraison || {}).le) + '</td><td>' + esc(b.tourneeId || '') + '</td></tr>'; }).join('') + '</table><div id="fiche"></div>';
+    },
+    'Tournées': function(q){
+      var l = (par.tourneesPlanifiees || []).filter(function(d){ return !q || JSON.stringify(d.data).toLowerCase().indexOf(q) >= 0; });
+      return '<table><tr><th>Tournée</th><th>Date</th><th>Statut</th><th>Chauffeur</th><th>Retour validé</th></tr>' + l.map(function(d){ var i = d.data;
+        return '<tr><td><b>' + esc(i.tourneeId) + '</b></td><td>' + esc(i.date) + '</td><td>' + esc(i.statut) + '</td><td>' + esc((i.livreur || {}).nom || '') + '</td><td>' + esc(i.retourValidePar || i.terminePar || '') + '</td></tr>'; }).join('') + '</table>';
+    },
+    'Photos de tournée': function(q){
+      var l = evs.filter(function(e){ return e.photoPath && (!e.bl || !/^\d/.test(e.bl)); });
+      return l.length ? '<div class="photos">' + l.map(function(e){ return '<figure style="margin:0;width:150px;font-size:12px;">' + photo(e.photoPath) + '<figcaption>' + esc(e.type) + '<br><span class="muted">' + fdate(e.dateHeureAppareil) + '</span></figcaption></figure>'; }).join('') + '</div>' : '<p class="muted">Aucune photo de tournée.</p>';
+    },
+    'Commandes sorties': function(q){
+      var l = (par.receptions || []).filter(function(d){ return !q || JSON.stringify(d.data).toLowerCase().indexOf(q) >= 0; });
+      return '<table><tr><th>Étiquette</th><th>Client</th><th>Contremarque</th><th>Reçue</th><th>Sortie</th></tr>' + l.map(function(d){ var r = d.data.data || d.data;
+        return '<tr><td><b>' + esc(r.labelNumber || d.path.split('/').pop()) + '</b></td><td>' + esc(r.clientName || r.client || '') + '</td><td>' + esc(r.contremarque || '') + '</td><td>' + fdate(r.receivedAt) + '</td><td>' + fdate(r.exitedAt) + '</td></tr>'; }).join('') + '</table>';
+    },
+    'Tout (brut)': function(q){
+      return Object.keys(par).sort().map(function(k){
+        var l = par[k].filter(function(d){ return !q || JSON.stringify(d.data).toLowerCase().indexOf(q) >= 0 || d.path.toLowerCase().indexOf(q) >= 0; });
+        if(!l.length) return '';
+        return '<details class="fiche"><summary><b>' + esc(k) + '</b> (' + l.length + ')</summary>' + l.slice(0, 300).map(function(d){ return '<details><summary class="muted">' + esc(d.path) + '</summary><pre>' + esc(JSON.stringify(d.data, null, 1)) + '</pre></details>'; }).join('') + (l.length > 300 ? '<p class="muted">… affine la recherche pour voir les autres.</p>' : '') + '</details>';
+      }).join('');
+    }
+  };
+  var vue = 'BL';
+  function afficher(){
+    var q = document.getElementById('q').value.trim().toLowerCase();
+    document.getElementById('onglets').innerHTML = Object.keys(vues).map(function(k){ return '<button class="' + (k === vue ? 'on' : '') + '" data-v="' + esc(k) + '">' + esc(k) + '</button>'; }).join('');
+    document.getElementById('corps').innerHTML = vues[vue](q);
+  }
+  document.getElementById('onglets').addEventListener('click', function(ev){ var b = ev.target.closest('button'); if(b){ vue = b.getAttribute('data-v'); afficher(); } });
+  document.getElementById('q').addEventListener('input', afficher);
+  document.getElementById('corps').addEventListener('click', function(ev){
+    var tr = ev.target.closest('tr[data-bl]'); if(!tr) return;
+    var n = tr.getAttribute('data-bl'), d = (par.bonsLivraison || []).find(function(x){ return (x.data.numero || x.path.split('/').pop()) === n; }), b = d ? d.data : {}, l = evsBL(n);
+    document.getElementById('fiche').innerHTML = '<div class="fiche"><h3 style="margin:0 0 6px;">BL ' + esc(n) + ' — ' + esc(b.contremarque) + '</h3>' +
+      '<div class="muted">' + esc(JSON.stringify(b.contremarqueAdresse || {})) + '</div>' +
+      (l.length ? l.map(function(e){ return '<div class="ev"><b>' + esc(e.type) + '</b> · ' + fdate(e.dateHeureAppareil) + (e.motif ? ' · ' + esc(e.motif) : '') + (e.description ? ' · ' + esc(e.description) : '') +
+        (e.latitude != null ? ' · GPS ' + esc(e.latitude) + ', ' + esc(e.longitude) : '') + ((e.photoPath || e.signaturePath) ? '<div class="photos">' + photo(e.photoPath || e.signaturePath) + '</div>' : '') + '</div>'; }).join('') : '<p class="muted">Aucune preuve de livraison dans cette archive.</p>') +
+      '<details><summary class="muted">Document complet</summary><pre>' + esc(JSON.stringify(b, null, 1)) + '</pre></details></div>';
+    document.getElementById('fiche').scrollIntoView({ behavior: 'smooth' });
+  });
+  afficher();
+})();
+</script>
+</body>
+</html>

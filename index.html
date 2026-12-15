@@ -281,6 +281,7 @@
     <h1 id="appTitle">Gestion dépôt STLS <span id="appVersion" style="font-size:13px;font-weight:500;color:var(--ink-soft);vertical-align:middle;">Version 2026.0001</span></h1>
     <p id="semaineCourante"></p>
   </header>
+  <div id="sauvAlerte"></div>
 
   <div id="navFil" class="card" style="display:none;padding:10px 14px;font-size:13px;position:sticky;top:0;z-index:5;"></div>
 
@@ -1202,6 +1203,35 @@
       <h2 style="font-size:15px;">🧭 Navigation par tuiles</h2>
       <p class="hint" style="margin:0 0 12px;">Arbre des tuiles généré depuis les menus actuels, à organiser dans l'éditeur glisser-déposer. Vérifie-le rôle par rôle avec « Voir comme », puis publie.</p>
       <div id="navAdminCorps"></div>
+    </div>
+    </div>
+    <div class="submodule-content" id="sub-parametres-sauvegardes" style="display:none;">
+    <div class="card">
+      <h2>📡 État des sauvegardes</h2>
+      <p class="hint" style="margin:0 0 10px;">L'agent du NAS fait la sauvegarde quotidienne à l'heure réglée et le BACKUP du mois écoulé le 1er du mois. Il ne supprime jamais rien de la base sans ta confirmation.</p>
+      <div id="sauvEtat"><div class="hint">Chargement…</div></div>
+    </div>
+    <div class="card">
+      <h2>🗄 BACKUP par période</h2>
+      <p class="hint" style="margin:0 0 10px;">Archive sur le NAS les données terminées de la période (BL et tournées terminés, preuves, commandes sorties, journaux). La base n'est pas modifiée ; la purge se fait ensuite, à part, après ta confirmation.</p>
+      <div id="sauvBackup"></div>
+    </div>
+    <div class="card">
+      <h2>♻️ Restauration</h2>
+      <p class="hint" style="margin:0 0 10px;">Remet dans la base les données d'une archive. Réservé à un administrateur.</p>
+      <div id="sauvRestau"></div>
+    </div>
+    <div class="card">
+      <h2>📚 Archives sur le NAS</h2>
+      <div id="sauvArchives"></div>
+    </div>
+    <div class="card">
+      <h2>📜 Journal des sauvegardes</h2>
+      <div id="sauvJournal"></div>
+    </div>
+    <div class="card">
+      <h2>⚙️ Réglages des sauvegardes</h2>
+      <div id="sauvConfig"></div>
     </div>
     </div>
     <div class="submodule-content" id="sub-parametres-deconnexion" style="display:none;">
@@ -13554,6 +13584,7 @@ function cameraAvailable(){
 // ---------- tabs ----------
 // ---------- navigation par tuiles à l'intérieur d'un module (Gestion Clients, Paramètres...) ----------
 function showSubmoduleGrid(prefix){
+  if(prefix==='parametres') sauvFermer();
   var grid = document.getElementById(prefix+'TileGrid');
   if(grid) grid.style.display = 'block';
   var backRow = document.querySelector('.submodule-back-row[data-prefix="'+prefix+'"]');
@@ -13565,6 +13596,7 @@ function showSubmoduleGrid(prefix){
 
 function showSubmodule(prefix, key){
   if(prefix==='parametres' && key==='deconnexion') connectesOuvrir(); else connectesFermer();
+  if(prefix==='parametres' && key==='sauvegardes') sauvOuvrir(); else sauvFermer();
   if(prefix==='parametres' && key==='apercuchauffeur') apercuChauffeurOuvrir(false);
   if(prefix==='parametres' && key==='tournees') renderDemarrageParam();
   var grid = document.getElementById(prefix+'TileGrid');
@@ -14675,7 +14707,7 @@ function migrerMenusVersTuiles(){
   var securite = T('securite', 'Sécurité', '🔒', C);
   L(securite, [S('securite', 'Comptes et rôles', '👥'), S('codesuppression', 'Mon code de suppression', '🔐'), S('deconnexion', 'Déconnexion forcée', '🔌')]);
   var maintenance = T('maintenance', 'Maintenance', '🧰', C);
-  L(maintenance, [S('corbeille', 'Corbeille', '🗑️'), S('journalsuppr', 'Journal des suppressions', '🗑'), S('nettoyagebl', 'Nettoyage des BL', '🧹'), S('integrite', 'Contrôle intégrité stock', '🔍'), S('transfert', 'Transfert entre appareils', '🔄')]);
+  L(maintenance, [S('sauvegardes', 'Sauvegardes', '💾'), S('corbeille', 'Corbeille', '🗑️'), S('journalsuppr', 'Journal des suppressions', '🗑'), S('nettoyagebl', 'Nettoyage des BL', '🧹'), S('integrite', 'Contrôle intégrité stock', '🔍'), S('transfert', 'Transfert entre appareils', '🔄')]);
   var parametres = T('parametres', 'Paramètres', '⚙️', C, { roles: ['manager'] });
   L(parametres, [referentiels, securite, maintenance]);
 
@@ -14683,6 +14715,267 @@ function migrerMenusVersTuiles(){
   L(NAV_RACINE, [depot, exploitation, economie, parametres, sortie]);
   return { tuiles: tuiles, liens: liens };
 }
+
+// ================= Sauvegardes (Paramètres › Maintenance › Sauvegardes) =================
+// L'agent du NAS (dossier stls-backup du dépôt) écrit les sauvegardes ; le TMS règle, déclenche, surveille et rappelle.
+// Données : stls_backup/config (réglages), stls_backup/etat (signe de vie de l'agent), stls_backup/archives (fichiers du NAS),
+// stls_backup_demandes (ordres donnés à l'agent), stls_backup_journal (chaque opération, écrit par l'agent).
+// La purge et la restauration demandent une confirmation tapée (PURGER / RESTAURER) et sont réservées aux administrateurs.
+var sauv = { ecoutes: [], etat: null, archives: [], config: null, journal: [], demandes: [], periode: 'mois_prec', du: '', au: '' };
+var SAUV_PERIM = [['bl_tournees', 'BL et tournées terminés'], ['preuves', 'Preuves du livreur (photos, signatures, tickets)'], ['sorties', 'Commandes sorties'], ['journaux', 'Journaux (suppressions, dérogations, connexions)']];
+var SAUV_TYPES = { quotidienne: '🗓 Quotidienne', backup: '🗄 BACKUP', purge: '🧹 Purge', restauration: '♻️ Restauration', controle: '🔎 Contrôle' };
+function sauvIso(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function sauvFinMois(m){ var p = m.split('-').map(Number); return sauvIso(new Date(p[0], p[1], 0)); }
+function sauvMoisPrec(iso){ var p = iso.split('-').map(Number), d = new Date(p[0], p[1]-2, 1); return sauvIso(d).slice(0, 7); }
+function sauvNomMois(m){ var p = m.split('-').map(Number); return new Date(p[0], p[1]-1, 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }); }
+function sauvTaille(o){ if(!(o >= 0)) return '—'; return o < 1048576 ? Math.round(o/1024)+' Ko' : (o < 1073741824 ? (o/1048576).toFixed(1)+' Mo' : (o/1073741824).toFixed(2)+' Go'); }
+function sauvQuand(iso){ if(!iso) return '—'; var d = new Date(iso); return isNaN(d) ? escapeHtml(iso) : d.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); }
+function sauvEstAdmin(){ return !!state.isAdmin; }
+function sauvAgentEnLigne(e){ return !!(e && e.vu && (Date.now() - new Date(e.vu).getTime()) < 3*60000); }
+function sauvConfig(){
+  var c = sauv.config || {};
+  return { heure: c.heure || '23:00', dossier: c.dossier || 'STLS', perimetre: Object.assign({ bl_tournees: true, preuves: true, sorties: true, journaux: true }, c.perimetre || {}),
+    instantaneComplet: c.instantaneComplet !== false, backupMensuelAuto: c.backupMensuelAuto !== false, conserverQuotidiennesJours: c.conserverQuotidiennesJours != null ? c.conserverQuotidiennesJours : 90 };
+}
+
+function sauvOuvrir(){
+  if(!fsReady() || sauv.ecoutes.length) { sauvRendre(); return; }
+  var err = function(e){ console.error('sauvegardes', e); var el = document.getElementById('sauvEtat'); if(el) el.innerHTML = '<div style="color:var(--danger);font-size:13px;">⚠ Lecture impossible ('+escapeHtml((e && e.code) || 'erreur')+'). Les règles Firestore v26 sont-elles publiées ?</div>'; };
+  var col = db.collection('stls_backup');
+  sauv.ecoutes.push(col.doc('etat').onSnapshot(function(d){ sauv.etat = d.exists ? d.data() : null; sauvRendre(); }, err));
+  sauv.ecoutes.push(col.doc('archives').onSnapshot(function(d){ sauv.archives = (d.exists && d.data().fichiers) || []; sauvRendre(); }, err));
+  sauv.ecoutes.push(col.doc('config').onSnapshot(function(d){ sauv.config = d.exists ? d.data() : null; sauvRendre(); }, err));
+  sauv.ecoutes.push(db.collection('stls_backup_journal').orderBy('debut', 'desc').limit(60).onSnapshot(function(s){ sauv.journal = s.docs.map(function(d){ return d.data(); }); sauvRendre(); }, err));
+  sauv.ecoutes.push(db.collection('stls_backup_demandes').orderBy('demandeLe', 'desc').limit(15).onSnapshot(function(s){ sauv.demandes = s.docs.map(function(d){ var x = d.data(); x._id = d.id; return x; }); sauvRendre(); }, err));
+  sauvRendre();
+}
+function sauvFermer(){ sauv.ecoutes.forEach(function(f){ try{ f(); }catch(e){} }); sauv.ecoutes = []; }
+
+async function sauvDemander(type, data){
+  if(!fsReady()) { banner('Connexion indisponible'); return false; }
+  var u = firebase.auth().currentUser;
+  try{
+    await db.collection('stls_backup_demandes').add(Object.assign({ type: type, statut: 'en_attente', demandeLe: new Date().toISOString(), par: currentIdentity(), parUid: u ? u.uid : '' }, data || {}));
+    banner('Demande envoyée à l\'agent du NAS'+(sauvAgentEnLigne(sauv.etat) ? '' : ' (agent hors ligne : elle sera faite à son retour)'));
+    return true;
+  }catch(e){ console.error('demande sauvegarde', e); banner('⚠ Demande refusée ('+((e && e.code) || 'erreur')+')'); return false; }
+}
+function sauvJourARelancer(){
+  var c = sauvConfig(), maintenant = new Date(), h = c.heure.split(':').map(Number), due = new Date(); due.setHours(h[0]||0, h[1]||0, 0, 0);
+  return sauvIso(maintenant >= due ? maintenant : new Date(maintenant.getTime() - 86400000));
+}
+
+function sauvRendre(){
+  sauvRendreEtat(); sauvRendreBackup(); sauvRendreRestau(); sauvRendreArchives(); sauvRendreJournal(); sauvRendreConfig();
+}
+function sauvRendreEtat(){
+  var el = document.getElementById('sauvEtat'); if(!el) return;
+  var e = sauv.etat, c = sauvConfig(), h = '';
+  if(!e){
+    el.innerHTML = '<div style="padding:10px;border-radius:9px;background:#fdecea;color:#c0392b;font-size:13.5px;">⚠ <b>Aucun agent de sauvegarde n\'a encore donné signe de vie.</b><br>Installe l\'agent sur le NAS (dossier <code>stls-backup</code> du dépôt, fichier README.md), puis reviens ici.</div>';
+    return;
+  }
+  var enLigne = sauvAgentEnLigne(e), dk = e.disque || {};
+  if(!enLigne) h += '<div style="padding:10px;border-radius:9px;background:#fdecea;color:#c0392b;font-size:13.5px;margin-bottom:8px;">⚠ <b>Agent du NAS hors ligne</b> depuis le '+sauvQuand(e.vu)+'. Vérifie que le NAS est allumé et que le conteneur « stls-backup » tourne. Les demandes attendront son retour.</div>';
+  else if(dk.ok === false) h += '<div style="padding:10px;border-radius:9px;background:#fdecea;color:#c0392b;font-size:13.5px;margin-bottom:8px;">⚠ <b>Disque externe indisponible</b> : '+escapeHtml(dk.message || '')+'<br>Vérifie le dossier partagé du NAS, puis relance.</div>';
+  if(e.derniereErreur && (!e.derniereQuotidienne || String(e.derniereErreur.le) > String(e.derniereQuotidienne.le))) h += '<div style="padding:9px;border-radius:9px;background:#fff3cd;font-size:13px;margin-bottom:8px;">⚠ Dernier échec ('+escapeHtml(e.derniereErreur.operation || '')+', '+sauvQuand(e.derniereErreur.le)+') : '+escapeHtml(e.derniereErreur.message || '')+'</div>';
+  h += '<div class="sub" style="font-size:13.5px;line-height:1.7;">'+(enLigne ? '🟢 Agent en ligne' : '🔴 Agent hors ligne')+' · version '+escapeHtml(e.agentVersion || '?')+' · vu le '+sauvQuand(e.vu)+'<br>'+
+    '💽 Dossier : <b>'+escapeHtml(c.dossier)+'</b> '+(dk.ok ? '✅'+(dk.libre != null ? ' · '+sauvTaille(dk.libre)+' libres sur '+sauvTaille(dk.total) : '') : '❌')+'<br>'+
+    '🗓 Sauvegarde quotidienne chaque jour à <b>'+escapeHtml(c.heure)+'</b> · dernière : '+(e.derniereQuotidienne ? escapeHtml(e.derniereQuotidienne.fichier)+' ('+sauvQuand(e.derniereQuotidienne.le)+')' : '—')+'<br>'+
+    '🗄 BACKUP du mois écoulé : '+(c.backupMensuelAuto ? 'automatique le 1er du mois' : 'manuel')+(e.enCours ? '<br>⏳ <b>En cours :</b> '+escapeHtml(e.enCours) : '')+'</div>';
+  h += '<div class="btn-row" style="gap:6px;"><button class="btn ghost" data-sauv="relancer" style="width:auto;">🔁 Relancer la sauvegarde du '+escapeHtml(fmtDateSauv(sauvJourARelancer()))+'</button><button class="btn ghost" data-sauv="controle-tout" style="width:auto;">🔎 Contrôler toutes les archives</button></div>';
+  var dem = sauv.demandes.slice(0, 6);
+  if(dem.length) h += '<div class="sub" style="margin-top:10px;font-weight:700;">Dernières demandes</div>'+dem.map(function(d){
+    var st = { en_attente: '⏳ en attente', en_cours: '⚙️ en cours', termine: '✅ terminée', erreur: '❌ erreur' }[d.statut] || d.statut;
+    return '<div class="sub" style="font-size:12.5px;">'+(SAUV_TYPES[d.type] || escapeHtml(d.type))+' '+escapeHtml(d.du ? d.du+' → '+d.au : (d.fichier || d.jour || ''))+' · '+st+' · '+escapeHtml(d.par || '')+' · '+sauvQuand(d.demandeLe)+(d.message ? ' · <span style="color:var(--danger);">'+escapeHtml(d.message)+'</span>' : '')+'</div>';
+  }).join('');
+  el.innerHTML = h;
+}
+function fmtDateSauv(iso){ var p = String(iso).split('-'); return p.length === 3 ? p[2]+'/'+p[1]+'/'+p[0] : iso; }
+function sauvBornes(){
+  var auj = sauvIso(new Date()), m = auj.slice(0, 7);
+  if(sauv.periode === 'mois_prec'){ var mp = sauvMoisPrec(auj); return [mp+'-01', sauvFinMois(mp)]; }
+  if(sauv.periode === 'mois'){ return [m+'-01', sauvFinMois(m)]; }
+  if(sauv.periode === 'trimestre'){ var p = auj.split('-').map(Number), q = Math.floor((p[1]-1)/3) - 1, a = p[0]; if(q < 0){ q = 3; a--; } var d = new Date(a, q*3, 1); return [sauvIso(d), sauvIso(new Date(a, q*3+3, 0))]; }
+  return [sauv.du, sauv.au];
+}
+function sauvRendreBackup(){
+  var el = document.getElementById('sauvBackup'); if(!el) return;
+  var c = sauvConfig(), b = sauvBornes(), man = estManager();
+  var h = '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">'+[['mois_prec', 'Mois précédent'], ['mois', 'Mois en cours'], ['trimestre', 'Trimestre précédent'], ['perso', 'Période choisie']].map(function(x){
+    return '<button type="button" class="tour-chip'+(sauv.periode === x[0] ? ' active' : '')+'" data-sauv-periode="'+x[0]+'">'+x[1]+'</button>'; }).join('')+'</div>';
+  h += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;font-size:13.5px;">Du <input type="date" id="sauvDu" value="'+escapeHtml(b[0]||'')+'"'+(sauv.periode === 'perso' ? '' : ' disabled')+'> au <input type="date" id="sauvAu" value="'+escapeHtml(b[1]||'')+'"'+(sauv.periode === 'perso' ? '' : ' disabled')+'></div>';
+  h += '<div style="margin-bottom:8px;">'+SAUV_PERIM.map(function(p){ return '<label style="display:flex;align-items:center;gap:6px;font-weight:400;margin:2px 0;"><input type="checkbox" class="sauv-perim" data-k="'+p[0]+'"'+(c.perimetre[p[0]] ? ' checked' : '')+' style="width:17px;height:17px;"> '+p[1]+'</label>'; }).join('')+'</div>';
+  h += man ? '<div class="btn-row"><button class="btn accent" data-sauv="backup" style="width:100%;">🗄 Lancer le BACKUP</button></div>' : '<div class="hint">Réservé aux managers.</div>';
+  // archives BACKUP à purger
+  var aPurger = sauv.archives.filter(function(a){ return a.type === 'backup' && !a.purgeLe; });
+  if(aPurger.length){
+    h += '<div class="sub" style="font-weight:700;margin-top:12px;">Purge de la base active (après archivage)</div><p class="hint" style="margin:2px 0 6px;font-size:12px;">Supprime de la base uniquement les documents identiques à l\'archive (un document modifié depuis est gardé). Le journal des suppressions n\'est jamais purgé. Restaurable à tout moment.</p>';
+    h += aPurger.map(function(a){
+      var ok = a.controleOk !== false;
+      return '<div class="tr-ligne" style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid var(--line);padding:6px 0;font-size:13px;"><span><b>'+escapeHtml(a.nom)+'</b> · '+escapeHtml(fmtDateSauv(a.du))+' → '+escapeHtml(fmtDateSauv(a.au))+' · '+(a.nbDocuments||0)+' doc., '+(a.nbFichiers||0)+' photo(s)'+(ok ? '' : ' · <span style="color:var(--danger);">contrôle en échec</span>')+'</span>'+
+        (sauvEstAdmin() ? '<button class="btn danger" data-sauv-purger="'+escapeHtml(a.nom)+'" style="width:auto;padding:5px 10px;"'+(ok ? '' : ' disabled')+'>🧹 Purger</button>' : '<span class="hint" style="font-size:12px;">administrateur</span>')+'</div>';
+    }).join('');
+  }
+  el.innerHTML = h;
+}
+function sauvRendreRestau(){
+  var el = document.getElementById('sauvRestau'); if(!el) return;
+  if(!sauvEstAdmin()){ el.innerHTML = '<div class="hint">Réservé aux administrateurs.</div>'; return; }
+  var l = sauv.archives.slice().sort(function(a, b){ return String(b.cree).localeCompare(String(a.cree)); });
+  if(!l.length){ el.innerHTML = '<div class="hint">Aucune archive sur le NAS pour l\'instant.</div>'; return; }
+  var sel = document.getElementById('sauvRestFichier'), choix = sel ? sel.value : '', per = (document.querySelector('input[name="sauvRestPer"]:checked')||{}).value || 'complete', mode = (document.querySelector('input[name="sauvRestMode"]:checked')||{}).value || 'fusion';
+  var h = '<div class="field"><label>Archive</label><select id="sauvRestFichier" style="width:100%;padding:9px;border:1px solid var(--line-strong);border-radius:9px;background:#fff;">'+l.map(function(a){
+    return '<option value="'+escapeHtml(a.nom)+'"'+(a.nom === choix ? ' selected' : '')+'>'+escapeHtml(a.nom+' — '+(a.type === 'quotidienne' ? 'quotidienne du '+fmtDateSauv(a.jour) : 'BACKUP '+fmtDateSauv(a.du)+' → '+fmtDateSauv(a.au))+' — '+sauvQuand(a.cree)+(a.controleOk === false ? ' ⚠ CORROMPUE' : ''))+'</option>'; }).join('')+'</select></div>';
+  h += '<div style="font-size:13.5px;margin:6px 0;"><label style="font-weight:400;"><input type="radio" name="sauvRestPer" value="complete"'+(per === 'complete' ? ' checked' : '')+'> Restauration complète</label> &nbsp; <label style="font-weight:400;"><input type="radio" name="sauvRestPer" value="periode"'+(per === 'periode' ? ' checked' : '')+'> Seulement la période</label> <input type="date" id="sauvRestDu"> → <input type="date" id="sauvRestAu"></div>';
+  h += '<div style="font-size:13.5px;margin:6px 0;"><label style="font-weight:400;display:block;"><input type="radio" name="sauvRestMode" value="fusion"'+(mode === 'fusion' ? ' checked' : '')+'> <b>Fusion</b> : ajoute seulement ce qui manque, la base actuelle n\'est pas touchée (conseillé)</label>'+
+    '<label style="font-weight:400;display:block;"><input type="radio" name="sauvRestMode" value="ecrasement"'+(mode === 'ecrasement' ? ' checked' : '')+'> <b>Écrasement</b> : remplace par la version de l\'archive les documents qui existent déjà</label></div>';
+  h += '<div class="btn-row"><button class="btn primary" data-sauv="restaurer" style="width:100%;">♻️ Restaurer</button></div>';
+  var r = sauv.journal.filter(function(j){ return j.type === 'restauration'; })[0];
+  if(r){
+    var rap = r.rapport || {}, pc = rap.parCle || {};
+    h += '<div class="sub" style="font-weight:700;margin-top:12px;">Dernier rapport ('+sauvQuand(r.fin)+', '+escapeHtml(r.fichier||'')+', '+escapeHtml(r.mode||'')+')</div>';
+    h += '<table class="fact-tab" style="font-size:12.5px;"><thead><tr><th>Données</th><th>Archive</th><th>Restaurés</th><th>Déjà présents</th><th>En base après</th></tr></thead><tbody>'+Object.keys(pc).sort().map(function(k){ var x = pc[k];
+      return '<tr><td>'+escapeHtml(k)+'</td><td>'+x.archive+'</td><td>'+x.restaures+'</td><td>'+x.ignores+'</td><td'+(x.presentsApres < x.archive ? ' style="color:var(--danger);font-weight:700;"' : '')+'>'+x.presentsApres+'</td></tr>'; }).join('')+'</tbody></table>';
+    var an = rap.anomalies || [];
+    h += an.length ? '<div class="sub" style="color:var(--danger);margin-top:6px;">'+an.length+' anomalie(s) de cohérence :</div>'+an.slice(0, 20).map(function(a){ return '<div class="sub" style="font-size:12px;">• '+escapeHtml(a)+'</div>'; }).join('') : '<div class="sub" style="color:var(--accent);margin-top:6px;">✅ Intégrité vérifiée : toutes les références sont cohérentes.</div>';
+  }
+  el.innerHTML = h;
+}
+function sauvRendreArchives(){
+  var el = document.getElementById('sauvArchives'); if(!el) return;
+  var l = sauv.archives.slice().sort(function(a, b){ return String(b.cree).localeCompare(String(a.cree)); }), c = sauvConfig();
+  var h = '<p class="hint" style="margin:0 0 8px;">Consulter une archive sans la restaurer : sur le NAS (File Station), dossier <b>STLS-Backup/'+escapeHtml(c.dossier)+'</b>, télécharge le fichier, décompresse-le et ouvre <b>consulter.html</b> (lecture seule, photos comprises).</p>';
+  if(!l.length){ el.innerHTML = h+'<div class="hint">Aucune archive pour l\'instant.</div>'; return; }
+  h += '<div style="overflow:auto;"><table class="fact-tab" style="font-size:12.5px;"><thead><tr><th>Fichier</th><th>Contenu</th><th>Créée</th><th>Taille</th><th>Contrôle</th><th></th></tr></thead><tbody>'+l.map(function(a){
+    var ctl = a.controleOk === true ? '✅ '+sauvQuand(a.controleLe) : (a.controleOk === false ? '<span style="color:var(--danger);font-weight:700;">❌ corrompue</span>' : '—');
+    return '<tr><td><b>'+escapeHtml(a.nom)+'</b>'+(a.purgeLe ? '<br><small>🧹 purgée le '+sauvQuand(a.purgeLe)+'</small>' : '')+'</td><td>'+(a.type === 'quotidienne' ? 'Journée du '+escapeHtml(fmtDateSauv(a.jour)) : 'Période '+escapeHtml(fmtDateSauv(a.du))+' → '+escapeHtml(fmtDateSauv(a.au)))+'<br><small>'+(a.nbDocuments||0)+' documents · '+(a.nbFichiers||0)+' photo(s)</small></td>'+
+      '<td>'+sauvQuand(a.cree)+'</td><td>'+sauvTaille(a.taille)+'</td><td>'+ctl+'<br><small title="'+escapeHtml(a.sha256||'')+'">SHA-256 '+escapeHtml(String(a.sha256||'').slice(0, 12))+'…</small></td><td><button class="liv-auj" data-sauv-controler="'+escapeHtml(a.nom)+'">🔎 Contrôler</button></td></tr>';
+  }).join('')+'</tbody></table></div>';
+  el.innerHTML = h;
+}
+function sauvRendreJournal(){
+  var el = document.getElementById('sauvJournal'); if(!el) return;
+  if(!sauv.journal.length){ el.innerHTML = '<div class="hint">Aucune opération pour l\'instant.</div>'; return; }
+  el.innerHTML = '<div style="overflow:auto;"><table class="fact-tab" style="font-size:12.5px;"><thead><tr><th>Date</th><th>Opération</th><th>Par</th><th>Résultat</th><th>Détail</th></tr></thead><tbody>'+sauv.journal.map(function(j){
+    var res = { ok: '✅', avertissement: '🟠', erreur: '❌' }[j.resultat] || escapeHtml(j.resultat || '');
+    var cont = j.contenu ? Object.keys(j.contenu).map(function(k){ return k+' '+j.contenu[k]; }).join(', ') : '';
+    return '<tr><td style="white-space:nowrap;">'+sauvQuand(j.debut)+'</td><td>'+(SAUV_TYPES[j.type] || escapeHtml(j.type))+'<br><small>'+escapeHtml(j.fichier || j.jour || (j.du ? j.du+' → '+j.au : ''))+'</small></td><td>'+escapeHtml(j.par || '')+'</td><td>'+res+'</td><td><small>'+escapeHtml(j.message || '')+(cont ? '<br>'+escapeHtml(cont) : '')+'</small></td></tr>';
+  }).join('')+'</tbody></table></div>';
+}
+function sauvRendreConfig(){
+  var el = document.getElementById('sauvConfig'); if(!el) return;
+  var c = sauvConfig(), ro = sauvEstAdmin() ? '' : ' disabled';
+  el.innerHTML = '<div class="field"><label>Heure de la sauvegarde quotidienne</label><input type="time" id="sauvCfgHeure" value="'+escapeHtml(c.heure)+'"'+ro+'><p class="hint" style="margin:4px 0 0;">En dehors des heures d\'activité (23:00 par défaut). Si le NAS était éteint, elle est rattrapée à son redémarrage.</p></div>'+
+    '<div class="field"><label>Dossier sur le NAS</label><div style="display:flex;align-items:center;gap:6px;font-size:13.5px;">STLS-Backup / <input type="text" id="sauvCfgDossier" value="'+escapeHtml(c.dossier)+'" style="flex:1;"'+ro+'></div><p class="hint" style="margin:4px 0 0;">Sous-dossier du dossier partagé monté dans l\'agent (voir README de l\'agent pour changer de disque).</p></div>'+
+    '<div class="field"><label>Données du BACKUP (par défaut)</label>'+SAUV_PERIM.map(function(p){ return '<label style="display:flex;align-items:center;gap:6px;font-weight:400;margin:2px 0;"><input type="checkbox" class="sauv-cfg-perim" data-k="'+p[0]+'"'+(c.perimetre[p[0]] ? ' checked' : '')+ro+' style="width:17px;height:17px;"> '+p[1]+'</label>'; }).join('')+'</div>'+
+    '<label style="display:flex;align-items:center;gap:6px;font-weight:400;margin:4px 0;"><input type="checkbox" id="sauvCfgComplet"'+(c.instantaneComplet ? ' checked' : '')+ro+' style="width:17px;height:17px;"> Ajouter chaque jour une copie complète de la base (sans les photos) : permet de tout reconstruire après une perte</label>'+
+    '<label style="display:flex;align-items:center;gap:6px;font-weight:400;margin:4px 0;"><input type="checkbox" id="sauvCfgMensuel"'+(c.backupMensuelAuto ? ' checked' : '')+ro+' style="width:17px;height:17px;"> BACKUP automatique du mois écoulé le 1er du mois (archive seulement, sans purge)</label>'+
+    '<div class="field" style="margin-top:8px;"><label>Conserver les sauvegardes quotidiennes (jours, 0 = toujours)</label><input type="number" min="0" id="sauvCfgRetention" value="'+escapeHtml(String(c.conserverQuotidiennesJours))+'"'+ro+'><p class="hint" style="margin:4px 0 0;">Seuls les fichiers quotidiens anciens sont retirés du disque ; les BACKUP sont toujours gardés.</p></div>'+
+    (sauvEstAdmin() ? '<div class="btn-row"><button class="btn accent" data-sauv="config" style="width:100%;">Enregistrer les réglages</button></div>' : '<div class="hint">Réglages modifiables par un administrateur.</div>')+
+    (sauv.config && sauv.config.majPar ? '<div class="hint" style="margin-top:6px;">Modifié par '+escapeHtml(sauv.config.majPar)+' le '+sauvQuand(sauv.config.majLe)+'</div>' : '');
+}
+
+document.addEventListener('click', async function(ev){
+  if(!ev.target.closest || !ev.target.closest('#sub-parametres-sauvegardes, #sauvAlerte')) return;
+  var b = ev.target.closest('[data-sauv],[data-sauv-periode],[data-sauv-purger],[data-sauv-controler]'); if(!b) return;
+  var act = b.getAttribute('data-sauv');
+  if(b.hasAttribute('data-sauv-periode')){ sauv.periode = b.getAttribute('data-sauv-periode'); if(sauv.periode === 'perso' && !sauv.du){ var x = sauvBornes(); } sauvRendreBackup(); return; }
+  if(b.hasAttribute('data-sauv-controler')){ await sauvDemander('controle', { fichier: b.getAttribute('data-sauv-controler') }); return; }
+  if(b.hasAttribute('data-sauv-purger')){
+    var nom = b.getAttribute('data-sauv-purger'), a = sauv.archives.find(function(x){ return x.nom === nom; }) || {};
+    var t = prompt('PURGE DE LA BASE ACTIVE\n\nLes données archivées dans '+nom+' (du '+fmtDateSauv(a.du)+' au '+fmtDateSauv(a.au)+', '+(a.nbDocuments||0)+' documents, '+(a.nbFichiers||0)+' photos) seront supprimées de la base.\n'+
+      'Seuls les documents identiques à l\'archive sont supprimés ; ils restent restaurables depuis l\'archive.\n\nPour confirmer, tape PURGER :');
+    if(t === null) return;
+    if(String(t).trim().toUpperCase() !== 'PURGER'){ banner('Purge annulée : confirmation incorrecte'); return; }
+    await sauvDemander('purge', { fichier: nom, confirmation: 'PURGER' }); return;
+  }
+  if(act === 'relancer'){ var j = sauvJourARelancer(); if(confirm('Relancer la sauvegarde quotidienne du '+fmtDateSauv(j)+' ?')) await sauvDemander('quotidienne', { jour: j }); return; }
+  if(act === 'controle-tout'){ await sauvDemander('controle', { fichier: '' }); return; }
+  if(act === 'ouvrir'){ sauvAllerModule(); return; }
+  if(act === 'compris'){ try{ localStorage.setItem('stls-sauv-rappel-'+sauvIso(new Date()), '1'); }catch(e){} sauvVerifierRappels(true); return; }
+  if(act === 'backup-mois-prec'){ var mp = sauvMoisPrec(sauvIso(new Date())); if(confirm('Lancer maintenant le BACKUP de '+sauvNomMois(mp)+' ?')) await sauvDemander('backup', { du: mp+'-01', au: sauvFinMois(mp), perimetre: sauvConfig().perimetre }); return; }
+  if(act === 'backup'){
+    var bo = sauv.periode === 'perso' ? [(document.getElementById('sauvDu')||{}).value, (document.getElementById('sauvAu')||{}).value] : sauvBornes();
+    if(!bo[0] || !bo[1] || bo[0] > bo[1]){ banner('Choisis une période valide'); return; }
+    var per = {}; Array.prototype.forEach.call(document.querySelectorAll('.sauv-perim'), function(c){ per[c.getAttribute('data-k')] = c.checked; });
+    if(!Object.keys(per).some(function(k){ return per[k]; })){ banner('Coche au moins un type de données'); return; }
+    if(!confirm('Lancer le BACKUP du '+fmtDateSauv(bo[0])+' au '+fmtDateSauv(bo[1])+' ?\n\n'+SAUV_PERIM.filter(function(p){ return per[p[0]]; }).map(function(p){ return '• '+p[1]; }).join('\n')+'\n\nLa base n\'est pas modifiée : la purge se fera ensuite, à part.')) return;
+    await sauvDemander('backup', { du: bo[0], au: bo[1], perimetre: per }); return;
+  }
+  if(act === 'restaurer'){
+    var f = (document.getElementById('sauvRestFichier')||{}).value, perR = (document.querySelector('input[name="sauvRestPer"]:checked')||{}).value, mode = (document.querySelector('input[name="sauvRestMode"]:checked')||{}).value || 'fusion';
+    var du = perR === 'periode' ? (document.getElementById('sauvRestDu')||{}).value : '', au = perR === 'periode' ? (document.getElementById('sauvRestAu')||{}).value : '';
+    if(!f){ banner('Choisis une archive'); return; }
+    if(perR === 'periode' && (!du || !au || du > au)){ banner('Choisis une période valide'); return; }
+    var t2 = prompt('RESTAURATION\n\nArchive : '+f+'\n'+(perR === 'periode' ? 'Période : '+fmtDateSauv(du)+' → '+fmtDateSauv(au) : 'Restauration complète')+'\nMode : '+(mode === 'ecrasement' ? 'ÉCRASEMENT — les documents existants seront remplacés par ceux de l\'archive' : 'fusion — seuls les documents absents sont ajoutés')+
+      '\n\nPour confirmer, tape RESTAURER :');
+    if(t2 === null) return;
+    if(String(t2).trim().toUpperCase() !== 'RESTAURER'){ banner('Restauration annulée : confirmation incorrecte'); return; }
+    await sauvDemander('restauration', { fichier: f, mode: mode, du: du, au: au, confirmation: 'RESTAURER' }); return;
+  }
+  if(act === 'config'){
+    var g = function(id){ return document.getElementById(id); }, pc = {};
+    Array.prototype.forEach.call(document.querySelectorAll('.sauv-cfg-perim'), function(c){ pc[c.getAttribute('data-k')] = c.checked; });
+    var heure = g('sauvCfgHeure').value || '23:00', dossier = String(g('sauvCfgDossier').value || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    if(!dossier || /\.\./.test(dossier)){ banner('Dossier invalide'); return; }
+    try{
+      await db.collection('stls_backup').doc('config').set({ heure: heure, dossier: dossier, perimetre: pc, instantaneComplet: g('sauvCfgComplet').checked, backupMensuelAuto: g('sauvCfgMensuel').checked,
+        conserverQuotidiennesJours: Math.max(0, parseInt(g('sauvCfgRetention').value, 10) || 0), majPar: currentIdentity(), majLe: new Date().toISOString() }, { merge: true });
+      banner('Réglages des sauvegardes enregistrés');
+    }catch(e){ banner('⚠ Enregistrement refusé ('+((e && e.code) || 'erreur')+')'); }
+  }
+});
+document.addEventListener('change', function(ev){
+  if(ev.target && (ev.target.id === 'sauvDu' || ev.target.id === 'sauvAu')){ sauv[ev.target.id === 'sauvDu' ? 'du' : 'au'] = ev.target.value; }
+});
+// ouvre l'écran Sauvegardes (par sa tuile si elle est publiée, sinon directement)
+function sauvAllerModule(){
+  var chemin = null;
+  (function chercher(liste, acc){
+    (liste || []).forEach(function(n){ if(chemin) return; var r = n.tuile.route_or_component || {}, c = acc.concat([n.id]);
+      if(r.type === 'ecran' && r.tab === 'parametres' && r.sub === 'sauvegardes') chemin = c; else chercher(n.enfants, c); });
+  })(typeof nav !== 'undefined' ? nav.arbre : [], []);
+  if(chemin && navOuvrir(chemin)) return;
+  if(typeof nav !== 'undefined' && nav.adaptateur && nav.adaptateur.ouvrir) nav.adaptateur.ouvrir({ type: 'ecran', tab: 'parametres', sub: 'sauvegardes' }, null);
+  else showSubmodule('parametres', 'sauvegardes');
+}
+
+// ----- rappels : fin de mois (J-7, J-1, dernier jour), BACKUP du mois écoulé manquant, agent hors ligne ou disque indisponible -----
+var sauvRappelDernier = 0;
+async function sauvVerifierRappels(force){
+  var el = document.getElementById('sauvAlerte'); if(!el) return;
+  if(!fsReady() || !firebase.auth().currentUser || !estManager()){ el.innerHTML = ''; return; }
+  if(!force && Date.now() - sauvRappelDernier < 5*60000) return;
+  sauvRappelDernier = Date.now();
+  var etat = null, archives = [], config = {};
+  try{
+    var r = await Promise.all([db.collection('stls_backup').doc('etat').get(), db.collection('stls_backup').doc('archives').get(), db.collection('stls_backup').doc('config').get()]);
+    etat = r[0].exists ? r[0].data() : null; archives = (r[1].exists && r[1].data().fichiers) || []; config = r[2].exists ? r[2].data() : {};
+  }catch(e){ el.innerHTML = ''; return; }
+  var auj = sauvIso(new Date()), mois = auj.slice(0, 7), fin = sauvFinMois(mois), reste = Math.round((new Date(fin+'T12:00:00') - new Date(auj+'T12:00:00'))/86400000);
+  var heure = config.heure || '23:00', h = '', boite = function(fond, txt, boutons){ return '<div class="card" style="background:'+fond+';border-color:transparent;padding:12px 14px;font-size:13.5px;margin-bottom:10px;">'+txt+'<div class="btn-row" style="gap:6px;margin-top:8px;">'+boutons+'</div></div>'; };
+  var bOuvrir = '<button class="btn ghost" data-sauv="ouvrir" style="width:auto;padding:6px 12px;">💾 Ouvrir les sauvegardes</button>';
+  if(!etat) h += boite('#fdecea', '⚠ <b>Sauvegardes non installées</b> : aucun agent de sauvegarde ne tourne sur le NAS.', bOuvrir);
+  else {
+    if(!sauvAgentEnLigne(etat) && Date.now() - new Date(etat.vu).getTime() > 30*60000) h += boite('#fdecea', '⚠ <b>Agent de sauvegarde hors ligne</b> depuis le '+sauvQuand(etat.vu)+' : aucune sauvegarde n\'est faite. Vérifie le NAS.', bOuvrir);
+    else if(etat.disque && etat.disque.ok === false) h += boite('#fdecea', '⚠ <b>Disque externe indisponible</b> : '+escapeHtml(etat.disque.message || '')+'. Les sauvegardes ne peuvent pas être écrites.', '<button class="btn ghost" data-sauv="relancer" style="width:auto;padding:6px 12px;">🔁 Relancer la sauvegarde</button>'+bOuvrir);
+  }
+  // BACKUP du mois écoulé manquant (à partir du 2, ou du 1er après l'heure de passage de l'agent + 1 h)
+  var mp = sauvMoisPrec(auj), du = mp+'-01', au = sauvFinMois(mp), hh = heure.split(':').map(Number), apres = new Date(); apres.setHours((hh[0]||0)+1, hh[1]||0, 0, 0);
+  var fait = archives.some(function(a){ return a.type === 'backup' && a.du <= du && a.au >= au; });
+  if(!fait && (auj.slice(8) !== '01' || new Date() > apres)) h += boite('#fdecea', '⚠ <b>BACKUP de '+sauvNomMois(mp)+' non réalisé.</b> Il est obligatoire à chaque fin de mois.', '<button class="btn primary" data-sauv="backup-mois-prec" style="width:auto;padding:6px 12px;">🗄 Lancer le BACKUP maintenant</button>'+bOuvrir);
+  // rappel de fin de mois : J-7, J-1 et dernier jour
+  var vu = false; try{ vu = localStorage.getItem('stls-sauv-rappel-'+auj) === '1'; }catch(e){}
+  if((reste === 7 || reste === 1 || reste === 0) && !vu){
+    h += boite('#fff3cd', '📅 <b>Fin de mois '+(reste === 0 ? 'aujourd\'hui' : (reste === 1 ? 'demain' : 'dans 7 jours'))+'</b> : le BACKUP de '+sauvNomMois(mois)+' est à réaliser. '+
+      ((config.backupMensuelAuto !== false) ? 'L\'agent du NAS le fera automatiquement le 1er à '+escapeHtml(heure)+' (NAS allumé) ; pense ensuite à la purge.' : 'Lance-le dans Sauvegardes après la dernière tournée du mois.'),
+      bOuvrir+'<button class="btn ghost" data-sauv="compris" style="width:auto;padding:6px 12px;">J\'ai compris</button>');
+  }
+  el.innerHTML = h;
+}
+setInterval(function(){ sauvVerifierRappels(false); }, 60000);
+setTimeout(function(){ sauvVerifierRappels(true); }, 8000);
 
 // ---- écran « Navigation par tuiles » (Paramètres › Sécurité, managers) ----
 var navAdmin = { brouillon: null, publiee: null, voirComme: 'agent_depot', msg: '' };
@@ -15033,7 +15326,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0167';
+var APP_VERSION = '2026.0168';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){

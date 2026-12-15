@@ -1,0 +1,20 @@
+# Agent de sauvegarde du TMS STLS
+# Avant le premier lancement : voir README.md (dossier partagé, clé du compte de service).
+version: "3.8"
+services:
+  stls-backup:
+    build: .
+    container_name: stls-backup
+    restart: unless-stopped
+    environment:
+      - TZ=Europe/Paris
+      - BACKUP_ROOT=/backup
+      - STORAGE_BUCKET=gestion-depot-de9a4.firebasestorage.app
+    volumes:
+      # dossier partagé du NAS où sont écrites les sauvegardes (le sous-dossier se règle dans le TMS)
+      - /volume1/STLS-Backup:/backup
+      # clé du compte de service Firebase : en lecture seule, hors du dépôt Git
+      - /volume1/docker/stls-backup/secrets/compte-service.json:/secrets/compte-service.json:ro
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "3" }

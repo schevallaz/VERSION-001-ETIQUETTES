@@ -1,0 +1,17 @@
+{
+  "name": "stls-backup",
+  "version": "1.0.0",
+  "description": "Agent de sauvegarde du TMS STLS : sauvegarde quotidienne, BACKUP par période, purge confirmée, restauration, sur le NAS",
+  "main": "src/agent.js",
+  "private": true,
+  "scripts": {
+    "start": "node src/agent.js",
+    "test": "node test/test-agent.js"
+  },
+  "engines": { "node": ">=18.15" },
+  "dependencies": {
+    "firebase-admin": "^12.7.0",
+    "yauzl": "^3.2.0",
+    "yazl": "^3.3.1"
+  }
+}
