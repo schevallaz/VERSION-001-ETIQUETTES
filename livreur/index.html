@@ -989,13 +989,15 @@ function panneauHtml(b){
     html += photosSectionHtml(numero, 'photo_livraison', '📷 PHOTOS DE LA MARCHANDISE LIVRÉE');
     html += '<div class="lbl" style="color:var(--orange);">Prends au moins une photo — la signature s\'ouvrira ensuite</div>';
   } else if(etape==='a_signer_client'){
-    html += '<div class="etape-fait">📷 '+countEv(numero,'photo_livraison')+' photo(s) de livraison</div>';
+    html += photosSectionHtml(numero, 'photo_livraison', '📷 Photos de la marchandise livrée', true);
     html += etapeSignatureHtml(numero, 'client');
   } else if(etape==='a_signer_livreur'){
     html += '<div class="etape-fait">✍️ Signature client enregistrée</div>';
+    html += photosSectionHtml(numero, 'photo_livraison', '📷 Photos de la marchandise livrée', true);
     html += etapeSignatureHtml(numero, 'livreur');
   } else if(etape==='reserves_recap'){
     html += '<div class="etape-fait">✍️ Signature livreur enregistrée</div>';
+    html += photosSectionHtml(numero, 'photo_livraison', '📷 Photos de la marchandise livrée', true);
     html += reservesEtRecapHtml(numero);
   }
   if(['depart', 'a_charger'].indexOf(etape)<0){
@@ -1154,13 +1156,18 @@ function reglagesHtml(){
     '<div class="ligne" style="font-size:13px;">Le SMS s\'ouvre déjà rédigé : il part quand tu appuies sur Envoyer.</div></div>';
 }
 
-function photosSectionHtml(numero, type, titre){
+// plusieurs photos possibles : appareil photo (une à la fois, autant que voulu) ou galerie (plusieurs d'un coup)
+function galerieInputHtml(id, attrs){ return '<input type="file" accept="image/*" multiple class="photo-input" id="'+id+'" '+attrs+' style="display:none;">'; }
+function photosSectionHtml(numero, type, titre, compact){
   var n = countEv(numero, type);
   var photos = bonEvents(numero).filter(function(e){ return e.type===type; });
-  var vignettes = photos.map(function(p){ return '<span class="chip">📷 '+esc(gpsLigne(p))+(p._enAttente?' · 🟠 en attente':'')+'</span>'; }).join('');
+  var vignettes = compact ? '' : photos.map(function(p){ return '<span class="chip">📷 '+esc(gpsLigne(p))+(p._enAttente?' · 🟠 en attente':'')+'</span>'; }).join('');
+  var gid = 'gal_'+numero+'_'+type;
   return '<div class="bloc-photos"><div class="lbl">'+esc(titre)+' ('+n+')</div>'+(vignettes?'<div class="vignettes">'+vignettes+'</div>':'')+
     '<input type="file" accept="image/*" capture="environment" class="photo-input" data-bl="'+numero+'" data-type="'+type+'" style="display:none;">'+
-    '<button class="btn ghost" data-act="prendre_photo" data-bl="'+numero+'" data-type="'+type+'">'+esc(titre)+'</button></div>';
+    galerieInputHtml(gid, 'data-bl="'+numero+'" data-type="'+type+'"')+
+    '<div class="btn-row-petits"><button class="btn '+(compact ? 'ghost btn-petit' : 'ghost')+'" data-act="prendre_photo" data-bl="'+numero+'" data-type="'+type+'">📷 '+(n ? 'Une autre photo' : esc(titre))+'</button>'+
+    '<button class="btn ghost btn-petit" data-act="photo_ligne" data-input="'+gid+'">🖼 Plusieurs depuis la galerie</button></div></div>';
 }
 
 // Client : saisie du nom, validée séparément, puis écran dédié à la signature.
@@ -1455,8 +1462,8 @@ document.getElementById('app').addEventListener('change', async function(ev){
   var input = ev.target;
   if(input.id==='regGps' || input.id==='regPrevenir'){ ls(input.id==='regGps' ? 'stls_livreur_gps' : 'stls_livreur_prevenir', input.value); render(); return; }
   if(!input.classList || !input.classList.contains('photo-input')) return;
-  var file = input.files && input.files[0];
-  if(!file) return;
+  var fichiers = Array.prototype.slice.call(input.files || []);
+  if(!fichiers.length) return;
   var numero = input.getAttribute('data-bl'), type = input.getAttribute('data-type');
   if(echecOuvert[numero]){
     var mEl=document.getElementById('motif-'+numero), cEl=document.getElementById('commentaire-'+numero), xEl=document.getElementById('contacte-'+numero);
@@ -1476,16 +1483,22 @@ document.getElementById('app').addEventListener('change', async function(ev){
     lieuFormBrouillon[numero+'_avarie'] = { commentaire: caEl?caEl.value:'' };
   }
   input.disabled = true;
-  var base64 = await compresserImage(file, 1280, 0.7);
-  if(!base64){ input.disabled = false; alert('Photo illisible, réessaie'); return; }
-  // un seul envoi, photo comprise : le GPS est relevé ici (avant, un premier événement sans photo était écrit,
-  // et la version avec photo était ensuite refusée par la base, qui n'accepte pas de modifier un événement)
-  var pos = await relevePosition();
-  var dernier = { id: idGen(type), dateHeureAppareil: new Date().toISOString(),
-    latitude: pos.indisponible ? null : pos.latitude, longitude: pos.indisponible ? null : pos.longitude,
-    precision: pos.indisponible ? null : pos.precision, gpsIndisponible: !!pos.indisponible };
-  await enregistrerEvenementPhoto(numero, type, dernier, base64, extraPhoto);
-  input.value = '';
+  // un seul envoi par photo, photo comprise : le GPS est relevé ici (avant, un premier événement sans photo était écrit,
+  // et la version avec photo était ensuite refusée par la base, qui n'accepte pas de modifier un événement).
+  // Plusieurs photos choisies d'un coup (galerie) : une par une, même position GPS.
+  var pos = await relevePosition(), illisibles = 0;
+  for(var fi = 0; fi < fichiers.length; fi++){
+    var base64 = await compresserImage(fichiers[fi], 1280, 0.7);
+    if(!base64){ illisibles++; continue; }
+    var dernier = { id: idGen(type), dateHeureAppareil: new Date().toISOString(),
+      latitude: pos.indisponible ? null : pos.latitude, longitude: pos.indisponible ? null : pos.longitude,
+      precision: pos.indisponible ? null : pos.precision, gpsIndisponible: !!pos.indisponible };
+    var extraF = extraPhoto;
+    if(type==='ticket_frais' && fi > 0 && extraPhoto){ var nC = ticketsFrais().filter(function(e){ return e.categorie===extraPhoto.categorie; }).length + 1; extraF = Object.assign({}, extraPhoto, { nomFichier: prefixeFrais()+'_'+extraPhoto.categorie+'_'+nC+'.jpg' }); }
+    await enregistrerEvenementPhoto(numero, type, dernier, base64, extraF);
+  }
+  input.value = ''; input.disabled = false;
+  if(illisibles) alert(illisibles === fichiers.length ? 'Photo illisible, réessaie' : illisibles+' photo(s) illisible(s) n\'ont pas été envoyées');
   render(); if(type==='ticket_frais') centrerSaisie(); else if(!ligneCle) reouvrirDetail(numero);
 });
 async function enregistrerEvenementPhoto(numero, type, evGps, photoBase64, extra){
@@ -1672,10 +1685,12 @@ function ligneDuBouton(btn){
   var lieu = (S.tournee.enlevements||[]).find(function(l){ return l.lieuKey===btn.getAttribute('data-lieu'); });
   return lieu ? planChargement(lieu)[parseInt(btn.getAttribute('data-idx'), 10)] || null : null;
 }
-function photoLigneBtn(p, type, libelle){
-  var id = 'ph_'+type+'_'+p.sk;
-  return '<input type="file" accept="image/*" capture="environment" class="photo-input" id="'+id+'" data-bl="'+esc(p.cleBL)+'" data-type="'+type+'" data-ligne="'+esc(p.cleLigne)+'" data-pos="'+p.position+'" data-label="'+esc(p.labelNumber||'')+'" style="display:none;">'+
-    '<button class="btn act" data-act="photo_ligne" data-input="'+id+'" style="margin-top:6px;">'+libelle+'</button>';
+function photoLigneBtn(p, type, libelle, petit, prefixe){
+  var id = (prefixe||'ph')+'_'+type+'_'+p.sk, attrs = 'data-bl="'+esc(p.cleBL)+'" data-type="'+type+'" data-ligne="'+esc(p.cleLigne)+'" data-pos="'+p.position+'" data-label="'+esc(p.labelNumber||'')+'"';
+  return '<input type="file" accept="image/*" capture="environment" class="photo-input" id="'+id+'" '+attrs+' style="display:none;">'+galerieInputHtml(id+'_g', attrs)+
+    (petit ? '<button class="btn ghost btn-petit" data-act="photo_ligne" data-input="'+id+'">'+libelle+'</button>'
+           : '<button class="btn act" data-act="photo_ligne" data-input="'+id+'" style="margin-top:6px;">'+libelle+'</button>')+
+    '<button class="btn ghost btn-petit" data-act="photo_ligne" data-input="'+id+'_g" title="Choisir plusieurs photos dans la galerie">🖼 Galerie</button>';
 }
 function chargementDepotHtml(lieu){
   var ec = etatChargement(lieu), lk = esc(lieu.lieuKey), h = '<div class="lbl" style="margin-top:10px;">🚚 Plan de chargement — premier chargé, dernier livré</div>'+
@@ -1693,8 +1708,11 @@ function chargementDepotHtml(lieu){
     if(et==='attente_decision'){
       h += '<div class="etape-fait">⏳ Avarie signalée : <strong>attends la décision de l\'exploitation</strong> avant de charger la suite et de partir.</div>';
       if(DEMO) h += '<div class="btn-row-petits"><button class="btn ghost btn-petit" data-act="demo_decision" data-bl="'+esc(p.avKey)+'" data-val="accepte">(démo) Exploitant : valider</button><button class="btn ghost btn-petit" data-act="demo_decision" data-bl="'+esc(p.avKey)+'" data-val="refuse">(démo) Exploitant : refuser</button></div>';
-    } else if(et==='charge') h += '<div class="ligne" style="color:#1e8e3e;font-weight:700;">✅ Chargé · 📷 quai + camion</div>';
-    else if(et==='quai') h += '<div class="ligne" style="color:var(--accent);font-weight:700;">📷 Photo quai faite</div>';
+    } else if(et==='charge'){
+      h += '<div class="ligne" style="color:#1e8e3e;font-weight:700;">✅ Chargé · 📷 '+photosLigne(p, 'photo_quai').length+' quai + '+photosLigne(p, 'photo_camion').length+' camion</div>';
+      h += '<div class="btn-row-petits">'+photoLigneBtn(p, 'photo_camion', '📷 Autre photo camion', true)+'</div>';
+    }
+    else if(et==='quai') h += '<div class="ligne" style="color:var(--accent);font-weight:700;">📷 '+photosLigne(p, 'photo_quai').length+' photo(s) quai</div>';
     if(actif && (et==='a_charger' || et==='quai')){
       if(lieuFormOuvert[cleF]){
         var br = lieuFormBrouillon[cleF] || {}, nPh = photosLigne(p, 'photo_avarie_enlevement').length;
@@ -1705,7 +1723,8 @@ function chargementDepotHtml(lieu){
           '<div class="btn-row"><button class="btn danger" data-act="confirmer_avarie_ligne" data-lieu="'+lk+'" data-idx="'+p.idx+'" style="width:100%;">SIGNALER À L\'EXPLOITATION</button></div>'+
           '<div class="btn-row"><button class="btn ghost" data-act="annuler_avarie_ligne" data-lieu="'+lk+'" data-idx="'+p.idx+'" style="width:100%;">Annuler</button></div></div>';
       } else {
-        h += et==='a_charger' ? photoLigneBtn(p, 'photo_quai', '📷 PHOTO SUR LE QUAI') : photoLigneBtn(p, 'photo_camion', '📷 PHOTO DANS LE CAMION');
+        h += et==='a_charger' ? photoLigneBtn(p, 'photo_quai', '📷 PHOTO SUR LE QUAI')
+          : '<div class="btn-row-petits">'+photoLigneBtn(p, 'photo_quai', '📷 Autre photo quai', true, 'ph2')+'</div>'+photoLigneBtn(p, 'photo_camion', '📷 PHOTO DANS LE CAMION');
         h += '<div class="btn-row-petits">'+(!av ? '<button class="btn ghost btn-petit" data-act="ouvrir_avarie_ligne" data-lieu="'+lk+'" data-idx="'+p.idx+'" style="color:var(--orange);">📦 Colis avarié</button>' : '')+
           (p.bl && S.bls.some(function(b){ return b.numero===p.bl; }) ? '<button class="btn ghost btn-petit" data-act="voir_derog" data-bl="'+esc(p.bl)+'">🔓 Dérogation</button>' : '')+'</div>';
       }

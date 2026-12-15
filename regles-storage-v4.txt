@@ -1,0 +1,50 @@
+// Storage — Version 4 : identique à la v3, rangée dans le dépôt pour que toutes les conversations repartent de la même version.
+// Contient : fichesSuivi (documents des fiches clients), fichesSuiviFactures (factures), stls_livreur (photos et signatures du livreur).
+// Version 3 : v2 + preuves de l'application livreur (photos et signatures)
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Vrai uniquement pour un compte du TMS (meme liste de comptes que Firestore : stls_depot/global).
+    function estCompte() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider != 'anonymous'
+        && request.auth.uid in firestore.get(/databases/(default)/documents/stls_depot/global).data.globalSecurity.accounts;
+    }
+
+    // Documents des fiches de suivi clients : devis, plans, photos, bons de commande, AR...
+    // PDF et images uniquement, 15 Mo maximum par fichier.
+    match /fichesSuivi/{ficheId}/{fichier} {
+      allow read: if estCompte();
+      allow create, update: if estCompte()
+        && request.resource.size < 15 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*|application/pdf');
+      allow delete: if estCompte();
+    }
+
+    // Documents des factures fournisseurs et clients du suivi clients (PDF et photos), 15 Mo maximum par fichier.
+    match /fichesSuiviFactures/{factureId}/{fichier} {
+      allow read: if estCompte();
+      allow create, update: if estCompte()
+        && request.resource.size < 15 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*|application/pdf');
+      allow delete: if estCompte();
+    }
+
+    // Preuves de l'application livreur (photos JPEG et signatures PNG), envoyées depuis le téléphone du chauffeur
+    // sans compte : envoi de fichiers seulement (jamais de suppression ; un renvoi après coupure réseau reste possible), 5 Mo maximum.
+    // Lecture réservée aux comptes du TMS (onglet Tournées, preuves, POD).
+    match /stls_livreur/{token}/preuves/{fichier} {
+      allow read: if estCompte();
+      allow create, update: if request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType == 'image/jpeg';
+      allow delete: if false;
+    }
+    match /stls_livreur/{token}/signatures/{fichier} {
+      allow read: if estCompte();
+      allow create, update: if request.resource.size < 2 * 1024 * 1024
+        && request.resource.contentType == 'image/png';
+      allow delete: if false;
+    }
+  }
+}
