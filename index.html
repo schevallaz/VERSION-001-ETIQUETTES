@@ -9463,6 +9463,7 @@ document.getElementById('btnSaveTournee').addEventListener('click', async functi
     updatedAt: new Date().toISOString()
   };
   Object.assign(tournee, jours);
+  if(existing && existing.renfortDe){ tournee.renfortDe = existing.renfortDe; tournee.datesUniques = existing.datesUniques || []; }   // tournée supplémentaire (créée dans Livraisons) : elle reste limitée à sa date
 
   var saveOk = true;
   if(fsReady() && tourneesColRef){
@@ -15326,7 +15327,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0168';
+var APP_VERSION = '2026.0169';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){

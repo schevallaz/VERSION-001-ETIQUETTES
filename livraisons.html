@@ -638,7 +638,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0083';
+var APP_VERSION = '2026.0084';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -770,6 +770,11 @@ function tourneeAcceptsCreneau(t, rdv){
 
 // compatibilité BL ↔ tournées : Département → Code postal → Commune → Jour → Créneau (tournées actives).
 // Ne décide jamais d'une affectation : renvoie les tournées compatibles et, sinon, l'étape où ça bloque.
+// une tournée roule-t-elle ce jour-là ? Une tournée supplémentaire (renfort) ne roule qu'à ses dates, les autres selon leurs jours de la semaine
+function tourneeRouleLe(t, date, jourKey){
+  if(Array.isArray(t.datesUniques) && t.datesUniques.length) return !!date && t.datesUniques.indexOf(date) >= 0;
+  return !!t[jourKey];
+}
 function analyseCompatibilite(bl){
   var adr = bl.contremarqueAdresse || {};
   var cp = String(adr.cp||'').trim();
@@ -815,7 +820,7 @@ function analyseCompatibilite(bl){
     return res;
   }
   // 4. jour
-  var s4 = jourKey ? s3.filter(function(x){ return x.t[jourKey]; }) : s3;
+  var s4 = jourKey ? s3.filter(function(x){ return tourneeRouleLe(x.t, dateRef, jourKey); }) : s3;
   if(!jourKey) avert.push('date de livraison non définie : le jour n\'a pas été vérifié');
   if(!s4.length){ res.code = 'jour'; res.diagnostic = 'Aucune tournée active ne dessert '+lieu+' le '+jourLabel; res.avertissement = avert.join(' · '); return res; }
   // 5. créneau
@@ -828,7 +833,7 @@ function analyseCompatibilite(bl){
     return res;
   }
   // tournées qu'on n'a pas pu évaluer faute de commune exploitable, et qui rouleraient bien ce jour-là (aux horaires du RDV)
-  var nonEval = nonJugees.filter(function(x){ return (!jourKey || x.t[jourKey]) && tourneeAcceptsCreneau(x.t, bl.rdv); });
+  var nonEval = nonJugees.filter(function(x){ return (!jourKey || tourneeRouleLe(x.t, dateRef, jourKey)) && tourneeAcceptsCreneau(x.t, bl.rdv); });
   if(nonEval.length) avert.push(nonEval.length+' tournée(s) à zonage par commune non évaluée(s) ('+nonEval.map(function(x){ return x.t.id; }).join(', ')+') : commune du BL '+(cs.etat==='vide'?'non renseignée':'non reconnue'));
   res.compatibles = s5.map(function(x){ return x.t; });
   res.avertissement = avert.join(' · ');
@@ -858,7 +863,7 @@ function evaluerTournee(b, t, date){
     var d = new Date(date+'T00:00:00');
     if(!isNaN(d.getTime())){ jourKey = JS_DAY_TO_KEY[d.getDay()]; jourLabel = JOURS_FR[d.getDay()]; }
   }
-  if(jourKey && !t[jourKey]) return ko('jour', t.id+' ne roule pas le '+jourLabel);
+  if(jourKey && !tourneeRouleLe(t, date, jourKey)) return ko('jour', t.datesUniques ? t.id+' (tournée supplémentaire) ne roule que le '+t.datesUniques.map(fmtDate).join(', ') : t.id+' ne roule pas le '+jourLabel);
   if(!tourneeAcceptsCreneau(t, b.rdv)){
     var r = b.rdv || {};
     return ko('creneau', 'Le créneau '+r.creneauDebut+(r.creneauFin ? '–'+r.creneauFin : '')+' est hors de la plage horaire de '+t.id+' ('+t.heureDebut+'–'+t.heureFin+')');
@@ -2388,10 +2393,10 @@ function trRender(){
   if(sansDate) h += '<div class="sub" style="color:#e8792e;margin-bottom:8px;">⚠ '+sansDate+' BL à placer avec une date passée : à replanifier</div>';
   dates.forEach(function(d){
     var jk = trJourKey(d), aPlacer = parDate[d];
-    var actives = state.tournees.filter(function(t){ return t.statut === 'active' && jk && t[jk]; });
+    var actives = state.tournees.filter(function(t){ return t.statut === 'active' && jk && tourneeRouleLe(t, d, jk); });
     var lignes = actives.map(function(t){
       var inst = trInstance(t, d), compat = aPlacer.filter(function(b){ return evaluerTournee(b, t, d).ok; }).length;
-      return { t: t, inst: inst, compat: compat, montre: !!inst || compat > 0 };
+      return { t: t, inst: inst, compat: compat, montre: !!inst || compat > 0 || !!t.renfortDe };
     });
     // une tournée déjà planifiée ce jour-là mais plus active ou plus prévue ce jour reste visible (elle porte des BL)
     state.instances.forEach(function(i){
@@ -2415,12 +2420,16 @@ function trCarteHtml(t, d, inst, compat){
   var chauffeur = (inst && inst.livreur && inst.livreur.nom) ? [inst.livreur.nom] : equipe;
   var h = '<div class="tr-t'+(lock ? ' tr-lock' : '')+'" data-tr-t="'+escapeHtml(t.id)+'" data-tr-d="'+d+'">'+
     '<div class="tr-tt"><b>'+escapeHtml(t.id)+'</b><span>'+escapeHtml(trCreneau(t))+'</span></div>'+
+    (t.renfortDe ? '<div class="sub" style="font-size:11.5px;color:#e8792e;">➕ Tournée supplémentaire de '+escapeHtml(t.renfortDe)+' (ce jour seulement)</div>' : '')+
     '<div class="tr-cp" title="'+escapeHtml(cps.join(', '))+'">Secteur : '+escapeHtml(cps.slice(0, 10).join(', ') || '—')+(cps.length > 10 ? ' +'+(cps.length-10) : '')+'</div>'+
     '<div class="sub" style="font-size:12px;">'+(chauffeur.length ? '🧑‍✈️ '+escapeHtml(chauffeur.join(', ')) : '<span style="color:var(--ink-soft);">Chauffeur non affecté</span>')+
       (inst && inst.vehicule ? ' · 🚚 '+escapeHtml(inst.vehicule) : '')+'</div>'+
     '<div class="sub" style="font-size:12px;"><b>'+bons.length+'</b> position'+(bons.length > 1 ? 's' : '')+' affectée'+(bons.length > 1 ? 's' : '')+(bons.length ? ' · '+kg.toFixed(0)+' kg' : '')+
       (compat ? ' · <span style="color:#1e8e3e;">'+compat+' BL compatible'+(compat > 1 ? 's' : '')+' à placer</span>' : '')+
       (inst ? ' · '+escapeHtml((INSTANCE_STATUTS[inst.statut]||{}).label || inst.statut) : ' · <span style="color:var(--ink-soft);">non planifiée</span>')+(lock ? ' 🔒' : '')+'</div>';
+  h += '<div style="display:flex;gap:6px;justify-content:flex-end;margin:4px 0 2px;">'+
+    '<button type="button" class="liv-auj" data-tr-renfort="'+escapeHtml(t.id)+'" data-tr-d="'+d+'" title="Trop de clients ? Ajoute une tournée qui dessert les mêmes communes ce jour-là">➕ Tournée supplémentaire</button>'+
+    (t.renfortDe && !bons.length ? '<button type="button" class="liv-auj" data-tr-renfort-suppr="'+escapeHtml(t.id)+'" style="color:#c0392b;" title="Retirer cette tournée supplémentaire (aucun BL dedans)">🗑</button>' : '')+'</div>';
   h += bons.map(function(b){
     var adr = b.contremarqueAdresse || {}, dg = inst && (inst.derogations||[]).some(function(x){ return x.bl === b.numero && x.code === 'hors_tournee'; });
     return '<div class="tr-bl"'+(lock ? '' : ' draggable="true" data-tr-bl="'+escapeHtml(b.numero)+'"')+' title="'+(lock ? 'Tournée validée : retrait depuis la carte de la tournée' : 'Glisser vers la liste pour retirer')+'">'+
@@ -2474,6 +2483,8 @@ document.addEventListener('click', function(ev){
   var x;
   if((x = ev.target.closest('[data-tr-tous]'))){ var dd = x.getAttribute('data-tr-tous'); tr.tous[dd] = !tr.tous[dd]; trRender(); return; }
   if((x = ev.target.closest('[data-tr-retirer]'))){ trRetirer(x.getAttribute('data-tr-retirer')); return; }
+  if((x = ev.target.closest('[data-tr-renfort]'))){ trCreerRenfort(x.getAttribute('data-tr-renfort'), x.getAttribute('data-tr-d')); return; }
+  if((x = ev.target.closest('[data-tr-renfort-suppr]'))){ trSupprimerRenfort(x.getAttribute('data-tr-renfort-suppr')); return; }
   if((x = ev.target.closest('[data-tr-armer]'))){
     var n = x.getAttribute('data-tr-armer');
     tr.arme = tr.arme === n ? null : n;
@@ -2494,6 +2505,38 @@ document.addEventListener('click', function(ev){
   if(ev.target.closest('#trFermer')){ document.body.classList.remove('tr-tiroir'); return; }
 });
 
+// ----- tournée supplémentaire (renfort) : mêmes communes, même créneau, pour un seul jour -----
+async function trCreerRenfort(tid, d){
+  var t = state.tournees.find(function(x){ return x.id === tid; }); if(!t || !d) return;
+  var base = t.renfortDe || t.id, mod = state.tournees.find(function(x){ return x.id === base; }) || t, k = 1;
+  while(state.tournees.some(function(x){ return x.id === base+'-R'+k; })) k++;
+  var id = base+'-R'+k, cps = trCps(mod), deps = {}; cps.forEach(function(c){ deps[c.slice(0, 2)] = true; });
+  if(!confirm('Créer la tournée supplémentaire '+id+' pour le '+fmtDateLong(d)+' ?\n\n• Mêmes communes que '+base+' : '+cps.length+' code(s) postal(aux), département(s) '+Object.keys(deps).sort().join(', ')+'\n• Même créneau : '+trCreneau(mod)+'\n• Elle ne roule que ce jour-là\n\nTu y glisses ensuite les BL à répartir.')) return;
+  var jk = trJourKey(d), now = new Date().toISOString();
+  var r = { id: id, departement: mod.departement || '', numero: (mod.numero || '')+'-R'+k, type: mod.type, heureDebut: mod.heureDebut, heureFin: mod.heureFin,
+    codesPostaux: (mod.codesPostaux && mod.codesPostaux.length ? mod.codesPostaux : cps).slice(),
+    statut: 'active', renfortDe: base, datesUniques: [d], createdAt: now, updatedAt: now, creePar: currentIdentity() };
+  JS_DAY_TO_KEY.forEach(function(j){ r[j] = j === jk; });
+  if(Array.isArray(mod.communes) && mod.communes.length) r.communes = mod.communes.map(function(z){ return { cp: z.cp, commune: z.commune }; });
+  try{
+    if(fsReady() && tourneesColRef) await tourneesColRef.doc(id).set(r);
+    state.tournees.push(r);
+    banner('Tournée supplémentaire '+id+' créée pour le '+fmtDate(d)+' : glisse-y les BL à répartir');
+    refreshAllBonLists();
+  }catch(e){ console.error('renfort', e); banner('⚠ Création impossible ('+((e && e.code)||'erreur')+')'); }
+}
+async function trSupprimerRenfort(tid){
+  var t = state.tournees.find(function(x){ return x.id === tid; }); if(!t || !t.renfortDe) return;
+  var insts = state.instances.filter(function(i){ return i.tourneeId === tid && i.statut !== 'annulee'; });
+  if(insts.some(function(i){ return bonsDeInstance(i).length || !instanceModifiable(i); })){ banner('Cette tournée supplémentaire contient des BL ou est validée : retire d\'abord ses BL'); return; }
+  if(!confirm('Retirer la tournée supplémentaire '+tid+' ?')) return;
+  try{
+    for(var i = 0; i < insts.length; i++) await transitionInstance(insts[i], 'annulee', { annulePar: currentIdentity(), annuleLe: new Date().toISOString() }, 'annulation', 'Tournée supplémentaire retirée');
+    if(fsReady() && tourneesColRef) await tourneesColRef.doc(tid).delete();
+    state.tournees = state.tournees.filter(function(x){ return x.id !== tid; });
+    banner('Tournée supplémentaire '+tid+' retirée'); refreshAllBonLists();
+  }catch(e){ console.error('suppression renfort', e); banner('⚠ Suppression impossible ('+((e && e.code)||'erreur')+')'); }
+}
 async function trDeposer(n, tid, d){
   var b = state.bons.find(function(x){ return x.numero === n; }), t = state.tournees.find(function(x){ return x.id === tid; });
   if(!b || !t) return;
@@ -2559,7 +2602,7 @@ function trDialogue(b, ctx){
   var secteur = state.tournees.filter(function(t){ return tourneeZones(t).some(function(z){ return z.cp === cp; }); });
   var compatJour = secteur.filter(function(t){ return dBl && controleBLPourTournee(libre, t, dBl).ok; });
   var secteurKo = secteur.filter(function(t){ return compatJour.indexOf(t) < 0; });
-  var activesJour = state.tournees.filter(function(t){ return t.statut === 'active' && jk && t[jk] && secteur.indexOf(t) < 0; });
+  var activesJour = state.tournees.filter(function(t){ return t.statut === 'active' && jk && tourneeRouleLe(t, dBl, jk) && secteur.indexOf(t) < 0; });
   var dates = trProchainesDates(b);
   var h = '<div class="tr-dlg"><h2 style="margin:0 0 4px;font-size:16px;">BL '+escapeHtml(b.numero)+' — '+escapeHtml(b.contremarque||'—')+'</h2>'+
     '<div class="sub">'+escapeHtml([cp, adr.ville].filter(Boolean).join(' '))+' · '+(dBl ? 'livraison le '+escapeHtml(fmtDateLong(dBl)) : 'sans date')+(b.estImperative ? ' <b style="color:#c0392b;">· DATE IMPÉRATIVE</b>' : '')+'</div>';
