@@ -631,7 +631,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0080';
+var APP_VERSION = '2026.0081';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -7408,7 +7408,7 @@ function renderBonsTab(){
   if(!items.length){ el.innerHTML = h+'<div class="empty">Aucun bon de livraison dans cette vue</div>'; return; }
   h += items.map(function(b){
     var st = BL_STATUTS[b.statut] || BL_STATUTS.incomplet, a = b.contremarqueAdresse || {}, n = escapeHtml(b.numero), aff = b.affectation || {};
-    var typeLib = b.type==='emporte' ? 'Emporté' : (b.type==='collecte' ? 'Livraison directe après enlèvement' : 'Livraison');
+    var typeLib = b.type==='emporte' ? 'Emporté' : (b.type==='collecte' ? 'Livraison directe après enlèvement' : (b.ramasseSeule ? 'Ramasse seule le '+fmtDate(b.ramasseSeule.dateRamasse||'')+', livraison depuis le dépôt' : 'Livraison'));
     return '<div class="hist-item">'+
       '<div class="hd"><span class="nom" style="color:var(--accent);font-weight:700;">BL '+n+'</span><span style="color:'+st.color+';font-weight:700;font-size:12.5px;">'+st.icon+' '+st.label+'</span></div>'+
       '<div class="sub"><strong>'+escapeHtml(b.contremarque||'—')+'</strong>'+badgeStatutBL(b)+' · '+escapeHtml([a.cp, a.ville].filter(Boolean).join(' '))+'</div>'+
@@ -7419,6 +7419,7 @@ function renderBonsTab(){
       '<div class="btn-row" style="gap:6px;flex-wrap:wrap;">'+
         '<button class="btn ghost blt-modif" data-n="'+n+'" style="width:auto;padding:6px 10px;font-size:12.5px;">✏️ Modifier</button>'+
         '<button class="btn ghost blt-pdf" data-n="'+n+'" style="width:auto;padding:6px 10px;font-size:12.5px;">📄 PDF</button>'+
+        blBasculeHtml(b)+
         (admin ? '<button class="btn ghost blt-suppr" data-n="'+n+'" style="width:auto;padding:6px 10px;font-size:12.5px;color:#c0392b;">🗑 Supprimer</button>' : '')+
       '</div><div id="bltab-panel-'+n+'" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);"></div></div>';
   }).join('');
@@ -7433,6 +7434,121 @@ document.getElementById('blTabList').addEventListener('click', function(ev){
   if(m){ var n = m.getAttribute('data-n'), box = document.getElementById('bltab-panel-'+n); if(box.style.display==='block'){ box.style.display = 'none'; return; } renderBLManagePanel(n, 'bltab-panel-'+n); box.style.display = 'block'; return; }
   if(p){ var b = state.bons.find(function(x){ return x.numero===p.getAttribute('data-n'); }); if(b) generateBLPdf(b); return; }
   if(s){ supprimerBLs([s.getAttribute('data-n')]).then(renderBonsTab); }
+});
+
+// ---------- Livraison directe ⇄ ramasse seule (livraison un autre jour depuis le dépôt) ----------
+// Livraison directe → ramasse seule : la collecte passe « retour au dépôt », une commande en attente (CDE en attente) est créée
+// et rattachée au BL, qui devient un BL de livraison depuis le dépôt pour le jour choisi (marchandise disponible le lendemain de la ramasse).
+// Ramasse seule → livraison directe : possible tant que la commande n'est pas arrivée à quai ; la commande en attente part à la corbeille.
+// Une date impérative ne change qu'avec l'accord explicite (case cochée / confirmation).
+function blActif(b){ return ['livre', 'retourne', 'annule'].indexOf(b.statut) < 0; }
+function blBasculeBloquee(b){
+  var aff = b.affectation && b.affectation.instanceId; if(!aff) return '';
+  var inst = state.instances.find(function(i){ return i.id === aff; });
+  if(inst && !instanceModifiable(inst)) return 'Le BL est dans la tournée '+(inst.tourneeId||'')+' du '+fmtDate(inst.date)+' ('+((INSTANCE_STATUTS[inst.statut]||{}).label||inst.statut)+') : retire-le d\'abord de la tournée.';
+  return '';
+}
+function blBasculeHtml(b){
+  if(!blActif(b) || !b.origineCollecte) return '';
+  var n = escapeHtml(b.numero);
+  if(b.type === 'collecte') return '<button class="btn ghost blt-ramasse" data-n="'+n+'" style="width:auto;padding:6px 10px;font-size:12.5px;" title="L\'enlèvement est fait, la marchandise rentre au dépôt et sera livrée un autre jour">↩️ Ramasse seule, livrer un autre jour</button>';
+  if(b.ramasseSeule) return '<button class="btn ghost blt-directe" data-n="'+n+'" style="width:auto;padding:6px 10px;font-size:12.5px;" title="Enlèvement et livraison le même jour, sans passer par le dépôt">🚚 Repasser en livraison directe</button>';
+  return '';
+}
+function blRamasseFormHtml(b){
+  var c = (state.collectes||[]).find(function(x){ return x.numero === b.origineCollecte; }) || {};
+  var dRam = c.dateCollecte || bonDateLivraison(b) || todayIso(), dDef = livIsoAjout(dRam, 1);
+  return '<div style="font-size:13.5px;"><b>↩️ Ramasse seule chez '+escapeHtml(c.sourceNom||'—')+'</b> le '+escapeHtml(fmtDate(dRam))+', puis livraison depuis le dépôt :'+
+    '<div class="field" style="margin-top:8px;"><label>Nouvelle date de livraison</label><input type="date" id="blr-date-'+escapeHtml(b.numero)+'" value="'+dDef+'" min="'+livIsoAjout(dRam, 1)+'"></div>'+
+    (b.estImperative ? '<label style="display:flex;align-items:center;gap:6px;font-weight:400;"><input type="checkbox" id="blr-imp-'+escapeHtml(b.numero)+'" style="width:17px;height:17px;"> Nouvelle date impérative, convenue avec le client (la date impérative actuelle du '+escapeHtml(fmtDate(b.dateImperative))+' est abandonnée)</label>' : '')+
+    '<p class="hint" style="margin:6px 0;font-size:12px;">Une commande en attente est créée pour le dépôt (validation « À Quai » au retour du camion) et rattachée à ce BL ; la ramasse reste à planifier en « retour au dépôt »'+(b.rdv && b.rdv.date ? ' ; le RDV du '+escapeHtml(fmtDate(b.rdv.date))+' est à reprendre avec le client' : '')+'.</p>'+
+    '<div class="btn-row" style="gap:6px;"><button class="btn accent blr-ok" data-n="'+escapeHtml(b.numero)+'" style="width:auto;">Valider</button><button class="btn ghost blr-annuler" data-n="'+escapeHtml(b.numero)+'" style="width:auto;">Annuler</button></div></div>';
+}
+async function blVersRamasseSeule(n){
+  var b = state.bons.find(function(x){ return x.numero === n; }); if(!b || b.type !== 'collecte') return;
+  var c = (state.collectes||[]).find(function(x){ return x.numero === b.origineCollecte; });
+  if(!c){ banner('Collecte '+b.origineCollecte+' introuvable'); return; }
+  var bloque = blBasculeBloquee(b); if(bloque){ banner(bloque); return; }
+  var date = (document.getElementById('blr-date-'+n)||{}).value, imp = !!(document.getElementById('blr-imp-'+n)||{}).checked;
+  var dRam = c.dateCollecte || '';
+  if(!date){ banner('Choisis la nouvelle date de livraison'); return; }
+  if(dRam && date <= dRam){ banner('La livraison doit être après la ramasse du '+fmtDate(dRam)); return; }
+  var par = currentIdentity(), now = new Date().toISOString();
+  try{
+    // 1. la collecte devient une ramasse « retour au dépôt » (si le BL était dans une tournée en préparation, sa ramasse y reste)
+    var cPatch = { destination: 'retour_depot', resultBlNumero: '', bascules: (c.bascules||[]).concat([{ de: 'livraison_directe', vers: 'retour_depot', bl: n, par: par, le: now }]) };
+    // 2. la commande en attente du dépôt, rattachée au BL
+    var label = await nextLabelNumberForCollecte(), recId = Date.now().toString(36)+Math.random().toString(36).slice(2, 6);
+    var clientNom = ((state.base.clients||[]).find(function(x){ return x.code && x.code === c.sourceClientCode; }) || {}).nom || c.sourceNom || '';
+    var poids = frNum(c.poidsEstime) || frNum(b.poidsTotal), colis = parseInt(c.colisEstime, 10) || b.nbColisTotal || 0;
+    var recData = { labelNumber: label, date: dRam || todayIso(), weekNumber: '', client: clientNom, clientCode: c.sourceClientCode || '', fournisseur: c.sourceNom || '', transporteur: '',
+      contremarque: b.contremarque || '', contremarqueId: b.contremarqueId || '', nrecep: c.numeroCommande ? 'Commande '+c.numeroCommande : '', poids: String(poids), colis: String(colis), palettes: '0', vrac: '', support: '',
+      emplacement: '', origineCollecte: c.numero, bonLivraisonId: n };
+    if(c.tarifLapeyre) recData.tarifLapeyre = c.tarifLapeyre;
+    recData.journal = [evenementJournal('creation', { client: clientNom, fournisseur: c.sourceNom || '', contremarque: b.contremarque || '', origine: 'collecte '+c.numero+' passée en ramasse seule (BL '+n+')' })];
+    var rc = receptionsCol(); if(!rc) throw new Error('connexion indisponible');
+    await rc.doc(recId).set({ id: recId, savedAt: now, data: recData });
+    cPatch.resultReceptionLabel = label;
+    Object.assign(c, cPatch); if(fsReady() && collectesColRef) await collectesColRef.doc(c.numero).set(cPatch, { merge: true });
+    // 3. retrait d'une tournée en préparation (la ramasse, devenue retour au dépôt, reste dans la feuille de route)
+    if(b.affectation && b.affectation.instanceId) await retirerBLDeTournee(n, 'Passage en ramasse seule : livraison le '+fmtDate(date), { force: true });
+    b = state.bons.find(function(x){ return x.numero === n; }) || b;
+    // 4. le BL devient une livraison depuis le dépôt, pour la nouvelle date
+    var pb = { type: 'livraison', commandeIds: [recId], commandes: [{ id: recId, labelNumber: label, client: clientNom, fournisseur: c.sourceNom || '', poids: poids, colis: colis, emplacement: '' }],
+      dateLivraisonPrevue: date, dateSouhaitee: date, disponibleLe: livIsoAjout(dRam || todayIso(), 1),
+      ramasseSeule: { collecte: c.numero, receptionId: recId, receptionLabel: label, dateRamasse: dRam, le: now, par: par },
+      historiqueDates: (b.historiqueDates||[]).concat([{ de: bonDateLivraison(b)||'', a: date, par: par, le: now, motif: 'Ramasse seule, livraison depuis le dépôt', imperative: !!(b.estImperative && imp) }]) };
+    if(b.estImperative){ if(imp) pb.dateImperative = date; else { pb.estImperative = false; pb.dateImperative = ''; } }
+    if(b.rdv && b.rdv.date && b.rdv.date !== date) pb.rdv = Object.assign({}, b.rdv, { date: '', creneauDebut: '', creneauFin: '', observations: [b.rdv.observations, 'RDV du '+fmtDate(b.rdv.date)+' annulé : livraison déplacée au '+fmtDate(date)+' (ramasse seule)'].filter(Boolean).join(' — ') });
+    var essai = Object.assign({}, b, pb);
+    if(['incomplet', 'complet', 'valide_pour_tournee', 'affecte_tournee'].indexOf(b.statut) >= 0) pb.statut = controlerBL(essai).complet ? 'complet' : 'incomplet';
+    await saveBonPatch(n, pb);
+    banner('BL '+n+' : ramasse seule le '+fmtDate(dRam)+', commande '+label+' en attente au dépôt, livraison le '+fmtDate(date));
+  }catch(e){ console.error('ramasse seule', e); banner('⚠ Passage en ramasse seule impossible ('+((e && (e.code || e.message))||'erreur')+')'); }
+  refreshAllBonLists(); renderBonsTab(); if(typeof renderCollecteList === 'function') renderCollecteList(); if(typeof renderCollectesTab === 'function') renderCollectesTab();
+}
+async function blVersLivraisonDirecte(n){
+  var b = state.bons.find(function(x){ return x.numero === n; }); if(!b || !b.ramasseSeule) return;
+  var rs = b.ramasseSeule, c = (state.collectes||[]).find(function(x){ return x.numero === rs.collecte; });
+  if(!c){ banner('Collecte '+rs.collecte+' introuvable'); return; }
+  var bloque = blBasculeBloquee(b); if(bloque){ banner(bloque); return; }
+  var rc = receptionsCol(); if(!rc){ banner('Connexion indisponible'); return; }
+  var rec = null;
+  try{ var d = await rc.doc(rs.receptionId).get(); rec = d.exists ? d.data() : null; }catch(e){}
+  if(rec && rec.data && rec.data.receivedAt){ banner('La commande '+rs.receptionLabel+' est déjà arrivée au dépôt : livre-la normalement depuis le dépôt'); return; }
+  if(c.statutCollecte === 'effectuee'){ banner('La ramasse '+c.numero+' est déjà faite : la marchandise est en route vers le dépôt'); return; }
+  var dRam = c.dateCollecte || '';
+  var msg = 'Repasser le BL '+n+' en livraison directe ?\n\nEnlèvement chez '+(c.sourceNom||'—')+' et livraison de '+(b.contremarque||'—')+' le même jour'+(dRam ? ', le '+fmtDate(dRam) : '')+'.\nLa commande en attente '+rs.receptionLabel+' part à la corbeille du dépôt.';
+  if(b.estImperative && b.dateImperative && dRam && b.dateImperative !== dRam) msg += '\n\n⚠ DATE IMPÉRATIVE : elle passera du '+fmtDate(b.dateImperative)+' au '+fmtDate(dRam)+'. Cette date a-t-elle été convenue avec le client ?';
+  if(!confirm(msg)) return;
+  var par = currentIdentity(), now = new Date().toISOString();
+  try{
+    if(b.affectation && b.affectation.instanceId) await retirerBLDeTournee(n, 'Passage en livraison directe', { force: true });
+    b = state.bons.find(function(x){ return x.numero === n; }) || b;
+    if(rec) await rc.doc(rs.receptionId).update({ 'data.deletedAt': now, 'data.deletedBy': par, 'data.motifSuppression': 'Collecte '+c.numero+' repassée en livraison directe (BL '+n+')' });
+    var cPatch = { destination: 'livraison_directe', resultBlNumero: n, resultReceptionLabel: '', bascules: (c.bascules||[]).concat([{ de: 'retour_depot', vers: 'livraison_directe', bl: n, par: par, le: now }]) };
+    Object.assign(c, cPatch); if(fsReady() && collectesColRef) await collectesColRef.doc(c.numero).set(cPatch, { merge: true });
+    var cmd = (b.commandes||[])[0] || {};
+    var pb = { type: 'collecte', commandeIds: [], commandes: [{ id: '', labelNumber: c.numero, client: cmd.client || c.sourceNom || '', fournisseur: c.sourceNom || '', poids: frNum(cmd.poids) || frNum(c.poidsEstime), colis: cmd.colis || c.colisEstime || 0, emplacement: '' }],
+      ramasseSeule: null, disponibleLe: '',
+      historiqueDates: (b.historiqueDates||[]).concat([{ de: bonDateLivraison(b)||'', a: dRam, par: par, le: now, motif: 'Repassé en livraison directe', imperative: !!b.estImperative }]) };
+    if(dRam){ pb.dateLivraisonPrevue = dRam; pb.dateSouhaitee = dRam; if(b.estImperative) pb.dateImperative = dRam; }
+    if(b.rdv && b.rdv.date && dRam && b.rdv.date !== dRam) pb.rdv = Object.assign({}, b.rdv, { date: '', creneauDebut: '', creneauFin: '', observations: [b.rdv.observations, 'RDV du '+fmtDate(b.rdv.date)+' annulé : livraison directe le '+fmtDate(dRam)].filter(Boolean).join(' — ') });
+    var essai = Object.assign({}, b, pb);
+    if(['incomplet', 'complet', 'valide_pour_tournee', 'affecte_tournee'].indexOf(b.statut) >= 0) pb.statut = controlerBL(essai).complet ? 'complet' : 'incomplet';
+    await saveBonPatch(n, pb);
+    banner('BL '+n+' : livraison directe'+(dRam ? ' le '+fmtDate(dRam) : '')+' ; commande '+rs.receptionLabel+' retirée du dépôt');
+  }catch(e){ console.error('livraison directe', e); banner('⚠ Passage en livraison directe impossible ('+((e && (e.code || e.message))||'erreur')+')'); }
+  refreshAllBonLists(); renderBonsTab(); if(typeof renderCollecteList === 'function') renderCollecteList(); if(typeof renderCollectesTab === 'function') renderCollectesTab();
+}
+document.getElementById('blTabList').addEventListener('click', function(ev){
+  var t = ev.target, r = t.closest('.blt-ramasse'), d = t.closest('.blt-directe'), ok = t.closest('.blr-ok'), an = t.closest('.blr-annuler');
+  if(r){ var n = r.getAttribute('data-n'), b = state.bons.find(function(x){ return x.numero === n; }), box = document.getElementById('bltab-panel-'+n); if(!b || !box) return;
+    var bl = blBasculeBloquee(b); if(bl){ banner(bl); return; }
+    box.innerHTML = blRamasseFormHtml(b); box.style.display = 'block'; return; }
+  if(an){ var bx = document.getElementById('bltab-panel-'+an.getAttribute('data-n')); if(bx){ bx.style.display = 'none'; bx.innerHTML = ''; } return; }
+  if(ok){ ok.disabled = true; blVersRamasseSeule(ok.getAttribute('data-n')).finally(function(){ ok.disabled = false; }); return; }
+  if(d){ d.disabled = true; blVersLivraisonDirecte(d.getAttribute('data-n')).finally(function(){ d.disabled = false; }); }
 });
 
 // ----- Bons de Collecte -----
