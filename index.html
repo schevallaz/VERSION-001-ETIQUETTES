@@ -175,6 +175,13 @@
 .carte-aller:hover{background:#f1f5f9;}
 .carte-outil[aria-pressed="true"]{background:var(--accent);color:#fff;border-color:var(--accent);}
 .carte-etiq{font:700 11px/1.1 system-ui,sans-serif;color:#0b2e4f;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #fff;white-space:nowrap;transform:translate(-50%,-50%);pointer-events:none;}
+  /* ==== AFFICHAGE PC / MOBILE — bloc identique dans index.html, livraisons.html, tarifs.html ==== */
+  body.vue-pc .app{max-width:none;padding:14px 28px 60px;}
+  .vue-choix{display:inline-flex;gap:0;border:1px solid var(--line-strong);border-radius:20px;overflow:hidden;background:#fff;font-size:12px;vertical-align:middle;margin:2px 0 8px;}
+  .vue-choix button{border:0;background:none;padding:5px 10px;cursor:pointer;font:inherit;color:var(--ink-soft);}
+  .vue-choix button.on{background:var(--accent);color:#fff;font-weight:700;}
+  @media (max-width:520px){ .vue-choix button span{display:none;} }
+  /* ==== fin AFFICHAGE PC / MOBILE ==== */
 </style>
 </head>
 <body>
@@ -15018,7 +15025,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0165';
+var APP_VERSION = '2026.0166';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
@@ -16015,6 +16022,45 @@ async function resumeSession(user){
 })();
 
 })();
+</script>
+<script>
+// ==== AFFICHAGE PC / MOBILE — bloc identique dans index.html, livraisons.html, tarifs.html ====
+// Auto : grand écran avec souris (au moins 1100 px de large) → affichage PC, pleine largeur ; sinon affichage mobile (colonne centrée).
+// Le choix (Auto / PC / Mobile) est retenu par appareil et vaut pour tous les modules du TMS.
+(function(){
+  var CLE = 'stls-affichage';
+  function choix(){ try{ return localStorage.getItem(CLE) || 'auto'; }catch(e){ return 'auto'; } }
+  function estPC(){
+    var c = choix(); if(c === 'pc') return true; if(c === 'mobile') return false;
+    try{ return window.matchMedia('(min-width:1100px) and (pointer:fine)').matches; }catch(e){ return window.innerWidth >= 1100; }
+  }
+  function appliquer(){
+    var pc = estPC(), c = choix();
+    document.body.classList.toggle('vue-pc', pc);
+    document.body.classList.toggle('vue-mobile', !pc);
+    var box = document.getElementById('vueChoix');
+    if(box) Array.prototype.forEach.call(box.querySelectorAll('button'), function(b){ b.classList.toggle('on', b.getAttribute('data-vue') === c); });
+    try{ window.dispatchEvent(new Event('resize')); }catch(e){}
+  }
+  function installer(){
+    var h = document.querySelector('header.top h1');
+    if(h && !document.getElementById('vueChoix')){
+      var box = document.createElement('span'); box.id = 'vueChoix'; box.className = 'vue-choix'; box.title = 'Affichage : Auto choisit selon l\'écran';
+      box.innerHTML = '<button type="button" data-vue="auto">Auto</button><button type="button" data-vue="pc">🖥<span> PC</span></button><button type="button" data-vue="mobile">📱<span> Mobile</span></button>';
+      box.addEventListener('click', function(ev){
+        var b = ev.target.closest('button'); if(!b) return;
+        try{ localStorage.setItem(CLE, b.getAttribute('data-vue')); }catch(e){}
+        appliquer();
+      });
+      h.parentNode.insertBefore(box, h.nextSibling);   // à côté du titre, pas dedans : le titre peut être réécrit (nom de l'agence)
+    }
+    appliquer();
+  }
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', installer); else installer();
+  try{ window.matchMedia('(min-width:1100px) and (pointer:fine)').addEventListener('change', function(){ if(choix() === 'auto') appliquer(); }); }catch(e){}
+  window.addEventListener('storage', function(ev){ if(ev.key === CLE) appliquer(); });   // choix fait dans un autre onglet du TMS
+})();
+// ==== fin AFFICHAGE PC / MOBILE ====
 </script>
 </body>
 </html>
