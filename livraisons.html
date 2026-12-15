@@ -623,7 +623,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0077';
+var APP_VERSION = '2026.0078';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1744,8 +1744,8 @@ var SUIVI_EVT_NEUTRES = ['lien_ouvert', 'acquittement_modification'];
 // résultat d'un BL d'après les événements : 'livre' | 'echec' | null (une « reprise » annule un échec)
 function suiviResultatBL(b, evs){
   if(b.statut === 'livre') return { etat: 'livre', manuel: true };
-  var fin = evs.filter(function(e){ return e.bl === b.numero && ['livraison_validee', 'echec_confirme', 'reprise_livraison'].indexOf(e.type) >= 0; }).slice(-1)[0];
-  if(!fin || fin.type === 'reprise_livraison') return null;
+  var fin = evs.filter(function(e){ return e.bl === b.numero && ['livraison_validee', 'echec_confirme', 'reprise_livraison', 'remise_tournee'].indexOf(e.type) >= 0; }).slice(-1)[0];
+  if(!fin || fin.type === 'reprise_livraison' || fin.type === 'remise_tournee') return null;
   return { etat: fin.type === 'livraison_validee' ? 'livre' : 'echec', ev: fin };
 }
 function suiviPhase(inst){
@@ -1891,7 +1891,8 @@ function suiviCarteHtml(inst, phase){
         } else dec = r && r.manuel ? '—' : 'Livré';
       }
       return '<tr><td><b>'+escapeHtml(b.numero)+'</b></td><td>'+escapeHtml(b.contremarque||'—')+'</td><td>'+etat+(det ? '<br><small>'+det+'</small>' : '')+'</td>'+(phase === 'retour' ? '<td>'+dec+'</td>' : '')+
-        '<td style="white-space:nowrap;"><button type="button" class="liv-auj" data-suivi-preuves="'+escapeHtml(b.numero)+'" data-instance="'+id+'">🔍 Preuves</button></td></tr>'+
+        '<td style="white-space:nowrap;"><button type="button" class="liv-auj" data-suivi-preuves="'+escapeHtml(b.numero)+'" data-instance="'+id+'">🔍 Preuves</button>'+
+          (inst.statut === 'en_cours' && suiviEnlevementARefaire(inst, b, evs) ? '<br><button type="button" class="liv-auj" data-suivi-relancer="'+escapeHtml(b.numero)+'" data-instance="'+id+'" style="margin-top:4px;color:#c0392b;" title="L\'enlèvement a été clos avant la remise du BL dans la tournée">↺ Refaire l\'enlèvement</button>' : '')+'</td></tr>'+
         '<tr><td colspan="'+(phase === 'retour' ? 5 : 4)+'" style="padding:0;border:0;"><div id="suivi-preuves-'+escapeHtml(b.numero)+'" style="display:none;margin:4px 0 8px;"></div></td></tr>';
     }).join('')+'</tbody></table>';
     h += '<div class="sub">'+nbL+' livré'+(nbL > 1 ? 's' : '')+' · '+nbE+' échec'+(nbE > 1 ? 's' : '')+' · '+(bons.length - nbL - nbE)+' en attente</div>';
@@ -2060,6 +2061,65 @@ function suiviDirecteHtml(inst){
     '</select><button type="button" class="btn ghost" data-suivi-directe="'+id+'" style="width:auto;">➕ Ramasse + livraison</button></div>'+
     '<p class="hint" style="margin:2px 0 0;font-size:12px;">Ajoute l\'enlèvement puis la livraison du client en fin de tournée, avant le retour agence ; le chauffeur est prévenu dans son appli.</p>';
 }
+// remise à zéro côté chauffeur : un événement « remise_tournee » posé sur le BL et sur son lieu d'enlèvement ;
+// l'appli livreur ne tient plus compte de ce qui a été fait avant (enlèvement clos, échec…). L'historique reste entier dans les preuves.
+async function suiviRemiseChauffeur(inst, cles, motif){
+  var col = livreurCol(); if(!col || !inst.lienActif || !cles.length) return;
+  var now = new Date().toISOString(), par = currentIdentity();
+  for(var i = 0; i < cles.length; i++){
+    var id = 'remise_'+Date.now().toString(36)+'_'+i;
+    await col.doc(inst.lienActif).collection('evenements').doc(id).set({ id: id, type: 'remise_tournee', bl: cles[i], motif: motif || '', par: par, dateHeureAppareil: now, source: 'tms' });
+  }
+}
+// clés (BL, lieu d'enlèvement) dont le chauffeur a déjà un historique à effacer pour repartir de zéro
+function suiviClesARemettre(inst, b){
+  var evs = suiviEvents(inst), cles = [];
+  var aPasse = function(k){ var l = evs.filter(function(e){ return e.bl === k; }); return l.length && l[l.length-1].type !== 'remise_tournee'; };
+  if(aPasse(b.numero)) cles.push(b.numero);
+  frLieuxBL(b).forEach(function(l){ if(l !== 'depot' && aPasse(l)) cles.push(l); });
+  return cles;
+}
+// enlèvement d'un BL de livraison directe clos (effectué ou impossible) avant que le BL soit remis dans la tournée
+function suiviEnlevementARefaire(inst, b, evs){
+  if(b.type !== 'collecte' || !b.origineCollecte || b.statut === 'livre') return false;
+  var k = 'collecte_'+b.origineCollecte, l = evs.filter(function(e){ return e.bl === k; }), der = l[l.length-1];
+  if(!der || der.type === 'remise_tournee') return false;
+  var clos = l.filter(function(e){ return e.type === 'enlevement_effectue' || e.type === 'enlevement_impossible'; }).slice(-1)[0];
+  var affLe = (b.affectation && b.affectation.le) || '';
+  return !!clos && !!affLe && String(clos.dateHeureAppareil||'') < affLe;
+}
+// place l'enlèvement juste avant la livraison du BL (s'il ne sert à aucun autre BL de la tournée, il est déplacé)
+function suiviPlacerChargement(inst, b){
+  var et = inst.feuilleRoute.etapes, c = b.origineCollecte, k = 'collecte_'+c;
+  var autres = bonsDeInstance(inst).some(function(x){ return x.numero !== b.numero && frLieuxBL(x).indexOf(k) >= 0; });
+  if(!autres) et = et.filter(function(e){ return !(e.type === 'chargement' && e.collecte === c); });
+  var iL = et.findIndex(function(e){ return e.type === 'livraison' && e.bl === b.numero; });
+  if(!et.some(function(e){ return e.type === 'chargement' && e.collecte === c; })){
+    if(iL < 0) et = et.concat([{ type: 'chargement', collecte: c }]);
+    else et = et.slice(0, iL).concat([{ type: 'chargement', collecte: c }], et.slice(iL));
+  }
+  if(!et.some(function(e){ return e.type === 'livraison' && e.bl === b.numero; })) et = et.concat([{ type: 'livraison', bl: b.numero }]);
+  inst.feuilleRoute.etapes = et;
+}
+async function suiviRelancerEnlevement(instId, numero){
+  var inst = (state.instances||[]).find(function(i){ return i.id === instId; }), b = state.bons.find(function(x){ return x.numero === numero; });
+  if(!inst || !b) return;
+  var c = frCollecte(b.origineCollecte) || {};
+  if(!confirm('Refaire l\'enlèvement chez '+(c.sourceNom||b.origineCollecte)+' puis la livraison du BL '+numero+' ?\n\nLe chauffeur retrouvera la ramasse à faire dans son appli (ce qu\'il avait saisi avant reste dans les preuves).')) return;
+  var par = currentIdentity(), now = new Date().toISOString();
+  if(!inst.feuilleRoute || !Array.isArray(inst.feuilleRoute.etapes) || !inst.feuilleRoute.etapes.length)
+    inst.feuilleRoute = Object.assign({}, inst.feuilleRoute || {}, { etapes: snapshotLivreur(inst, inst.version||0, []).bls.map(function(x){ return { type: 'livraison', bl: x.numero }; }) });
+  suiviPlacerChargement(inst, b);
+  inst.feuilleRoute.majLe = now; inst.feuilleRoute.majPar = par;
+  inst.historique = (inst.historique||[]).concat([{ action: 'enlevement_relance', bls: [numero], collecte: b.origineCollecte, par: par, le: now }]);
+  try{
+    await saveInstance(inst);
+    await suiviRemiseChauffeur(inst, suiviClesARemettre(inst, b), 'Ramasse et livraison remises dans la tournée');
+    await republierSiLien(inst, 'ramasse_directe', numero+' — '+(c.sourceNom||'')+' (à refaire)');
+    banner('Enlèvement du BL '+numero+' remis à faire : le chauffeur est prévenu');
+  }catch(e){ console.error('relance enlèvement', e); banner('Relance impossible ('+((e && e.code)||'erreur')+')'); }
+  renderSuiviTournees();
+}
 async function suiviAjouterRamasseDirecte(instId, numero){
   var inst = (state.instances||[]).find(function(i){ return i.id === instId; }), b = state.bons.find(function(x){ return x.numero === numero; });
   if(!inst || !b){ banner('Tournée ou BL introuvable'); return; }
@@ -2084,10 +2144,9 @@ async function suiviAjouterRamasseDirecte(instId, numero){
     var ordre = snapshotLivreur(inst, inst.version||0, []).bls.map(function(x){ return { type: 'livraison', bl: x.numero }; });
     inst.feuilleRoute = Object.assign({}, inst.feuilleRoute || {}, { etapes: ordre });
   }
-  var ajout = [];
-  if(!inst.feuilleRoute.etapes.some(function(e){ return e.type === 'chargement' && e.collecte === c.numero; })) ajout.push({ type: 'chargement', collecte: c.numero });
-  ajout.push({ type: 'livraison', bl: numero });
-  inst.feuilleRoute.etapes = inst.feuilleRoute.etapes.filter(function(e){ return !(e.type === 'livraison' && e.bl === numero); }).concat(ajout);
+  // livraison en fin de tournée, enlèvement juste avant (un ancien enlèvement de ce BL, resté plus haut, est déplacé)
+  inst.feuilleRoute.etapes = inst.feuilleRoute.etapes.filter(function(e){ return !(e.type === 'livraison' && e.bl === numero); }).concat([{ type: 'livraison', bl: numero }]);
+  suiviPlacerChargement(inst, b);
   inst.feuilleRoute.majLe = now; inst.feuilleRoute.majPar = par;
   if(!ctl.ok) inst.derogations = (inst.derogations||[]).filter(function(x){ return !(x.bl === numero && x.code === 'hors_tournee'); }).concat([{ bl: numero, code: 'hors_tournee', tourneeId: inst.tourneeId, dateTournee: inst.date, motif: 'Ramasse + livraison directe ajoutée en cours de tournée : '+ctl.raisons.join(' ; '), par: par, le: now }]);
   inst.historique = (inst.historique||[]).concat([{ action: 'ajout_ramasse_directe', bls: [numero], collecte: c.numero, par: par, le: now }]);
@@ -2101,6 +2160,8 @@ async function suiviAjouterRamasseDirecte(instId, numero){
     });
     var patch = { tourneeInstanceId: inst.id, tourneeId: inst.tourneeId, tourneeDate: inst.date };
     Object.assign(c, patch); if(fsReady() && collectesColRef) await collectesColRef.doc(c.numero).set(patch, { merge: true });
+    // BL déjà passé dans cette tournée (retiré puis remis) : le chauffeur repart de zéro sur le BL et sur son enlèvement
+    await suiviRemiseChauffeur(inst, suiviClesARemettre(inst, b), 'Ramasse et livraison remises dans la tournée');
     await republierSiLien(inst, 'ramasse_directe', numero+' — '+(c.sourceNom||'')+' → '+(b.contremarque||''));
     banner('Ramasse '+c.numero+' et livraison du BL '+numero+' ajoutées : le chauffeur est prévenu');
   }catch(e){ console.error('ramasse directe', e); banner('Ajout impossible ('+((e && e.code)||'erreur')+')'); }
@@ -2190,6 +2251,8 @@ document.addEventListener('click', function(ev){
     return;
   }
   var ram = ev.target.closest('[data-suivi-ramasse]');
+  var rel = ev.target.closest('[data-suivi-relancer]');
+  if(rel){ rel.disabled = true; suiviRelancerEnlevement(rel.getAttribute('data-instance'), rel.getAttribute('data-suivi-relancer')).finally(function(){ rel.disabled = false; }); return; }
   var dir = ev.target.closest('[data-suivi-directe]');
   if(dir){ var iid2 = dir.getAttribute('data-suivi-directe'), sel2 = document.getElementById('suivi-dir-'+iid2); if(sel2 && sel2.value){ dir.disabled = true; suiviAjouterRamasseDirecte(iid2, sel2.value).finally(function(){ dir.disabled = false; }); } return; }
   if(ram){ var iid = ram.getAttribute('data-suivi-ramasse'), sel = document.getElementById('suivi-ram-'+iid); if(sel && sel.value){ ram.disabled = true; suiviAjouterRamasse(iid, sel.value).finally(function(){ ram.disabled = false; }); } return; }
@@ -4596,6 +4659,16 @@ async function retirerBLDeTournee(numero, motif, opts){
   });
   if(inst){
     inst.historique = (inst.historique||[]).concat([{ action: 'retrait', bl: numero, par: par, le: now, motif: motif||'' }]);
+    // l'enlèvement (livraison directe) qui ne servait qu'à ce BL quitte la feuille de route ; un « retour au dépôt » reste
+    if(inst.feuilleRoute && Array.isArray(inst.feuilleRoute.etapes)){
+      var restants = bonsDeInstance(inst).filter(function(x){ return x.numero !== numero; });
+      frLieuxBL(b).forEach(function(l){
+        if(l === 'depot' || restants.some(function(x){ return frLieuxBL(x).indexOf(l) >= 0; })) return;
+        var cn = l.replace('collecte_', ''), col = frCollecte(cn);
+        if(col && col.destination === 'retour_depot') return;
+        inst.feuilleRoute.etapes = inst.feuilleRoute.etapes.filter(function(e){ return !(e.type === 'chargement' && e.collecte === cn); });
+      });
+    }
     await saveInstance(inst);
     await republierSiLien(inst, 'retrait', numero);
   }
@@ -5768,7 +5841,7 @@ var EVT_LABELS = {
 var ENLEVEMENT_LABELS = { enlevement_effectue: 'Enlèvement effectué', enlevement_impossible: 'Enlèvement impossible',
   marchandise_abimee: 'Marchandise abîmée à l\'enlèvement', photo_avarie_enlevement: 'Photo de l\'avarie',
   colis_manquants: 'Colis manquants à l\'enlèvement', tournee_demarree_livreur: 'Tournée démarrée par le livreur' };
-EVT_LABELS.enlevement_effectue = '📦 Enlèvement effectué'; EVT_LABELS.enlevement_impossible = '🔴 Enlèvement impossible';
+EVT_LABELS.enlevement_effectue = '📦 Enlèvement effectué'; EVT_LABELS.enlevement_impossible = '🔴 Enlèvement impossible'; EVT_LABELS.remise_tournee = '↺ Remis dans la tournée (exploitation)';
 EVT_LABELS.marchandise_abimee = '🟠 Marchandise abîmée signalée'; EVT_LABELS.photo_avarie_enlevement = '📷 Photo de l\'avarie';
 EVT_LABELS.colis_manquants = '🟠 Colis manquants signalés'; EVT_LABELS.tournee_demarree_livreur = '▶ Tournée activée par le chauffeur';
 EVT_LABELS_PDF.enlevement_effectue = 'Enlèvement effectué'; EVT_LABELS_PDF.enlevement_impossible = 'Enlèvement impossible';

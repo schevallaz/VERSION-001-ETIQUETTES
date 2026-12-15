@@ -200,7 +200,7 @@ function sauverCache(){ ls(cleCache(), JSON.stringify({ lien: S.lien, tournee: S
 function lireCache(){ try{ var c = JSON.parse(ls(cleCache())||'null'); return c && c.tournee ? c : null; }catch(e){ return null; } }
 
 // ---------- état d'un BL, déduit des événements ----------
-var EVT_ETAT = { arrivee: 'en_cours', prise_en_charge: 'en_cours', depart_vers_client: 'en_cours', arrivee_client: 'en_cours', livraison_validee: 'livre', echec_confirme: 'echec', reprise_livraison: 'en_cours' };
+var EVT_ETAT = { remise_tournee: 'a_faire', arrivee: 'en_cours', prise_en_charge: 'en_cours', depart_vers_client: 'en_cours', arrivee_client: 'en_cours', livraison_validee: 'livre', echec_confirme: 'echec', reprise_livraison: 'en_cours' };
 var ETAT_LABEL = { a_faire: 'À FAIRE', en_cours: 'EN COURS', livre: 'LIVRÉ', echec: 'ÉCHEC DE LIVRAISON' };
 function etatBL(num){
   var evs = S.events.filter(function(e){ return e.bl===num && EVT_ETAT[e.type]; })
@@ -596,7 +596,12 @@ var echecBrouillon = {}; // motif/commentaire/contacté en cours de saisie, cons
 var MOTIFS_ECHEC = ['Client absent','Client injoignable','Adresse introuvable','Accès impossible','Accès bloqué','Marchandise refusée','Marchandise endommagée','Client demande un report','Problème véhicule','Problème de sécurité',"Temps d'attente trop important",'Autre'];
 
 function idGen(prefix){ return prefix+'_'+deviceId()+'_'+Date.now()+'_'+Math.random().toString(36).slice(2,6); }
-function bonEvents(numero){ return S.events.filter(function(e){ return e.bl===numero; }); }
+// « remise_tournee » (posée par l'exploitation quand un BL ou un enlèvement est remis dans la tournée) : ce qui précède ne compte plus
+function apresRemise(list){
+  var m = null; list.forEach(function(e){ if(e.type==='remise_tournee' && (!m || String(e.dateHeureAppareil||'') > String(m.dateHeureAppareil||''))) m = e; });
+  return m ? list.filter(function(e){ return e.type!=='remise_tournee' && String(e.dateHeureAppareil||'') > String(m.dateHeureAppareil||''); }) : list;
+}
+function bonEvents(numero){ return apresRemise(S.events.filter(function(e){ return e.bl===numero; })); }
 function hasEv(numero, type){ return bonEvents(numero).some(function(e){ return e.type===type; }); }
 function countEv(numero, type){ return bonEvents(numero).filter(function(e){ return e.type===type; }).length; }
 function derniereObs(numero, type){ var evs = bonEvents(numero).filter(function(e){ return e.type===type; }); return evs.length ? evs[evs.length-1] : null; }
@@ -1590,7 +1595,7 @@ var ecranActuel = 'auto';  // 'enlevements' | 'livraisons' — 'auto' choisit se
 
 function cleDemarree(){ return 'stls_livreur_demarree_'+token; }
 function tourneeDemarree(){ return ls(cleDemarree())==='1'; }
-function lieuEvents(lieuKey){ return S.events.filter(function(e){ return e.bl===lieuKey; }); }
+function lieuEvents(lieuKey){ return apresRemise(S.events.filter(function(e){ return e.bl===lieuKey; })); }
 function lieuHasEv(lieuKey, type){ return lieuEvents(lieuKey).some(function(e){ return e.type===type; }); }
 function derniereObsLieu(lieuKey, type){ var evs = lieuEvents(lieuKey).filter(function(e){ return e.type===type; }); return evs.length ? evs[evs.length-1] : null; }
 function lieuAnomalies(lieuKey){ return lieuEvents(lieuKey).filter(function(e){ return e.type==='marchandise_abimee' || e.type==='colis_manquants'; }); }
@@ -1708,7 +1713,7 @@ function decisionAvarie(cle){ return ((S.lien && S.lien.decisionsAvarie) || {})[
 function avariesChargement(){ return S.events.filter(function(e){ return e.type==='marchandise_abimee' && e.blAvarie; }); }
 function avarieDeLigne(p){ return avariesChargement().filter(function(e){ return e.cleLigne===p.cleLigne; }).slice(-1)[0] || null; }
 function avarieDuBL(cle){ return avariesChargement().filter(function(e){ return e.blAvarie===cle; }).slice(-1)[0] || null; }
-function photosLigne(p, type){ return S.events.filter(function(e){ return e.bl===p.cleBL && e.type===type && e.cleLigne===p.cleLigne; }); }
+function photosLigne(p, type){ return apresRemise(S.events.filter(function(e){ return e.bl===p.cleBL; })).filter(function(e){ return e.type===type && e.cleLigne===p.cleLigne; }); }
 function etatLigne(p){
   var dec = decisionAvarie(p.avKey);
   if(dec && dec.decision==='refuse') return 'refuse';
