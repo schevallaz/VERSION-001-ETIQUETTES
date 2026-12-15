@@ -175,6 +175,14 @@
 .carte-aller:hover{background:#f1f5f9;}
 .carte-outil[aria-pressed="true"]{background:var(--accent);color:#fff;border-color:var(--accent);}
 .carte-etiq{font:700 11px/1.1 system-ui,sans-serif;color:#0b2e4f;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #fff;white-space:nowrap;transform:translate(-50%,-50%);pointer-events:none;}
+  /* sous-menus en tuiles (Paramètres, Données de référence) */
+  .stt-tuiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;margin:0 0 14px;}
+  .stt-tuile{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;border:1px solid var(--line-strong);background:#fff;border-radius:12px;padding:12px;cursor:pointer;font:inherit;min-height:74px;}
+  .stt-tuile .ic{font-size:22px;line-height:1;}
+  .stt-tuile .lib{font-weight:700;font-size:13.5px;line-height:1.25;}
+  .stt-tuile:hover{border-color:var(--accent);}
+  .stt-tuile.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset;background:var(--accent-light);}
+  .card.stt-masque{display:none !important;}
   /* ==== AFFICHAGE PC / MOBILE — bloc identique dans index.html, livraisons.html, tarifs.html ==== */
   body.vue-pc .app{max-width:none;padding:14px 28px 60px;}
   .vue-choix{display:inline-flex;gap:0;border:1px solid var(--line-strong);border-radius:20px;overflow:hidden;background:#fff;font-size:12px;vertical-align:middle;margin:2px 0 8px;}
@@ -15025,7 +15033,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0166';
+var APP_VERSION = '2026.0167';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
@@ -16022,6 +16030,72 @@ async function resumeSession(user){
 })();
 
 })();
+</script>
+<script>
+// ==== Sous-menus en tuiles : écrans de Paramètres et Données de référence ====
+// Chaque carte titrée d'un écran devient une tuile ; un clic affiche sa carte, les autres sont masquées.
+// Une carte « ➕ … » ou « Créer … » reste avec la tuile qui la précède (liste + création ensemble).
+// Une carte masquée par l'application (rôle, état) n'a pas de tuile.
+(function(){
+  function ecrans(){ return Array.prototype.slice.call(document.querySelectorAll('.submodule-content[id^="sub-parametres-"], #tab-base')); }
+  function titre(card){ var h = card.querySelector('h2'); return h ? h.textContent.replace(/\s+/g, ' ').trim() : ''; }
+  function groupes(c){
+    var gs = [];
+    Array.prototype.forEach.call(c.children, function(card){
+      if(!card.classList.contains('card') || !card.querySelector('h2')) return;
+      if(!card.querySelector('button,input,select,textarea,table,[id]')) return;   // carte d'introduction (texte seul) : toujours affichée, pas de tuile
+      var t = titre(card);
+      if(gs.length && /^(➕|Créer\b)/.test(t)) gs[gs.length-1].cartes.push(card);
+      else gs.push({ principale: card, cartes: [card] });
+    });
+    return gs;
+  }
+  function visibleParAppli(card){ return card.style.display !== 'none'; }
+  function decouper(t){
+    var m = /^(\S+)\s+(.*)$/.exec(t);
+    if(m && !/[A-Za-zÀ-ÿ0-9]/.test(m[1])) return { ic: m[1], lib: m[2] };
+    return { ic: '▪', lib: t };
+  }
+  function rendre(c){
+    var gs = groupes(c);
+    var barre = c.querySelector(':scope > .stt-tuiles');
+    if(gs.length < 2){ if(barre) barre.remove(); gs.forEach(function(g){ g.cartes.forEach(function(x){ x.classList.remove('stt-masque'); }); }); return; }
+    var vis = gs.map(function(g, i){ return visibleParAppli(g.principale) ? i : -1; }).filter(function(i){ return i >= 0; });
+    var cle = 'stt-'+c.id, sel = -1;
+    try{ sel = parseInt(sessionStorage.getItem(cle), 10); }catch(e){}
+    if(vis.indexOf(sel) < 0) sel = vis.length ? vis[0] : -1;
+    if(!barre){
+      barre = document.createElement('div'); barre.className = 'stt-tuiles';
+      barre.addEventListener('click', function(ev){
+        var b = ev.target.closest('[data-stt]'); if(!b) return;
+        try{ sessionStorage.setItem(cle, b.getAttribute('data-stt')); }catch(e){}
+        rendre(c);
+        var g = groupes(c)[+b.getAttribute('data-stt')]; if(g && g.principale.getBoundingClientRect().top > window.innerHeight * 0.8) g.principale.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+      c.insertBefore(barre, gs[0].principale);
+    }
+    var html = vis.map(function(i){ var d = decouper(titre(gs[i].principale));
+      return '<button type="button" class="stt-tuile'+(i === sel ? ' on' : '')+'" data-stt="'+i+'"><span class="ic">'+d.ic+'</span><span class="lib">'+d.lib.replace(/[&<>"]/g, function(x){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[x]; })+'</span></button>'; }).join('');
+    if(barre.innerHTML !== html) barre.innerHTML = html;
+    gs.forEach(function(g, i){ g.cartes.forEach(function(x){ x.classList.toggle('stt-masque', i !== sel); }); });
+  }
+  var attente = {};
+  function plusTard(c){ if(attente[c.id]) return; attente[c.id] = setTimeout(function(){ attente[c.id] = 0; rendre(c); }, 30); }
+  function installer(){
+    ecrans().forEach(function(c){
+      rendre(c);
+      var obs = new MutationObserver(function(){ plusTard(c); });
+      obs.observe(c, { childList: true });
+      Array.prototype.forEach.call(c.children, function(card){
+        if(!card.classList.contains('card')) return;
+        obs.observe(card, { attributes: true, attributeFilter: ['style'] });
+        var h = card.querySelector('h2'); if(h) obs.observe(h, { childList: true, characterData: true, subtree: true });
+      });
+    });
+  }
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', installer); else installer();
+})();
+// ==== fin sous-menus en tuiles ====
 </script>
 <script>
 // ==== AFFICHAGE PC / MOBILE — bloc identique dans index.html, livraisons.html, tarifs.html ====
