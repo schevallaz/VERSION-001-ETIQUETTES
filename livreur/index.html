@@ -259,7 +259,7 @@ function modifsNonVues(){
   if(v <= vu) return [];
   return (S.tournee.modifications||[]).filter(function(m){ return m.version > vu; });
 }
-var LIB_MODIF = { ajout: 'BL ajouté', retrait: 'BL retiré', modification: 'BL modifié', envoi: 'Tournée envoyée', ordre: 'Ordre de passage modifié', ramasse: 'Ramasse ajoutée sur ton trajet' };
+var LIB_MODIF = { ajout: 'BL ajouté', retrait: 'BL retiré', modification: 'BL modifié', envoi: 'Tournée envoyée', ordre: 'Ordre de passage modifié', ramasse: 'Ramasse ajoutée sur ton trajet', ramasse_directe: 'Ramasse + livraison ajoutées à ta tournée' };
 async function acquitter(){
   var v = S.tournee.version||1;
   ls(cleVue(), String(v));

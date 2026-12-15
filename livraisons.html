@@ -623,7 +623,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0076';
+var APP_VERSION = '2026.0077';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -2034,8 +2034,77 @@ function suiviRetourHtml(inst, evs){
         '</select><button type="button" class="btn ghost" data-suivi-ramasse="'+id+'" style="width:auto;">➕ Ramasse sur le trajet</button></div>'+
         '<p class="hint" style="margin:2px 0 0;font-size:12px;">Ajoutée en fin de tournée, avant le retour agence : le téléphone du chauffeur vibre et la ramasse apparaît dans son appli.</p>';
     } else h += '<p class="hint" style="margin:2px 0 0;font-size:12px;">Pour ajouter une ramasse sur le trajet du chauffeur, crée d\'abord un bon de collecte avec la destination « retour au dépôt ».</p>';
+    h += suiviDirecteHtml(inst);
   }
   return h+'</div>';
+}
+// ---------- ramasse avec livraison directe ajoutée à une tournée en cours ----------
+// BL de livraison directe (créé depuis un bon de collecte) prêt dans la préparation des tournées : complet, validé, non affecté
+function suiviDirectesDispo(inst){
+  return state.bons.filter(function(b){
+    if(b.type !== 'collecte' || !b.origineCollecte || isAffecte(b) || ['annule', 'livre', 'retourne'].indexOf(b.statut) >= 0) return false;
+    var e = eligibiliteBL(b); return e.eligible || e.etape === 'a_traiter';
+  }).sort(function(a, b){
+    var da = bonDateLivraison(a) || '', db2 = bonDateLivraison(b) || '';
+    return (da === inst.date ? 0 : 1) - (db2 === inst.date ? 0 : 1) || da.localeCompare(db2) || a.numero.localeCompare(b.numero);
+  });
+}
+function suiviDirecteHtml(inst){
+  var dispo = suiviDirectesDispo(inst), id = escapeHtml(inst.id);
+  if(!dispo.length) return '<p class="hint" style="margin:6px 0 0;font-size:12px;">Aucune ramasse avec livraison directe prête dans la préparation des tournées.</p>';
+  return '<div class="btn-row" style="gap:6px;align-items:center;margin-top:6px;"><select id="suivi-dir-'+id+'" style="flex:1;padding:7px;border:1px solid var(--line-strong);border-radius:8px;font-size:13px;background:#fff;">'+
+    dispo.map(function(b){
+      var c = frCollecte(b.origineCollecte) || {}, a = b.contremarqueAdresse || {}, d = bonDateLivraison(b);
+      return '<option value="'+escapeHtml(b.numero)+'">'+escapeHtml('BL '+b.numero+' — '+(c.sourceNom||'ramasse')+' → '+(b.contremarque||'')+(a.ville ? ' ('+a.ville+')' : '')+(d ? ' · '+fmtDate(d)+(d !== inst.date ? ' ⚠' : '') : '')+(b.estImperative ? ' · impérative' : ''))+'</option>';
+    }).join('')+
+    '</select><button type="button" class="btn ghost" data-suivi-directe="'+id+'" style="width:auto;">➕ Ramasse + livraison</button></div>'+
+    '<p class="hint" style="margin:2px 0 0;font-size:12px;">Ajoute l\'enlèvement puis la livraison du client en fin de tournée, avant le retour agence ; le chauffeur est prévenu dans son appli.</p>';
+}
+async function suiviAjouterRamasseDirecte(instId, numero){
+  var inst = (state.instances||[]).find(function(i){ return i.id === instId; }), b = state.bons.find(function(x){ return x.numero === numero; });
+  if(!inst || !b){ banner('Tournée ou BL introuvable'); return; }
+  if(inst.statut !== 'en_cours' || !inst.lienActif){ banner('La tournée doit être en cours avec un lien chauffeur actif'); return; }
+  if(isAffecte(b)){ banner('Le BL '+numero+' est déjà dans une tournée'); return; }
+  var c = frCollecte(b.origineCollecte);
+  if(!c){ banner('Bon de collecte '+b.origineCollecte+' introuvable'); return; }
+  // date : le BL doit être livré le jour de la tournée ; une date différente n'est changée qu'avec confirmation (impérative comprise)
+  var d = bonDateLivraison(b);
+  if(d && d !== inst.date){
+    if(!(await trChangerDate(b, inst.date))) return;
+    b = state.bons.find(function(x){ return x.numero === numero; }) || b;
+  }
+  var t = state.tournees.find(function(x){ return x.id === inst.tourneeId; });
+  var ctl = t ? controleBLPourTournee(b, t, inst.date) : { ok: true, raisons: [] };
+  var avert = ctl.ok ? '' : '\n\n⚠ Hors des critères de la tournée :\n• '+ctl.raisons.join('\n• ');
+  var src = c.sourceAdresse || {}, dst = b.contremarqueAdresse || {};
+  if(!confirm('Ajouter à la tournée en cours '+inst.tourneeId+' ('+((inst.livreur||{}).nom||'chauffeur')+') :\n\n1. Ramasse chez '+(c.sourceNom||'?')+(src.ville ? ' ('+src.ville+')' : '')+
+      '\n2. Livraison directe de '+(b.contremarque||'?')+(dst.ville ? ' ('+dst.ville+')' : '')+' — BL '+numero+avert+'\n\nLe chauffeur sera prévenu dans son appli.')) return;
+  var par = currentIdentity(), now = new Date().toISOString();
+  if(!inst.feuilleRoute || !Array.isArray(inst.feuilleRoute.etapes) || !inst.feuilleRoute.etapes.length){
+    var ordre = snapshotLivreur(inst, inst.version||0, []).bls.map(function(x){ return { type: 'livraison', bl: x.numero }; });
+    inst.feuilleRoute = Object.assign({}, inst.feuilleRoute || {}, { etapes: ordre });
+  }
+  var ajout = [];
+  if(!inst.feuilleRoute.etapes.some(function(e){ return e.type === 'chargement' && e.collecte === c.numero; })) ajout.push({ type: 'chargement', collecte: c.numero });
+  ajout.push({ type: 'livraison', bl: numero });
+  inst.feuilleRoute.etapes = inst.feuilleRoute.etapes.filter(function(e){ return !(e.type === 'livraison' && e.bl === numero); }).concat(ajout);
+  inst.feuilleRoute.majLe = now; inst.feuilleRoute.majPar = par;
+  if(!ctl.ok) inst.derogations = (inst.derogations||[]).filter(function(x){ return !(x.bl === numero && x.code === 'hors_tournee'); }).concat([{ bl: numero, code: 'hors_tournee', tourneeId: inst.tourneeId, dateTournee: inst.date, motif: 'Ramasse + livraison directe ajoutée en cours de tournée : '+ctl.raisons.join(' ; '), par: par, le: now }]);
+  inst.historique = (inst.historique||[]).concat([{ action: 'ajout_ramasse_directe', bls: [numero], collecte: c.numero, par: par, le: now }]);
+  try{
+    await saveInstance(inst);
+    var entry = { action: 'affectation', instanceId: inst.id, tourneeId: inst.tourneeId, date: inst.date, par: par, le: now, mode: 'en_cours' };
+    await saveBonPatch(numero, {
+      statut: 'affecte_tournee', tourneeId: inst.tourneeId, tourneeInstanceId: inst.id,
+      affectation: { instanceId: inst.id, tourneeId: inst.tourneeId, date: inst.date, par: par, le: now, mode: 'en_cours' },
+      historiqueAffectations: (b.historiqueAffectations||[]).concat([entry])
+    });
+    var patch = { tourneeInstanceId: inst.id, tourneeId: inst.tourneeId, tourneeDate: inst.date };
+    Object.assign(c, patch); if(fsReady() && collectesColRef) await collectesColRef.doc(c.numero).set(patch, { merge: true });
+    await republierSiLien(inst, 'ramasse_directe', numero+' — '+(c.sourceNom||'')+' → '+(b.contremarque||''));
+    banner('Ramasse '+c.numero+' et livraison du BL '+numero+' ajoutées : le chauffeur est prévenu');
+  }catch(e){ console.error('ramasse directe', e); banner('Ajout impossible ('+((e && e.code)||'erreur')+')'); }
+  refreshAllBonLists(); renderSuiviTournees(); renderTourneesPlanifiees(); if(typeof renderCollecteList === 'function') renderCollecteList();
 }
 async function suiviAjouterRamasse(instId, num){
   var inst = (state.instances||[]).find(function(i){ return i.id === instId; }), c = frCollecte(num);
@@ -2121,6 +2190,8 @@ document.addEventListener('click', function(ev){
     return;
   }
   var ram = ev.target.closest('[data-suivi-ramasse]');
+  var dir = ev.target.closest('[data-suivi-directe]');
+  if(dir){ var iid2 = dir.getAttribute('data-suivi-directe'), sel2 = document.getElementById('suivi-dir-'+iid2); if(sel2 && sel2.value){ dir.disabled = true; suiviAjouterRamasseDirecte(iid2, sel2.value).finally(function(){ dir.disabled = false; }); } return; }
   if(ram){ var iid = ram.getAttribute('data-suivi-ramasse'), sel = document.getElementById('suivi-ram-'+iid); if(sel && sel.value){ ram.disabled = true; suiviAjouterRamasse(iid, sel.value).finally(function(){ ram.disabled = false; }); } return; }
   var val = ev.target.closest('[data-suivi-valider]'); if(val){ val.disabled = true; suiviValiderRetour(val.getAttribute('data-suivi-valider')).finally(function(){ val.disabled = false; }); }
 });
