@@ -380,6 +380,13 @@
     <div class="card">
       <h2>🧾 Bons de Livraison</h2>
       <p class="hint" style="margin:0 0 12px;">Tous les BL : « Modifier » ouvre la gestion complète du BL (informations, contraintes, RDV, validation). La suppression est réservée aux administrateurs : une copie est gardée au journal des suppressions et la marchandise est libérée.</p>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;font-size:13.5px;">
+        <label for="blTabDate" style="margin:0;font-weight:600;">Livraison souhaitée le</label>
+        <input type="date" id="blTabDate" style="padding:7px 9px;border:1px solid var(--line-strong);border-radius:8px;font-size:14px;">
+        <button type="button" class="tour-chip" id="blTabDemain">Demain</button>
+        <button type="button" class="tour-chip" id="blTabTous">Tous les jours</button>
+        <span class="hint" style="font-size:12px;">Les BL sans date restent toujours affichés.</span>
+      </div>
       <div class="field"><input type="text" id="blTabSearch" placeholder="Rechercher : n° BL, destinataire, ville, code postal, n° de commande..."></div>
       <div id="blTabList"></div>
     </div>
@@ -631,7 +638,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0081';
+var APP_VERSION = '2026.0082';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1293,10 +1300,16 @@ function renderBLManagePanel(numero, boxId){
     if(instMaj) await republierSiLien(instMaj, 'modification', numero);
     banner('BL '+numero+' mis à jour — '+(cc.complet?'complet':'incomplet'));
     refreshAllBonLists();
-    renderBLManagePanel(numero, 'bl-panel-'+numero);
+    // on reste sur le même BL, dans le même panneau, positionné sur la facturation
+    if(document.getElementById(boxId)) renderBLManagePanel(numero, boxId);
+    blAllerFacturation(numero);
   });
 }
 
+// place la vue sur la section 💶 Facturation du panneau d'un BL (les actions, dont l'envoi à validation exploitant, sont juste dessous)
+function blAllerFacturation(numero){
+  setTimeout(function(){ var f = document.getElementById('bl-fact-'+numero); if(f) f.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60);
+}
 // suggestions de communes selon le code postal saisi + contrôle en direct de la commune (avertit, ne bloque pas la saisie)
 function wireBlVilleAssist(numero){
   var cpEl = document.getElementById('bl-cp-'+numero), vEl = document.getElementById('bl-ville-'+numero);
@@ -1666,6 +1679,7 @@ document.addEventListener('click', async function(ev){
   var e = ev.target.closest('[data-fact-enreg]');
   if(e){
     var n3 = e.getAttribute('data-numero'), f3 = factBrouillon(n3);
+    var boiteBL = e.closest('[id^="bl-panel-"],[id^="bltab-panel-"]'), boiteId = boiteBL ? boiteBL.id : 'bl-panel-'+n3;
     if(f3.mode !== 'standard'){ f3.caForceHt = null; f3.supplements = []; }   // modes à valeur 0 : aucune taxation supplémentaire
     if(f3.mode !== 'port_paye' && !(f3.mode === 'port_retour' && f3.payeur === 'tiers')) delete f3.tiersPayeur;
     if(f3.mode !== 'port_retour'){ delete f3.articleRepris; delete f3.reglement; delete f3.payeur; }
@@ -1681,7 +1695,8 @@ document.addEventListener('click', async function(ev){
     await saveBonPatch(n3, patch);
     delete factBrouillons[n3];
     refreshAllBonLists();
-    if(document.getElementById('bl-panel-'+n3)) renderBLManagePanel(n3, 'bl-panel-'+n3);
+    if(document.getElementById(boiteId)){ renderBLManagePanel(n3, boiteId); document.getElementById(boiteId).style.display = 'block'; }
+    blAllerFacturation(n3);
     banner(r3.statut === 'bloque' ? 'Facturation enregistrée, encore bloquée : '+r3.raison : 'Facturation du BL '+n3+' enregistrée');
   }
 });
@@ -7396,22 +7411,36 @@ function chipsDocs(cle, nEnCours, nTous){
   return '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">'+[['encours','En cours ('+nEnCours+')'],['tous','Tous ('+nTous+')']].map(function(x){
     return '<button class="tour-chip doc-filtre'+(docFiltre[cle]===x[0]?' active':'')+'" data-doc="'+cle+'" data-f="'+x[0]+'">'+x[1]+'</button>'; }).join('')+'</div>';
 }
+// onglet Bons de Livraison : jour affiché (date souhaitée, J+1 par défaut), lignes développées, panneaux de gestion ouverts
+var blTab = { date: null, developpe: {}, panneau: {} };
+function blTabDateSouhaitee(b){ return b.dateSouhaitee || b.dateLivraisonPrevue || b.dateImperative || ''; }
+function blTabDateChoisie(){
+  if(blTab.date === null){ blTab.date = livIsoAjout(todayIso(), 1); var i = document.getElementById('blTabDate'); if(i) i.value = blTab.date; }
+  return blTab.date;
+}
 function renderBonsTab(){
   var el = document.getElementById('blTabList'); if(!el) return;
-  var q = (document.getElementById('blTabSearch').value||'').trim().toLowerCase(), admin = isAdminUser();
+  var q = (document.getElementById('blTabSearch').value||'').trim().toLowerCase(), admin = isAdminUser(), jour = blTabDateChoisie();
   var tous = state.bons.slice(), enCours = tous.filter(blEnCours);
   var items = (docFiltre.bl==='encours' ? enCours : tous).filter(function(b){
+    var d = blTabDateSouhaitee(b);
+    if(jour && d && d !== jour) return false;   // les BL sans date restent visibles
     if(!q) return true; var a = b.contremarqueAdresse || {};
     return [b.numero, b.contremarque, a.cp, a.ville, b.numeroCommandeEnlevement].join(' ').toLowerCase().indexOf(q) >= 0;
-  }).sort(function(a, b){ return (bonDateLivraison(a)||'9999').localeCompare(bonDateLivraison(b)||'9999') || a.numero.localeCompare(b.numero); });
+  }).sort(function(a, b){ return String(a.contremarque||'').localeCompare(String(b.contremarque||''), 'fr', { sensitivity: 'base' }) || a.numero.localeCompare(b.numero); });
   var h = chipsDocs('bl', enCours.length, tous.length);
+  h += '<div class="hint" style="margin:-4px 0 8px;font-size:12px;">'+(jour ? 'Livraison souhaitée le '+escapeHtml(fmtDateLong(jour))+' et BL sans date' : 'Tous les jours')+' · '+items.length+' BL · tri par client</div>';
+  ['blTabDemain', 'blTabTous'].forEach(function(id){ var x = document.getElementById(id); if(x) x.classList.toggle('active', id === 'blTabTous' ? !jour : jour === livIsoAjout(todayIso(), 1)); });
   if(!items.length){ el.innerHTML = h+'<div class="empty">Aucun bon de livraison dans cette vue</div>'; return; }
   h += items.map(function(b){
-    var st = BL_STATUTS[b.statut] || BL_STATUTS.incomplet, a = b.contremarqueAdresse || {}, n = escapeHtml(b.numero), aff = b.affectation || {};
+    var st = BL_STATUTS[b.statut] || BL_STATUTS.incomplet, a = b.contremarqueAdresse || {}, n = escapeHtml(b.numero), aff = b.affectation || {}, ouvert = !!blTab.developpe[b.numero];
+    var ligne = '<div class="hd" style="align-items:center;"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><span class="nom" style="color:var(--accent);font-weight:700;">BL '+n+'</span> '+
+      '<span style="color:'+st.color+';font-weight:700;font-size:12.5px;">'+st.icon+' '+st.label+'</span> · <strong>'+escapeHtml(b.contremarque||'—')+'</strong> · '+escapeHtml([a.cp, a.ville].filter(Boolean).join(' '))+'</span>'+
+      '<button type="button" class="liv-auj blt-dev" data-n="'+n+'" style="flex:0 0 auto;">'+(ouvert ? '▾ Réduire' : '▸ Développer')+'</button></div>';
+    if(!ouvert) return '<div class="hist-item" style="padding:8px 12px;">'+ligne+'</div>';
     var typeLib = b.type==='emporte' ? 'Emporté' : (b.type==='collecte' ? 'Livraison directe après enlèvement' : (b.ramasseSeule ? 'Ramasse seule le '+fmtDate(b.ramasseSeule.dateRamasse||'')+', livraison depuis le dépôt' : 'Livraison'));
-    return '<div class="hist-item">'+
-      '<div class="hd"><span class="nom" style="color:var(--accent);font-weight:700;">BL '+n+'</span><span style="color:'+st.color+';font-weight:700;font-size:12.5px;">'+st.icon+' '+st.label+'</span></div>'+
-      '<div class="sub"><strong>'+escapeHtml(b.contremarque||'—')+'</strong>'+badgeStatutBL(b)+' · '+escapeHtml([a.cp, a.ville].filter(Boolean).join(' '))+'</div>'+
+    return '<div class="hist-item">'+ligne+
+      (badgeStatutBL(b) ? '<div class="sub">'+badgeStatutBL(b)+'</div>' : '')+
       '<div class="sub">'+typeLib+' · '+(bonDateLivraison(b) ? fmtDate(bonDateLivraison(b)) : 'date à définir')+(b.estImperative ? ' <span style="color:#c0392b;font-weight:600;">· impératif</span>' : '')+' · '+(b.poidsTotal||0).toFixed(1)+' kg · '+(b.nbColisTotal||0)+' colis</div>'+
       (aff.instanceId ? '<div class="sub" style="color:var(--accent);">🚛 Tournée '+escapeHtml(aff.tourneeId||'')+' du '+escapeHtml(fmtDate(aff.date||''))+'</div>' : '')+
       (b.origineCollecte ? '<div class="sub">📦 Issu de la collecte '+escapeHtml(b.origineCollecte)+(b.numeroCommandeEnlevement ? ' · commande '+escapeHtml(b.numeroCommandeEnlevement) : '')+'</div>' : '')+
@@ -7425,13 +7454,23 @@ function renderBonsTab(){
   }).join('');
   if(!admin) h += '<div class="hint" style="margin-top:8px;">La suppression d\'un BL est réservée aux administrateurs.</div>';
   el.innerHTML = h;
+  // panneaux « Modifier » restés ouverts (un enregistrement redessine la liste : le BL reste ouvert)
+  Object.keys(blTab.panneau).forEach(function(num){
+    var box = document.getElementById('bltab-panel-'+num);
+    if(box && blTab.developpe[num]){ renderBLManagePanel(num, 'bltab-panel-'+num); box.style.display = 'block'; }
+  });
 }
 document.getElementById('blTabSearch').addEventListener('input', renderBonsTab);
+document.getElementById('blTabDate').addEventListener('change', function(){ blTab.date = this.value || ''; renderBonsTab(); });
+document.getElementById('blTabDemain').addEventListener('click', function(){ blTab.date = livIsoAjout(todayIso(), 1); document.getElementById('blTabDate').value = blTab.date; renderBonsTab(); });
+document.getElementById('blTabTous').addEventListener('click', function(){ blTab.date = ''; document.getElementById('blTabDate').value = ''; renderBonsTab(); });
 document.getElementById('blTabList').addEventListener('click', function(ev){
   var t = ev.target, f = t.closest('.doc-filtre');
   if(f){ docFiltre.bl = f.getAttribute('data-f'); renderBonsTab(); return; }
+  var dv = t.closest('.blt-dev');
+  if(dv){ var nd = dv.getAttribute('data-n'); if(blTab.developpe[nd]){ delete blTab.developpe[nd]; delete blTab.panneau[nd]; } else blTab.developpe[nd] = true; renderBonsTab(); return; }
   var m = t.closest('.blt-modif'), p = t.closest('.blt-pdf'), s = t.closest('.blt-suppr');
-  if(m){ var n = m.getAttribute('data-n'), box = document.getElementById('bltab-panel-'+n); if(box.style.display==='block'){ box.style.display = 'none'; return; } renderBLManagePanel(n, 'bltab-panel-'+n); box.style.display = 'block'; return; }
+  if(m){ var n = m.getAttribute('data-n'), box = document.getElementById('bltab-panel-'+n); if(box.style.display==='block' && blTab.panneau[n]){ box.style.display = 'none'; delete blTab.panneau[n]; return; } blTab.panneau[n] = true; renderBLManagePanel(n, 'bltab-panel-'+n); box.style.display = 'block'; return; }
   if(p){ var b = state.bons.find(function(x){ return x.numero===p.getAttribute('data-n'); }); if(b) generateBLPdf(b); return; }
   if(s){ supprimerBLs([s.getAttribute('data-n')]).then(renderBonsTab); }
 });
