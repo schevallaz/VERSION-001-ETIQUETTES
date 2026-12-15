@@ -611,19 +611,58 @@ function echecActif(numero){
 
 // la position est toujours relevée à l'instant précis de l'action (maximumAge:0) — jamais la dernière position connue.
 // une position indisponible n'empêche jamais l'action : on enregistre "GPS indisponible" et on continue.
-function relevePosition(){
+// Position GPS : d'abord précise, puis approximative (réseau, plus rapide à l'intérieur), puis la dernière position connue
+// de moins de 10 minutes. La cause d'un échec est gardée sur l'événement (gpsMotif) et affichée au chauffeur si l'accès est bloqué.
+var GPS_MOTIFS = { refuse: 'accès à la position refusé sur le téléphone', delai: 'position non obtenue à temps', indisponible: 'position introuvable (localisation coupée ?)', non_supporte: 'navigateur sans GPS' };
+var gpsDerniere = null, gpsDernierMotif = '';
+function gpsEssai(options, delaiMax){
   return new Promise(function(resolve){
-    if(!navigator.geolocation){ resolve({ indisponible:true, motif:'non supporté' }); return; }
     var fini = false;
-    var timer = setTimeout(function(){ if(!fini){ fini=true; resolve({ indisponible:true, motif:'délai dépassé' }); } }, 12000);
-    navigator.geolocation.getCurrentPosition(function(pos){
-      if(fini) return; fini=true; clearTimeout(timer);
-      resolve({ indisponible:false, latitude:pos.coords.latitude, longitude:pos.coords.longitude, precision:pos.coords.accuracy });
-    }, function(err){
-      if(fini) return; fini=true; clearTimeout(timer);
-      resolve({ indisponible:true, motif: err.message||'refusé' });
-    }, { enableHighAccuracy:true, timeout:11000, maximumAge:0 });
+    var timer = setTimeout(function(){ if(!fini){ fini = true; resolve({ erreur: 'delai' }); } }, delaiMax);
+    try{
+      navigator.geolocation.getCurrentPosition(function(pos){
+        if(fini) return; fini = true; clearTimeout(timer);
+        resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude, precision: pos.coords.accuracy });
+      }, function(err){
+        if(fini) return; fini = true; clearTimeout(timer);
+        resolve({ erreur: err && err.code === 1 ? 'refuse' : (err && err.code === 3 ? 'delai' : 'indisponible') });
+      }, options);
+    }catch(e){ if(!fini){ fini = true; clearTimeout(timer); resolve({ erreur: 'indisponible' }); } }
   });
+}
+async function relevePosition(){
+  if(!navigator.geolocation){ gpsSignaler('non_supporte'); return { indisponible:true, motif:'non_supporte' }; }
+  var r = await gpsEssai({ enableHighAccuracy:true, timeout:9000, maximumAge:30000 }, 10000);
+  if(r.erreur && r.erreur !== 'refuse') r = await gpsEssai({ enableHighAccuracy:false, timeout:6000, maximumAge:300000 }, 7000);
+  if(!r.erreur){
+    gpsDerniere = { latitude:r.latitude, longitude:r.longitude, precision:r.precision, t:Date.now() };
+    gpsSignaler('');
+    return { indisponible:false, latitude:r.latitude, longitude:r.longitude, precision:r.precision };
+  }
+  gpsSignaler(r.erreur);
+  if(r.erreur !== 'refuse' && gpsDerniere && Date.now() - gpsDerniere.t < 10*60*1000){
+    return { indisponible:false, latitude:gpsDerniere.latitude, longitude:gpsDerniere.longitude, precision:gpsDerniere.precision,
+      approchee:true, ageSecondes: Math.round((Date.now() - gpsDerniere.t)/1000) };
+  }
+  return { indisponible:true, motif:r.erreur };
+}
+// bandeau permanent tant que le téléphone bloque la position : le chauffeur sait quoi faire
+function gpsSignaler(motif){
+  gpsDernierMotif = motif || '';
+  var el = document.getElementById('gpsAlerte');
+  if(!el){
+    if(!motif) return;
+    el = document.createElement('div'); el.id = 'gpsAlerte';
+    el.style.cssText = 'position:sticky;top:0;z-index:50;background:#c0392b;color:#fff;padding:10px 12px;font-size:13.5px;line-height:1.4;';
+    document.body.insertBefore(el, document.body.firstChild);
+  }
+  if(!motif){ el.style.display = 'none'; return; }
+  el.style.display = 'block';
+  el.innerHTML = motif === 'refuse'
+    ? '📍 <b>GPS bloqué sur ce téléphone</b> : les preuves partent sans position.<br>'+
+      '<b>Android (Chrome)</b> : touche le cadenas à gauche de l\'adresse › Autorisations › Position › Autoriser. Vérifie aussi Paramètres › Localisation activée.<br>'+
+      '<b>iPhone</b> : Réglages › Confidentialité › Service de localisation activé, puis Safari (ou Chrome) › « Lorsque l\'app est active ». Recharge ensuite la page.'
+    : '📍 <b>GPS : '+GPS_MOTIFS[motif]+'</b>. Vérifie que la localisation du téléphone est activée ; à l\'intérieur, approche-toi d\'une fenêtre.';
 }
 function gpsLigne(pos){
   if(!pos) return '';
@@ -817,7 +856,9 @@ async function enregistrerEvenement(bl, type, extra, photoBase64, signatureBase6
     latitude: pos.indisponible ? null : pos.latitude,
     longitude: pos.indisponible ? null : pos.longitude,
     precision: pos.indisponible ? null : pos.precision,
-    gpsIndisponible: !!pos.indisponible
+    gpsIndisponible: !!pos.indisponible,
+    gpsMotif: pos.indisponible ? (pos.motif || '') : (pos.approchee ? 'derniere_position' : ''),
+    gpsAgeSecondes: pos.approchee ? pos.ageSecondes : null
   });
   var dateHeureAppareil = new Date().toISOString();
   var entry = { id:id, data:data, dateHeureAppareil:dateHeureAppareil, photoBase64:photoBase64||null, signatureBase64:signatureBase64||null };
@@ -1492,7 +1533,8 @@ document.getElementById('app').addEventListener('change', async function(ev){
     if(!base64){ illisibles++; continue; }
     var dernier = { id: idGen(type), dateHeureAppareil: new Date().toISOString(),
       latitude: pos.indisponible ? null : pos.latitude, longitude: pos.indisponible ? null : pos.longitude,
-      precision: pos.indisponible ? null : pos.precision, gpsIndisponible: !!pos.indisponible };
+      precision: pos.indisponible ? null : pos.precision, gpsIndisponible: !!pos.indisponible,
+      gpsMotif: pos.indisponible ? (pos.motif || '') : (pos.approchee ? 'derniere_position' : ''), gpsAgeSecondes: pos.approchee ? pos.ageSecondes : null };
     var extraF = extraPhoto;
     if(type==='ticket_frais' && fi > 0 && extraPhoto){ var nC = ticketsFrais().filter(function(e){ return e.categorie===extraPhoto.categorie; }).length + 1; extraF = Object.assign({}, extraPhoto, { nomFichier: prefixeFrais()+'_'+extraPhoto.categorie+'_'+nC+'.jpg' }); }
     await enregistrerEvenementPhoto(numero, type, dernier, base64, extraF);

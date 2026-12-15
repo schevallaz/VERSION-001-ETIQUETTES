@@ -623,7 +623,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0075';
+var APP_VERSION = '2026.0076';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -5663,9 +5663,12 @@ async function generatePodPdf(numero, events){
   downloadPdf(doc, 'POD_'+b.numero+'.pdf');
   if(podErreurImage) banner('⚠ POD sans images : '+podErreurImage);
 }
+// cause d'une position manquante, telle que relevée par le téléphone du chauffeur (gpsMotif)
+var GPS_MOTIFS_FR = { refuse: 'accès refusé sur le téléphone', delai: 'position non obtenue à temps', indisponible: 'localisation coupée ou introuvable', non_supporte: 'navigateur sans GPS' };
+function gpsIndispoTexte(ev){ return 'GPS indisponible'+(ev && GPS_MOTIFS_FR[ev.gpsMotif] ? ' ('+GPS_MOTIFS_FR[ev.gpsMotif]+')' : ''); }
 function gpsLigneFr(ev, court){
   if(!ev) return '';
-  if(ev.gpsIndisponible || ev.latitude==null) return 'GPS indisponible';
+  if(ev.gpsIndisponible || ev.latitude==null) return gpsIndispoTexte(ev);
   var p = (ev.precision!=null) ? ' (±'+Math.round(ev.precision)+'m)' : '';
   return (court?'':'Position : ')+ev.latitude.toFixed(5)+', '+ev.longitude.toFixed(5)+p;
 }
@@ -5775,7 +5778,7 @@ function fmtDateHeureFr(iso){
   return p(d.getDate())+'/'+p(d.getMonth()+1)+'/'+d.getFullYear()+' '+p(d.getHours())+':'+p(d.getMinutes());
 }
 function preuveHtml(ev){
-  var gps = ev.gpsIndisponible ? '<span style="color:var(--ink-soft);">GPS indisponible</span>' :
+  var gps = ev.gpsIndisponible ? '<span style="color:var(--ink-soft);">'+escapeHtml(gpsIndispoTexte(ev))+'</span>' :
     (ev.latitude!=null ? '<a href="https://www.google.com/maps?q='+ev.latitude+','+ev.longitude+'" target="_blank" rel="noopener" style="color:var(--accent);">📍 '+ev.latitude.toFixed(5)+', '+ev.longitude.toFixed(5)+(ev.precision?' (±'+Math.round(ev.precision)+'m)':'')+'</a>' : '');
   var extra = '';
   if(ev.type==='echec_confirme') extra = '<div class="sub">Motif : '+escapeHtml(ev.motif||'')+(ev.commentaire?' — '+escapeHtml(ev.commentaire):'')+(ev.clientContacte?' · Client contacté':' · Client non contacté')+'</div>';
