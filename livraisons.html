@@ -623,7 +623,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0078';
+var APP_VERSION = '2026.0079';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1805,8 +1805,46 @@ function renderSuiviTournees(){
 // ----- tournées terminées : les événements du chauffeur sont relus une fois (plus d'écoute en direct) -----
 suivi.archive = suivi.archive || {};
 var SUIVI_PHOTOS_TOURNEE = { photo_quai: 'Quai avant chargement', photo_camion: 'Camion chargé', photo_quai_retour: 'Ramasse : quai du dépôt', photo_camion_retour: 'Ramasse : camion au retour', ticket_frais: 'Ticket de frais' };
+// liens perdus (tournée réenregistrée depuis un écran ancien) : retrouvés par leur instanceId, ou rattachés à la main
+async function suiviRetrouverLiens(inst, silencieux){
+  var a = suivi.archive[inst.id] = suivi.archive[inst.id] || { charge: true, evs: [] };
+  a.recherche = 'encours'; if(!silencieux) renderSuiviTournees();
+  var trouves = [];
+  try{
+    var sn = await db.collection('stls_livreur').where('instanceId', '==', inst.id).get();
+    sn.forEach(function(d){ var x = d.data() || {}; if(!x.agence || x.agence === (state.currentAgencyCode||'')) trouves.push(Object.assign({ token: d.id }, x)); });
+    a.recherche = trouves.length ? '' : 'aucun';
+  }catch(e){ a.recherche = (e && e.code === 'permission-denied') ? 'refus' : 'aucun'; console.error('recherche des liens', e); }
+  if(trouves.length) await suiviRattacherLiens(inst, trouves);
+  else if(!silencieux) renderSuiviTournees(); else if(suivi.vue === 'terminees') renderSuiviTournees();
+}
+async function suiviRattacherLiens(inst, liens){
+  var deja = {}; (inst.envois||[]).forEach(function(e){ deja[e.token] = true; });
+  var nv = liens.filter(function(l){ return l.token && !deja[l.token]; }).map(function(l){
+    return { token: l.token, livreurId: l.livreurId||'', livreurNom: l.livreurNom||'', telephone: l.telephone||'', vehicule: l.vehicule||'', creeLe: l.creeLe||'', creePar: l.creePar||'', expireLe: l.expireLe||'', actif: false, recupereLe: new Date().toISOString(), recuperePar: currentIdentity() };
+  });
+  if(!nv.length){ banner('Lien déjà rattaché'); return; }
+  inst.envois = (inst.envois||[]).concat(nv);
+  inst.historique = (inst.historique||[]).concat([{ action: 'liens_recuperes', nb: nv.length, par: currentIdentity(), le: new Date().toISOString() }]);
+  await saveInstance(inst);
+  delete suivi.archive[inst.id];
+  banner(nv.length+' lien(s) chauffeur rattaché(s) à '+inst.tourneeId+' : preuves récupérées');
+  renderSuiviTournees();
+}
+async function suiviRattacherJeton(inst, jeton){
+  jeton = String(jeton||'').trim().replace(/^.*[?#&](t|token|lien)=/, '').replace(/[^A-Za-z0-9_-]/g, '');
+  if(!jeton){ banner('Colle le jeton (ou l\'adresse complète du lien)'); return; }
+  try{
+    var d = await db.collection('stls_livreur').doc(jeton).get();
+    if(!d.exists){ banner('Aucun lien chauffeur avec ce jeton'); return; }
+    var x = d.data() || {};
+    if(x.instanceId && x.instanceId !== inst.id && !confirm('Ce lien a été créé pour la tournée '+(x.tourneeId||x.instanceId)+' du '+(x.date ? fmtDate(x.date) : '?')+', pas pour '+inst.tourneeId+'. Le rattacher quand même ?')) return;
+    await suiviRattacherLiens(inst, [Object.assign({ token: jeton }, x)]);
+  }catch(e){ banner('Lecture du lien impossible ('+((e && e.code)||'erreur')+')'); }
+}
 async function suiviArchiveCharger(liste){
   if(!fsReady()) return;
+  liste.forEach(function(i){ if(!suiviTokens(i).length && !(suivi.archive[i.id] && suivi.archive[i.id].recherche)) suiviRetrouverLiens(i, true); });
   var aLire = liste.filter(function(i){ return !suivi.archive[i.id]; });
   if(!aLire.length) return;
   aLire.forEach(function(i){ suivi.archive[i.id] = { charge: false, evs: [] }; });
@@ -1825,7 +1863,10 @@ function suiviCarteTermineeHtml(inst){
   var a = suivi.archive[inst.id] || { charge: false, evs: [] }, bons = bonsDeInstance(inst), id = escapeHtml(inst.id);
   var h = '<div class="suivi-carte"><div class="hd"><span><b>'+escapeHtml(inst.tourneeId)+'</b> · '+escapeHtml(fmtDateLong(inst.date))+'</span><span>'+bons.length+' BL'+((inst.livreur||{}).nom ? ' · 🧑‍✈️ '+escapeHtml(inst.livreur.nom) : '')+(inst.vehicule ? ' · 🚚 '+escapeHtml(inst.vehicule) : '')+'</span></div>';
   if(inst.terminePar || inst.retourValidePar) h += '<div class="sub" style="color:var(--ink-soft);">🏁 Retour validé par '+escapeHtml(inst.retourValidePar || inst.terminePar)+(inst.retourValideLe || inst.termineLe ? ' le '+escapeHtml(fmtDateHeure(inst.retourValideLe || inst.termineLe)) : '')+'</div>';
-  if(!suiviTokens(inst).length) h += '<div class="sub" style="color:var(--ink-soft);">Tournée jamais envoyée au chauffeur : aucune preuve numérique.</div>';
+  if(!suiviTokens(inst).length) h += '<div class="sub" style="color:var(--ink-soft);">'+(a.recherche === 'encours' ? '🔎 Recherche des liens envoyés au chauffeur…'
+      : (a.recherche === 'refus' ? '⚠ Aucun lien rattaché à cette tournée. La recherche automatique est refusée par les règles Firestore (publier la version 25).' : 'Aucun lien chauffeur rattaché à cette tournée.'))+'</div>'+
+    '<div class="btn-row" style="gap:6px;align-items:center;"><input type="text" id="suivi-jeton-'+id+'" placeholder="Jeton du lien (fin de l\'adresse envoyée au chauffeur)" style="flex:1;padding:7px;border:1px solid var(--line-strong);border-radius:8px;font-size:12.5px;">'+
+    '<button type="button" class="btn ghost" data-suivi-jeton="'+id+'" style="width:auto;">Rattacher</button><button type="button" class="btn ghost" data-suivi-retrouver="'+id+'" style="width:auto;">🔎 Retrouver</button></div>';
   else if(!a.charge) h += '<div class="sub">Chargement des preuves…</div>';
   else if(a.erreur) h += '<div class="sub" style="color:#c0392b;">⚠ Lecture des preuves refusée ('+escapeHtml(a.erreur)+')</div>';
   h += '<table class="fact-tab suivi-tab"><thead><tr><th>BL</th><th>Contremarque</th><th>Résultat</th><th></th></tr></thead><tbody>'+bons.map(function(b){
@@ -2251,6 +2292,12 @@ document.addEventListener('click', function(ev){
     return;
   }
   var ram = ev.target.closest('[data-suivi-ramasse]');
+  var rj = ev.target.closest('[data-suivi-jeton]'), rr = ev.target.closest('[data-suivi-retrouver]');
+  if(rj || rr){
+    var iidJ = (rj||rr).getAttribute(rj ? 'data-suivi-jeton' : 'data-suivi-retrouver'), instJ = (state.instances||[]).find(function(i){ return i.id === iidJ; }); if(!instJ) return;
+    if(rj){ var inp = document.getElementById('suivi-jeton-'+iidJ); suiviRattacherJeton(instJ, inp && inp.value); } else suiviRetrouverLiens(instJ, false);
+    return;
+  }
   var rel = ev.target.closest('[data-suivi-relancer]');
   if(rel){ rel.disabled = true; suiviRelancerEnlevement(rel.getAttribute('data-instance'), rel.getAttribute('data-suivi-relancer')).finally(function(){ rel.disabled = false; }); return; }
   var dir = ev.target.closest('[data-suivi-directe]');
@@ -4589,9 +4636,28 @@ async function saveInstance(inst){
     if(!state.instances.some(function(i){ return i.id === inst.id; })) state.instances.push(inst);
   }
   if(fsReady() && instancesColRef){
+    // la tournée a pu changer ailleurs depuis son chargement (autre onglet, autre poste : lien envoyé, ramasse ajoutée…) :
+    // on garde ce qui n'existe que dans la version enregistrée, pour ne jamais effacer un lien envoyé ni l'historique
+    try{ var cur = await instancesColRef.doc(inst.id).get(); if(cur.exists) instanceFusionnerDistant(inst, cur.data() || {}); }
+    catch(e){ console.error('lecture avant enregistrement de la tournée', e); }
+    delete inst._lienDesactive;
     try{ await instancesColRef.doc(inst.id).set(inst); }
     catch(e){ console.error('Firestore saveInstance error', e); banner('⚠ Enregistrement de la tournée échoué : '+(e.message||e)); }
   }
+}
+function instanceFusionnerDistant(inst, r){
+  var loc = {}; (inst.envois||[]).forEach(function(e){ if(e && e.token) loc[e.token] = true; });
+  var manquants = (r.envois||[]).filter(function(e){ return e && e.token && !loc[e.token]; });
+  if(manquants.length) inst.envois = (inst.envois||[]).concat(manquants).sort(function(a, b){ return String(a.creeLe||'').localeCompare(String(b.creeLe||'')); });
+  if(!inst.lienActif && r.lienActif && !inst._lienDesactive){
+    var e = (inst.envois||[]).find(function(x){ return x.token === r.lienActif; });
+    if(!e || e.actif !== false) inst.lienActif = r.lienActif;
+  }
+  var cle = function(h){ return [h.action, h.le, h.par, h.version||'', h.bl||''].join('|'); }, vus = {};
+  (inst.historique||[]).forEach(function(h){ vus[cle(h)] = true; });
+  var hManq = (r.historique||[]).filter(function(h){ return h && !vus[cle(h)]; });
+  if(hManq.length) inst.historique = (inst.historique||[]).concat(hManq).sort(function(a, b){ return String(a.le||'').localeCompare(String(b.le||'')); });
+  if((r.version||0) > (inst.version||0)) inst.version = r.version;
 }
 
 // contrôle d'un BL vis-à-vis d'une tournée cible et d'une date (jamais d'affectation sans ce contrôle)
@@ -5398,7 +5464,7 @@ async function desactiverLien(inst, motif){
   var now = new Date().toISOString(), par = currentIdentity();
   if(col) await col.doc(token).set({ actif: false, desactiveLe: now, desactivePar: par, motifDesactivation: motif||'' }, { merge: true });
   inst.envois = (inst.envois||[]).map(function(e){ return e.token===token ? Object.assign({}, e, { actif: false, desactiveLe: now, motifDesactivation: motif||'' }) : e; });
-  inst.lienActif = '';
+  inst.lienActif = ''; inst._lienDesactive = true;
   inst.historique = (inst.historique||[]).concat([{ action: 'lien_desactive', par: par, le: now, motif: motif||'' }]);
   await saveInstance(inst);
 }
