@@ -638,7 +638,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0082';
+var APP_VERSION = '2026.0083';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1230,6 +1230,11 @@ function renderBLManagePanel(numero, boxId){
   if(c.siteAPreciser || c.typeSite) html += '<div class="field"><label>Type de site « Autre » : à préciser au RDV</label><input type="text" id="bl-typeSite-'+numero+'" value="'+escapeHtml(c.typeSite||'')+'" maxlength="80" placeholder="ex. gîte, salle des fêtes, chantier…"></div>';
   if(Array.isArray(b.optionsRetenues) && b.optionsRetenues.length) html += '<div style="border:1px solid var(--line-strong);border-radius:9px;padding:8px 10px;margin:8px 0;"><strong>Options retenues</strong> : '+b.optionsRetenues.map(function(t){ return escapeHtml(t); }).join(' · ')+'</div>';
   html += '<div class="field"><label>Contact sur place</label><input type="text" id="bl-contact-'+numero+'" value="'+escapeHtml(c.contactSurPlace||'')+'"></div>';
+  if(blMarchandiseEditable(b)){   // livraison directe : poids et colis viennent de la collecte, modifiables ici
+    html += '<div class="row2"><div class="field"><label>Poids (kg)'+(b.poidsTotal>0 ? '' : ' <span style="color:#c0392b;">à renseigner</span>')+'</label><input type="number" min="0" step="0.1" id="bl-poids-'+numero+'" value="'+(b.poidsTotal>0 ? escapeHtml(String(b.poidsTotal)) : '')+'"></div>'+
+      '<div class="field"><label>Colis'+(b.nbColisTotal>0 ? '' : ' <span style="color:#c0392b;">à renseigner</span>')+'</label><input type="number" min="0" step="1" id="bl-colis-'+numero+'" value="'+(b.nbColisTotal>0 ? escapeHtml(String(b.nbColisTotal)) : '')+'"></div></div>'+
+      '<div class="hint" style="font-size:12px;margin:-4px 0 10px;">Enlèvement '+escapeHtml(b.origineCollecte)+' : la collecte est mise à jour avec ces valeurs.</div>';
+  }
   html += '<div class="row2"><div class="field"><label>Volume</label><input type="text" id="bl-volume-'+numero+'" value="'+escapeHtml(b.volume||'')+'"></div>'+
     '<div class="field"><label>Nature marchandise</label><input type="text" id="bl-nature-'+numero+'" value="'+escapeHtml(b.natureMarchandise||'')+'"></div></div>';
   html += '<div class="field"><label>Email destinataire</label><input type="email" id="bl-email-'+numero+'" value="'+escapeHtml(b.emailDestinataire||'')+'"></div>';
@@ -1290,9 +1295,27 @@ function renderBLManagePanel(numero, boxId){
       tempsMontage: Math.max(0, parseInt(document.getElementById('bl-tmont-'+numero).value, 10) || 0),
       instructions: document.getElementById('bl-instr-'+numero).value.trim()
     };
+    // poids et colis d'une livraison directe : sur la ligne d'enlèvement du BL, et reportés sur la collecte
+    var majCollecte = null;
+    if(blMarchandiseEditable(bCur) && document.getElementById('bl-poids-'+numero)){
+      var pz = parseFloat(String(document.getElementById('bl-poids-'+numero).value).replace(',', '.')) || 0, cz = parseInt(document.getElementById('bl-colis-'+numero).value, 10) || 0;
+      if(pz !== (+bCur.poidsTotal || 0) || cz !== (+bCur.nbColisTotal || 0)){
+        var cmds = (bCur.commandes||[]).length ? bCur.commandes.map(function(cm){ return cm.labelNumber === bCur.origineCollecte ? Object.assign({}, cm, { poids: pz, colis: cz }) : cm; }) : [{ id: '', labelNumber: bCur.origineCollecte, client: '', fournisseur: '', poids: pz, colis: cz, emplacement: '' }];
+        if(!cmds.some(function(cm){ return cm.labelNumber === bCur.origineCollecte; })) cmds = cmds.concat([{ id: '', labelNumber: bCur.origineCollecte, client: '', fournisseur: '', poids: pz, colis: cz, emplacement: '' }]);
+        patch.commandes = cmds;
+        patch.poidsTotal = cmds.reduce(function(sm, cm){ return sm + (parseFloat(cm.poids) || 0); }, 0);
+        patch.nbColisTotal = cmds.reduce(function(sm, cm){ return sm + (parseInt(cm.colis, 10) || 0); }, 0);
+        majCollecte = { poidsEstime: pz, colisEstime: cz, modifieLe: new Date().toISOString(), modifiePar: currentIdentity() };
+      }
+    }
     var tCalc = tempsBL(Object.assign({}, bCur, patch));
     patch.tempsLivraisonMin = tCalc.liv.total; patch.tempsMontageMin = tCalc.montage;   // figés à l'enregistrement, pour les documents
     await saveBonPatch(numero, patch);
+    if(majCollecte){
+      var colM = (state.collectes||[]).find(function(x){ return x.numero === bCur.origineCollecte; });
+      if(colM) Object.assign(colM, majCollecte);
+      try{ if(fsReady() && collectesColRef) await collectesColRef.doc(bCur.origineCollecte).set(majCollecte, { merge: true }); }catch(e){ console.error('collecte poids/colis', e); }
+    }
     var bb = state.bons.find(function(x){ return x.numero===numero; });
     var cc = controlerBL(bb);
     await saveBonPatch(numero, { statut: statutAfterControl(bb) });
@@ -1306,6 +1329,7 @@ function renderBLManagePanel(numero, boxId){
   });
 }
 
+function blMarchandiseEditable(b){ return !!(b && b.type === 'collecte' && b.origineCollecte && ['livre', 'retourne', 'annule'].indexOf(b.statut) < 0); }
 // place la vue sur la section 💶 Facturation du panneau d'un BL (les actions, dont l'envoi à validation exploitant, sont juste dessous)
 function blAllerFacturation(numero){
   setTimeout(function(){ var f = document.getElementById('bl-fact-'+numero); if(f) f.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60);
@@ -8089,6 +8113,11 @@ async function lapCreerTout(btn){
   var manque = lignes.filter(function(l){ return !String(l.nom||'').trim(); });
   if(manque.length){ msg.textContent = 'Nom du client manquant (ligne n°'+manque[0].position+' du '+manque[0].dateFr+').'; return; }
   if(!fsReady()){ msg.textContent = 'Base de données indisponible : import impossible hors connexion.'; return; }
+  var sansMarch = lignes.filter(function(l){ return !(parseFloat(String(l.poids||'').replace(',', '.')) > 0) && !(parseInt(l.colis, 10) > 0); });
+  if(sansMarch.length && !confirm('⚠ '+sansMarch.length+' ligne(s) sans poids ni colis :\n'+sansMarch.slice(0, 12).map(function(l){ return '• '+l.dateFr+' — '+(l.nom||'?')+' ('+l.doc+')'; }).join('\n')+(sansMarch.length > 12 ? '\n…' : '')+
+    '\n\nLeurs BL seront « incomplets » et ne pourront pas partir en tournée tant que le poids ou les colis ne sont pas saisis (dans le BL ou la collecte).\n\nOK : créer quand même · Annuler : revenir compléter')){
+    msg.style.color = 'var(--danger)'; msg.textContent = sansMarch.length+' ligne(s) sans poids ni colis : complète-les avant de créer.'; return;
+  }
   lignes.forEach(function(l){ ['nom','adresse1','cp','ville','tel1','tel2','etage','observations'].forEach(function(k){ l[k] = String(l[k]||'').trim(); }); });
   btn.disabled = true; msg.style.color = ''; msg.textContent = 'Création en cours…';
   var crees = [], erreurs = [], cms = {};
