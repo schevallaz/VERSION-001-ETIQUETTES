@@ -118,6 +118,45 @@
   .suivi-carte{border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px;}
   .suivi-carte .hd{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:14px;margin-bottom:6px;}
   @media (max-width:700px){ .suivi-tuiles{grid-template-columns:1fr 1fr;} }
+  /* panneau « Tournées réalisables » (onglet Tournées) : fixé à droite, tiroir sur écran étroit */
+  .tr-panel{display:none;position:fixed;top:0;right:0;bottom:0;width:370px;background:var(--card);border-left:1px solid var(--line-strong);box-shadow:-6px 0 18px rgba(0,0,0,.06);z-index:40;flex-direction:column;}
+  body.tr-on .tr-panel{display:flex;}
+  .tr-panel .tr-hd{padding:12px 14px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px;}
+  .tr-panel .tr-hd h2{margin:0;font-size:15px;}
+  .tr-panel .tr-corps{overflow:auto;padding:10px 12px 40px;flex:1;}
+  .tr-jour{margin-bottom:14px;}
+  .tr-jour > .tr-jhd{font-weight:700;font-size:13.5px;margin:4px 0 6px;display:flex;justify-content:space-between;gap:6px;}
+  .tr-t{border:1px solid var(--line-strong);border-radius:10px;padding:8px 9px;margin-bottom:7px;background:#fff;font-size:12.5px;line-height:1.45;transition:box-shadow .12s,opacity .12s,background .12s;}
+  .tr-t .tr-tt{display:flex;justify-content:space-between;gap:6px;font-size:13px;}
+  .tr-t .tr-cp{color:var(--ink-soft);font-size:11.5px;}
+  .tr-t .tr-bl{display:flex;justify-content:space-between;align-items:center;gap:6px;border-top:1px dashed var(--line);padding:3px 0;cursor:grab;}
+  .tr-t .tr-bl button{border:0;background:none;color:#c0392b;cursor:pointer;font-size:14px;padding:0 4px;}
+  .tr-t.tr-lock{background:#f6f6f4;}
+  body.tr-dragging .tr-t.tr-ok{box-shadow:0 0 0 3px #1e8e3e;background:#eef8f0;}
+  body.tr-dragging .tr-t.tr-warn{box-shadow:0 0 0 2px #e8792e;}
+  body.tr-dragging .tr-t.tr-lock{opacity:.45;}
+  .tr-t.tr-survol{transform:scale(1.01);}
+  body.tr-dragging #tourAvailList.tr-retour{outline:3px dashed #c0392b;outline-offset:4px;border-radius:10px;}
+  .tr-poignee{cursor:grab;color:var(--ink-soft);font-size:16px;user-select:none;}
+  .hist-item.tr-arme{box-shadow:0 0 0 3px var(--accent);}
+  .tr-fab{display:none;position:fixed;right:12px;bottom:70px;z-index:41;border:0;border-radius:22px;padding:10px 14px;background:var(--accent);color:#fff;font-weight:700;box-shadow:0 4px 12px rgba(0,0,0,.18);cursor:pointer;}
+  .tr-toast{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;background:#1c1c1a;color:#fff;border-radius:10px;padding:10px 14px;z-index:60;font-size:13.5px;display:none;gap:12px;align-items:center;}
+  .tr-toast button{background:none;border:1px solid #fff;color:#fff;border-radius:7px;padding:4px 10px;cursor:pointer;}
+  .tr-dlg .tr-opt{border:1px solid var(--line-strong);border-radius:10px;padding:10px;margin-top:10px;}
+  .tr-dlg .tr-opt h3{margin:0 0 6px;font-size:14px;}
+  .tr-dlg .tr-ligne{display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid var(--line);padding:6px 0;font-size:13px;}
+  .tr-dlg .tr-ligne:first-of-type{border-top:0;}
+  .tr-dlg .tr-dates{display:flex;flex-wrap:wrap;gap:6px;}
+  .tr-dlg .tr-dates button{border:1px solid var(--line-strong);background:#fff;border-radius:8px;padding:6px 9px;cursor:pointer;font-size:12.5px;text-align:left;}
+  .tr-dlg .tr-dates button:hover{border-color:var(--accent);}
+  @media (min-width:1180px){
+    body.tr-on .app{margin-left:max(12px, calc((100vw - 760px - 390px) / 2));margin-right:390px;}
+  }
+  @media (max-width:1179px){
+    body.tr-on .tr-fab{display:block;}
+    body.tr-on .tr-panel{transform:translateX(105%);transition:transform .2s;}
+    body.tr-on.tr-tiroir .tr-panel{transform:none;}
+  }
   .derog-code{border:2px solid var(--accent);background:#eef6f3;border-radius:12px;padding:14px;margin-bottom:12px;text-align:center;}
   .derog-code .chiffres{font-size:38px;font-weight:800;letter-spacing:6px;margin:6px 0;font-variant-numeric:tabular-nums;}
   .derog-dem{border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px;}
@@ -467,6 +506,15 @@
   <div id="navMoteurVersion" class="hint" style="text-align:center;margin:18px 0 8px;font-size:11px;"></div>
 
 </div>
+<aside class="tr-panel" id="trPanel" aria-label="Tournées réalisables">
+  <div class="tr-hd"><h2>🗓 Tournées réalisables</h2><button type="button" class="btn ghost" id="trFermer" style="width:auto;padding:4px 10px;" title="Fermer le panneau">✕</button></div>
+  <div class="tr-corps" id="trCorps"></div>
+</aside>
+<button type="button" class="tr-fab" id="trOuvrir">🗓 Tournées réalisables</button>
+<div class="tr-toast" id="trToast"></div>
+<div id="trDlg" style="display:none;position:fixed;inset:0;z-index:58;background:rgba(0,0,0,.35);align-items:flex-start;justify-content:center;padding:30px 12px;overflow:auto;">
+  <div class="card" style="max-width:560px;width:100%;margin:0;"></div>
+</div>
 <div id="livCarteOv" style="display:none;position:fixed;inset:0;z-index:60;background:#fff;flex-direction:column;">
   <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--line);">
     <button type="button" class="liv-fl" data-livcartepas="-1" title="Période précédente">‹</button>
@@ -575,7 +623,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0073';
+var APP_VERSION = '2026.0074';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -2013,6 +2061,298 @@ document.addEventListener('click', function(ev){
 });
 document.addEventListener('change', function(ev){ var n = ev.target.getAttribute && ev.target.getAttribute('data-suivi-echec'); if(n) suivi.choixEchec[n] = ev.target.value; });
 
+// ---------- Tournées réalisables : panneau de droite, préparation des tournées par glisser-déposer ----------
+// Une tournée est proposée pour un jour si elle est active, roule ce jour-là et dessert le code postal d'au moins un BL à placer
+// de ce jour (ou si elle est déjà planifiée ce jour-là). Les compatibilités reprennent les contrôles existants
+// (controleBLPourTournee / evaluerTournee) : jour, créneau du RDV, code postal, commune, disponibilité de la marchandise.
+// Une date impérative n'est jamais modifiée sans action explicite (option « Modifier la date », avec confirmation).
+var tr = { drag: null, arme: null, tous: {}, dernier: null };
+function trMesBons(){   // BL à placer : éligibles, ou sans tournée compatible mais complets, validés et non affectés (solutions proposées)
+  return state.bons.filter(function(b){
+    if(['annule', 'livre', 'retourne'].indexOf(b.statut) >= 0 || b.type === 'emporte' || isAffecte(b)) return false;
+    var e = eligibiliteBL(b);
+    return e.eligible || (e.etape === 'a_traiter' && !!(b.contremarqueAdresse||{}).cp && !!bonDateLivraison(b));
+  });
+}
+function trPlacable(b, e){ return e.eligible || (e.etape === 'a_traiter' && !!(b.contremarqueAdresse||{}).cp && !!bonDateLivraison(b)); }
+function trJourKey(d){ var x = new Date(d+'T00:00:00'); return isNaN(x.getTime()) ? null : JS_DAY_TO_KEY[x.getDay()]; }
+function trInstance(t, d){ var id = instanceIdOf(t.id, d); return state.instances.find(function(i){ return i.id === id; }) || null; }
+function trCps(t){ var v = {}; tourneeZones(t).forEach(function(z){ v[z.cp] = 1; }); return Object.keys(v).sort(); }
+function trCreneau(t){ return (TOURNEE_TYPE_LABELS[t.type] || t.type || '')+' '+(t.heureDebut||'')+'–'+(t.heureFin||''); }
+// BL comme s'il n'était affecté nulle part : sert à juger un déplacement d'une tournée à une autre
+function trLibre(b){ return Object.assign({}, b, { statut: b.statut === 'affecte_tournee' ? 'valide_pour_tournee' : b.statut, affectation: null, tourneeId: '', tourneeInstanceId: '' }); }
+
+function trRender(){
+  var el = document.getElementById('trCorps'); if(!el) return;
+  var auj = todayIso(), bons = trMesBons(), parDate = {};
+  bons.forEach(function(b){ var d = bonDateLivraison(b); if(d && d >= auj) (parDate[d] = parDate[d] || []).push(b); });
+  var lim = livIsoAjout(auj, 14);
+  state.instances.forEach(function(i){ if(i.date >= auj && i.date <= lim && ['brouillon', 'preparation', 'validee'].indexOf(i.statut) >= 0) parDate[i.date] = parDate[i.date] || []; });
+  var dates = Object.keys(parDate).sort();
+  var sansDate = bons.filter(function(b){ var d = bonDateLivraison(b); return !d || d < auj; }).length;
+  if(!dates.length){ el.innerHTML = '<div class="hint">Aucun BL à placer ni tournée planifiée dans les 15 prochains jours.</div>'; return; }
+  var h = '<p class="hint" style="margin:0 0 10px;font-size:12px;">Glisse un BL de la liste sur une tournée (sur tablette : bouton 🗓 du BL, puis touche la tournée). Pendant le glisser, les tournées compatibles sont en vert.</p>';
+  if(sansDate) h += '<div class="sub" style="color:#e8792e;margin-bottom:8px;">⚠ '+sansDate+' BL à placer avec une date passée : à replanifier</div>';
+  dates.forEach(function(d){
+    var jk = trJourKey(d), aPlacer = parDate[d];
+    var actives = state.tournees.filter(function(t){ return t.statut === 'active' && jk && t[jk]; });
+    var lignes = actives.map(function(t){
+      var inst = trInstance(t, d), compat = aPlacer.filter(function(b){ return evaluerTournee(b, t, d).ok; }).length;
+      return { t: t, inst: inst, compat: compat, montre: !!inst || compat > 0 };
+    });
+    // une tournée déjà planifiée ce jour-là mais plus active ou plus prévue ce jour reste visible (elle porte des BL)
+    state.instances.forEach(function(i){
+      if(i.date !== d || i.statut === 'annulee' || lignes.some(function(x){ return x.t.id === i.tourneeId; })) return;
+      var t = state.tournees.find(function(x){ return x.id === i.tourneeId; }); if(t) lignes.push({ t: t, inst: i, compat: 0, montre: true });
+    });
+    lignes.sort(function(a, b){ return String(a.t.heureDebut||'').localeCompare(String(b.t.heureDebut||'')) || a.t.id.localeCompare(b.t.id); });
+    var visibles = lignes.filter(function(x){ return x.montre || tr.tous[d]; }), cachees = lignes.length - lignes.filter(function(x){ return x.montre; }).length;
+    h += '<div class="tr-jour"><div class="tr-jhd"><span>'+escapeHtml(fmtDateLong(d))+'</span><span style="font-weight:400;color:var(--ink-soft);">'+aPlacer.length+' BL à placer</span></div>';
+    if(!visibles.length) h += '<div class="sub" style="color:#c0392b;">Aucune tournée active ne dessert les BL de ce jour</div>';
+    h += visibles.map(function(x){ return trCarteHtml(x.t, d, x.inst, x.compat); }).join('');
+    if(cachees) h += '<button type="button" class="btn ghost" data-tr-tous="'+d+'" style="width:100%;padding:5px;font-size:12px;">'+(tr.tous[d] ? 'Masquer les autres tournées du jour' : 'Afficher les '+cachees+' autres tournées actives ce jour')+'</button>';
+    h += '</div>';
+  });
+  el.innerHTML = h;
+}
+function trCarteHtml(t, d, inst, compat){
+  var bons = inst ? bonsDeInstance(inst) : [], lock = inst && !instanceModifiable(inst), cps = trCps(t);
+  var kg = bons.reduce(function(s, b){ return s + (b.poidsTotal||0); }, 0);
+  var equipe = inst ? (typeof equipeMembres === 'function' ? equipeMembres(inst).filter(function(m){ return m && m.nom; }).map(function(m){ return m.nom; }) : []) : [];
+  var chauffeur = (inst && inst.livreur && inst.livreur.nom) ? [inst.livreur.nom] : equipe;
+  var h = '<div class="tr-t'+(lock ? ' tr-lock' : '')+'" data-tr-t="'+escapeHtml(t.id)+'" data-tr-d="'+d+'">'+
+    '<div class="tr-tt"><b>'+escapeHtml(t.id)+'</b><span>'+escapeHtml(trCreneau(t))+'</span></div>'+
+    '<div class="tr-cp" title="'+escapeHtml(cps.join(', '))+'">Secteur : '+escapeHtml(cps.slice(0, 10).join(', ') || '—')+(cps.length > 10 ? ' +'+(cps.length-10) : '')+'</div>'+
+    '<div class="sub" style="font-size:12px;">'+(chauffeur.length ? '🧑‍✈️ '+escapeHtml(chauffeur.join(', ')) : '<span style="color:var(--ink-soft);">Chauffeur non affecté</span>')+
+      (inst && inst.vehicule ? ' · 🚚 '+escapeHtml(inst.vehicule) : '')+'</div>'+
+    '<div class="sub" style="font-size:12px;"><b>'+bons.length+'</b> position'+(bons.length > 1 ? 's' : '')+' affectée'+(bons.length > 1 ? 's' : '')+(bons.length ? ' · '+kg.toFixed(0)+' kg' : '')+
+      (compat ? ' · <span style="color:#1e8e3e;">'+compat+' BL compatible'+(compat > 1 ? 's' : '')+' à placer</span>' : '')+
+      (inst ? ' · '+escapeHtml((INSTANCE_STATUTS[inst.statut]||{}).label || inst.statut) : ' · <span style="color:var(--ink-soft);">non planifiée</span>')+(lock ? ' 🔒' : '')+'</div>';
+  h += bons.map(function(b){
+    var adr = b.contremarqueAdresse || {}, dg = inst && (inst.derogations||[]).some(function(x){ return x.bl === b.numero && x.code === 'hors_tournee'; });
+    return '<div class="tr-bl"'+(lock ? '' : ' draggable="true" data-tr-bl="'+escapeHtml(b.numero)+'"')+' title="'+(lock ? 'Tournée validée : retrait depuis la carte de la tournée' : 'Glisser vers la liste pour retirer')+'">'+
+      '<span>'+(lock ? '' : '⠿ ')+'BL '+escapeHtml(b.numero)+' · '+escapeHtml(b.contremarque||'—')+' <span style="color:var(--ink-soft);">'+escapeHtml(adr.cp||'')+'</span>'+(b.estImperative ? ' <span style="color:#c0392b;">🔴</span>' : '')+(dg ? ' <span title="Affectation autorisée hors tournée" style="color:#e8792e;">🟠</span>' : '')+'</span>'+
+      (lock ? '' : '<button type="button" data-tr-retirer="'+escapeHtml(b.numero)+'" title="Retirer de la tournée">✕</button>')+'</div>';
+  }).join('');
+  return h+'</div>';
+}
+
+// ----- glisser-déposer -----
+function trSurligner(b){
+  var libre = trLibre(b);
+  document.body.classList.add('tr-dragging');
+  Array.prototype.forEach.call(document.querySelectorAll('.tr-t'), function(el){
+    el.classList.remove('tr-ok', 'tr-warn');
+    if(el.classList.contains('tr-lock')) return;
+    var t = state.tournees.find(function(x){ return x.id === el.getAttribute('data-tr-t'); }), d = el.getAttribute('data-tr-d');
+    var deja = b.affectation && b.affectation.instanceId === instanceIdOf(t.id, d);
+    el.classList.add(!deja && t && controleBLPourTournee(libre, t, d).ok ? 'tr-ok' : 'tr-warn');
+  });
+}
+function trFinDrag(){
+  document.body.classList.remove('tr-dragging');
+  Array.prototype.forEach.call(document.querySelectorAll('.tr-t, #tourAvailList'), function(el){ el.classList.remove('tr-ok', 'tr-warn', 'tr-survol', 'tr-retour'); });
+  tr.drag = null;
+}
+document.addEventListener('dragstart', function(ev){
+  var src = ev.target.closest && ev.target.closest('[data-tr-drag],[data-tr-bl]'); if(!src) return;
+  var n = src.getAttribute('data-tr-drag') || src.getAttribute('data-tr-bl'), b = state.bons.find(function(x){ return x.numero === n; }); if(!b) return;
+  tr.drag = { numero: n, depuis: src.hasAttribute('data-tr-bl') ? 'tournee' : 'liste' };
+  try{ ev.dataTransfer.setData('text/plain', n); ev.dataTransfer.effectAllowed = 'move'; }catch(e){}
+  trSurligner(b);
+  if(tr.drag.depuis === 'tournee'){ var l = document.getElementById('tourAvailList'); if(l) l.classList.add('tr-retour'); }
+});
+document.addEventListener('dragend', trFinDrag);
+document.addEventListener('dragover', function(ev){
+  if(!tr.drag) return;
+  var t = ev.target.closest && ev.target.closest('.tr-t');
+  if(t && !t.classList.contains('tr-lock')){ ev.preventDefault(); t.classList.add('tr-survol'); return; }
+  if(tr.drag.depuis === 'tournee' && ev.target.closest && ev.target.closest('#tourAvailList')) ev.preventDefault();
+});
+document.addEventListener('dragleave', function(ev){ var t = ev.target.closest && ev.target.closest('.tr-t'); if(t) t.classList.remove('tr-survol'); });
+document.addEventListener('drop', function(ev){
+  if(!tr.drag) return;
+  var d = tr.drag, t = ev.target.closest && ev.target.closest('.tr-t');
+  if(t && !t.classList.contains('tr-lock')){ ev.preventDefault(); trFinDrag(); trDeposer(d.numero, t.getAttribute('data-tr-t'), t.getAttribute('data-tr-d')); return; }
+  if(d.depuis === 'tournee' && ev.target.closest && ev.target.closest('#tourAvailList')){ ev.preventDefault(); trFinDrag(); trRetirer(d.numero); }
+});
+document.addEventListener('click', function(ev){
+  if(!ev.target.closest) return;
+  var x;
+  if((x = ev.target.closest('[data-tr-tous]'))){ var dd = x.getAttribute('data-tr-tous'); tr.tous[dd] = !tr.tous[dd]; trRender(); return; }
+  if((x = ev.target.closest('[data-tr-retirer]'))){ trRetirer(x.getAttribute('data-tr-retirer')); return; }
+  if((x = ev.target.closest('[data-tr-armer]'))){
+    var n = x.getAttribute('data-tr-armer');
+    tr.arme = tr.arme === n ? null : n;
+    Array.prototype.forEach.call(document.querySelectorAll('#tourAvailList .hist-item'), function(h){ h.classList.toggle('tr-arme', !!tr.arme && h.getAttribute('data-tr-drag') === tr.arme); });
+    if(tr.arme){ var b = state.bons.find(function(y){ return y.numero === n; }); if(b) trSurligner(b); document.body.classList.add('tr-tiroir'); banner('Touche la tournée où placer le BL '+n); }
+    else trFinDrag();
+    return;
+  }
+  if((x = ev.target.closest('[data-tr-solutions]'))){ var b2 = state.bons.find(function(y){ return y.numero === x.getAttribute('data-tr-solutions'); }); if(b2) trDialogue(b2, {}); return; }
+  if(tr.arme && (x = ev.target.closest('.tr-t')) && !ev.target.closest('button,[data-tr-bl]')){
+    if(x.classList.contains('tr-lock')){ banner('Tournée validée : on ne peut plus y ajouter de BL'); return; }
+    var na = tr.arme; tr.arme = null; trFinDrag();
+    Array.prototype.forEach.call(document.querySelectorAll('.hist-item.tr-arme'), function(h){ h.classList.remove('tr-arme'); });
+    trDeposer(na, x.getAttribute('data-tr-t'), x.getAttribute('data-tr-d'));
+    return;
+  }
+  if(ev.target.closest('#trOuvrir')){ document.body.classList.toggle('tr-tiroir'); return; }
+  if(ev.target.closest('#trFermer')){ document.body.classList.remove('tr-tiroir'); return; }
+});
+
+async function trDeposer(n, tid, d){
+  var b = state.bons.find(function(x){ return x.numero === n; }), t = state.tournees.find(function(x){ return x.id === tid; });
+  if(!b || !t) return;
+  if(b.affectation && b.affectation.instanceId === instanceIdOf(tid, d)) return;
+  var c = controleBLPourTournee(trLibre(b), t, d);
+  if(c.ok) return trAffecter(b, t, d, null);
+  trDialogue(b, { t: t, d: d, raisons: c.raisons });
+}
+// affecte un BL (en le retirant d'abord de son ancienne tournée : un BL n'est jamais dans deux tournées)
+async function trAffecter(b, t, d, derog){
+  var n = b.numero, ancien = b.affectation && b.affectation.instanceId;
+  if(ancien){
+    var ai = state.instances.find(function(i){ return i.id === ancien; });
+    if(ai && !instanceModifiable(ai)){ banner('Le BL '+n+' est dans une tournée validée : retrait impossible ici'); return false; }
+    if(!confirm('Déplacer le BL '+n+' de la tournée '+(b.tourneeId||ancien)+' vers '+t.id+' du '+fmtDate(d)+' ?')) return false;
+    if(!(await trRetirer(n, true))) return false;
+    b = state.bons.find(function(x){ return x.numero === n; }) || b;
+  }
+  var id = await construireTournee([b], t, d, { mode: 'glisser' });
+  if(!id) return false;
+  if(derog){
+    var inst = state.instances.find(function(i){ return i.id === id; });
+    if(inst){
+      inst.derogations = (inst.derogations||[]).filter(function(x){ return !(x.bl === n && x.code === 'hors_tournee'); }).concat([derog]);
+      await saveInstance(inst);
+    }
+  }
+  refreshAllBonLists();
+  trToast('BL '+n+' → '+t.id+' du '+fmtDate(d), function(){ trRetirer(n, false, 'Annulation de l\'affectation'); });
+  return true;
+}
+async function trRetirer(n, silencieux, motif){
+  var b = state.bons.find(function(x){ return x.numero === n; }); if(!b || !b.affectation) return false;
+  var inst = state.instances.find(function(i){ return i.id === b.affectation.instanceId; });
+  if(inst && !instanceModifiable(inst)){ banner('Tournée « '+((INSTANCE_STATUTS[inst.statut]||{}).label||inst.statut)+' » : retrait impossible ici'); return false; }
+  if(inst) inst.derogations = (inst.derogations||[]).filter(function(x){ return x.bl !== n; });   // ses dérogations partent avec lui (sauvegardées par le retrait)
+  var ok = await retirerBLDeTournee(n, motif || 'Retiré depuis le panneau Tournées réalisables');
+  if(ok && !silencieux){ refreshAllBonLists(); banner('BL '+n+' retiré de la tournée'); }
+  return ok;
+}
+var trToastMin = null;
+function trToast(msg, annuler){
+  var el = document.getElementById('trToast');
+  el.innerHTML = '<span>✓ '+escapeHtml(msg)+'</span>'+(annuler ? '<button type="button" id="trAnnuler">Annuler</button>' : '');
+  el.style.display = 'flex';
+  if(annuler) document.getElementById('trAnnuler').onclick = function(){ el.style.display = 'none'; annuler(); };
+  clearTimeout(trToastMin); trToastMin = setTimeout(function(){ el.style.display = 'none'; }, 9000);
+}
+
+// ----- boîte de dialogue : tournée incompatible, ou date impérative sans tournée active -----
+function trProchainesDates(b){
+  var out = [], dep = todayIso();
+  if(b.disponibleLe && b.disponibleLe > dep) dep = b.disponibleLe;
+  for(var k = 0; k < 60 && out.length < 10; k++){
+    var d = livIsoAjout(dep, k), ts = state.tournees.filter(function(t){ return evaluerTournee(b, t, d).ok; });
+    if(ts.length && d !== bonDateLivraison(b)) out.push({ d: d, ts: ts });
+  }
+  return out;
+}
+function trDialogue(b, ctx){
+  var adr = b.contremarqueAdresse || {}, cp = String(adr.cp||'').trim(), dBl = bonDateLivraison(b), jk = dBl ? trJourKey(dBl) : null;
+  var libre = trLibre(b);
+  var secteur = state.tournees.filter(function(t){ return tourneeZones(t).some(function(z){ return z.cp === cp; }); });
+  var compatJour = secteur.filter(function(t){ return dBl && controleBLPourTournee(libre, t, dBl).ok; });
+  var secteurKo = secteur.filter(function(t){ return compatJour.indexOf(t) < 0; });
+  var activesJour = state.tournees.filter(function(t){ return t.statut === 'active' && jk && t[jk] && secteur.indexOf(t) < 0; });
+  var dates = trProchainesDates(b);
+  var h = '<div class="tr-dlg"><h2 style="margin:0 0 4px;font-size:16px;">BL '+escapeHtml(b.numero)+' — '+escapeHtml(b.contremarque||'—')+'</h2>'+
+    '<div class="sub">'+escapeHtml([cp, adr.ville].filter(Boolean).join(' '))+' · '+(dBl ? 'livraison le '+escapeHtml(fmtDateLong(dBl)) : 'sans date')+(b.estImperative ? ' <b style="color:#c0392b;">· DATE IMPÉRATIVE</b>' : '')+'</div>';
+  if(ctx.t) h += '<div class="sub" style="color:#c0392b;margin-top:6px;font-weight:600;">⚠ '+escapeHtml(ctx.t.id)+' du '+escapeHtml(fmtDate(ctx.d))+' n\'est pas compatible :</div>'+
+    (ctx.raisons||[]).map(function(r){ return '<div class="sub" style="color:#c0392b;">• '+escapeHtml(r)+'</div>'; }).join('');
+  else if(b.estImperative) h += '<div class="sub" style="color:#c0392b;margin-top:6px;font-weight:600;">⚠ Aucune tournée active ne dessert le '+escapeHtml(cp)+' le '+escapeHtml(dBl ? fmtDateLong(dBl) : '?')+'. Choisis une solution :</div>';
+  if(compatJour.length) h += '<div class="tr-opt" style="border-color:#1e8e3e;"><h3>🟢 Tournées compatibles le '+escapeHtml(fmtDate(dBl))+'</h3>'+compatJour.map(function(t){
+    return '<div class="tr-ligne"><span><b>'+escapeHtml(t.id)+'</b> · '+escapeHtml(trCreneau(t))+'</span><button type="button" class="btn accent" data-trd-ok="'+escapeHtml(t.id)+'" style="width:auto;padding:5px 10px;">Affecter</button></div>';
+  }).join('')+'</div>';
+  // 1. modifier la date
+  h += '<div class="tr-opt"><h3>1. 📅 Modifier la date de livraison</h3>';
+  h += dates.length ? '<div class="sub" style="margin-bottom:6px;">Prochains jours où une tournée dessert le '+escapeHtml(cp)+' :</div><div class="tr-dates">'+dates.map(function(x){
+      return '<button type="button" data-trd-date="'+x.d+'"><b>'+escapeHtml(fmtDateLong(x.d))+'</b><br><small>'+escapeHtml(x.ts.map(function(t){ return t.id; }).join(', '))+'</small></button>';
+    }).join('')+'</div>'+(b.estImperative ? '<div class="sub" style="color:#c0392b;margin-top:6px;">La date impérative ne sera changée qu\'après ta confirmation (date convenue avec le client).</div>' : '')
+    : '<div class="sub" style="color:var(--ink-soft);">Aucune tournée active ne dessert le '+escapeHtml(cp)+' dans les 60 prochains jours.</div>';
+  h += '</div>';
+  // 2. tournée du secteur, même si elle ne roule pas ce jour-là
+  h += '<div class="tr-opt"><h3>2. 🗺 Tournée du secteur '+escapeHtml(cp)+'</h3>';
+  h += secteurKo.length ? '<div class="sub" style="margin-bottom:4px;">Affectation le '+escapeHtml(dBl ? fmtDate(dBl) : '?')+' malgré l\'incompatibilité (la date du BL ne change pas) :</div>'+secteurKo.map(function(t){
+      var ev = dBl ? evaluerTournee(b, t, dBl) : { message: 'date manquante' };
+      return '<div class="tr-ligne"><span><b>'+escapeHtml(t.id)+'</b> · '+escapeHtml(trCreneau(t))+(t.statut !== 'active' ? ' <span style="color:#c0392b;">(inactive)</span>' : '')+'<br><small style="color:#c0392b;">'+escapeHtml(ev.message||'')+'</small></span>'+
+        '<span style="display:flex;align-items:center;gap:6px;white-space:nowrap;"><label style="display:flex;align-items:center;gap:4px;margin:0;font-weight:400;"><input type="checkbox" data-trd-autor="'+escapeHtml(t.id)+'"> Autoriser</label>'+
+        '<button type="button" class="btn ghost" data-trd-secteur="'+escapeHtml(t.id)+'" disabled style="width:auto;padding:5px 10px;">Affecter</button></span></div>';
+    }).join('') : '<div class="sub" style="color:var(--ink-soft);">'+(compatJour.length ? 'Les tournées du secteur sont compatibles ce jour-là (ci-dessus).' : 'Aucune tournée ne dessert le '+escapeHtml(cp)+'.')+'</div>';
+  h += '</div>';
+  // 3. tournée active ce jour-là hors secteur
+  h += '<div class="tr-opt"><h3>3. ➕ Ajouter à une tournée active le '+escapeHtml(dBl ? fmtDate(dBl) : '?')+'</h3>';
+  h += activesJour.length ? '<div class="sub" style="margin-bottom:4px;">Le '+escapeHtml(cp)+' n\'est pas dans leur secteur : confirmation demandée.</div>'+activesJour.map(function(t){
+      return '<div class="tr-ligne"><span><b>'+escapeHtml(t.id)+'</b> · '+escapeHtml(trCreneau(t))+'<br><small style="color:var(--ink-soft);">Secteur : '+escapeHtml(trCps(t).slice(0, 8).join(', '))+'</small></span>'+
+        '<button type="button" class="btn ghost" data-trd-active="'+escapeHtml(t.id)+'" style="width:auto;padding:5px 10px;">Ajouter</button></div>';
+    }).join('') : '<div class="sub" style="color:var(--ink-soft);">Aucune autre tournée active ce jour-là.</div>';
+  h += '</div><div class="btn-row" style="margin-top:12px;"><button type="button" class="btn ghost" id="trdFermer" style="width:100%;">Fermer sans rien changer</button></div></div>';
+  var ov = document.getElementById('trDlg');
+  ov.querySelector('.card').innerHTML = h; ov.style.display = 'flex';
+  ov.scrollTop = 0;
+  tr.dernier = { b: b, dBl: dBl };
+}
+function trFermerDialogue(){ document.getElementById('trDlg').style.display = 'none'; tr.dernier = null; }
+async function trChangerDate(b, d){
+  var avant = bonDateLivraison(b);
+  if(b.estImperative){
+    if(!confirm('DATE IMPÉRATIVE\n\nLe BL '+b.numero+' est impératif le '+fmtDateLong(avant)+'.\nLa date impérative passera au '+fmtDateLong(d)+'.\n\nCette nouvelle date a-t-elle été convenue avec le client ?')) return false;
+  } else if(!confirm('Livraison du BL '+b.numero+' déplacée du '+(avant ? fmtDateLong(avant) : '—')+' au '+fmtDateLong(d)+(b.rdv && b.rdv.date ? '.\n\nLe RDV client est déplacé à cette date : pense à prévenir le client.' : '.')+'\n\nConfirmer ?')) return false;
+  var pb = { dateLivraisonPrevue: d, historiqueDates: (b.historiqueDates||[]).concat([{ de: avant||'', a: d, par: currentIdentity(), le: new Date().toISOString(), motif: 'Préparation des tournées', imperative: !!b.estImperative }]) };
+  if(b.estImperative) pb.dateImperative = d;
+  if(b.rdv && b.rdv.date) pb.rdv = Object.assign({}, b.rdv, { date: d, deplaceLe: new Date().toISOString(), deplacePar: currentIdentity() });
+  else pb.dateSouhaitee = d;
+  await saveBonPatch(b.numero, pb);
+  refreshAllBonLists();
+  banner('BL '+b.numero+' : livraison le '+fmtDate(d));
+  return true;
+}
+document.addEventListener('click', async function(ev){
+  if(!ev.target.closest || !ev.target.closest('#trDlg')) return;
+  if(ev.target.id === 'trDlg' || ev.target.closest('#trdFermer')){ trFermerDialogue(); return; }
+  var ctx = tr.dernier; if(!ctx) return;
+  var b = state.bons.find(function(x){ return x.numero === ctx.b.numero; }) || ctx.b, x, t;
+  var trouve = function(id){ return state.tournees.find(function(y){ return y.id === id; }); };
+  if((x = ev.target.closest('[data-trd-ok]'))){ t = trouve(x.getAttribute('data-trd-ok')); trFermerDialogue(); await trAffecter(b, t, ctx.dBl, null); return; }
+  if((x = ev.target.closest('[data-trd-date]'))){ if(await trChangerDate(b, x.getAttribute('data-trd-date'))) trFermerDialogue(); return; }
+  if((x = ev.target.closest('[data-trd-secteur]'))){
+    t = trouve(x.getAttribute('data-trd-secteur')); if(!t || !ctx.dBl) return;
+    var ev1 = evaluerTournee(b, t, ctx.dBl);
+    trFermerDialogue();
+    await trAffecter(b, t, ctx.dBl, { bl: b.numero, code: 'hors_tournee', tourneeId: t.id, dateTournee: ctx.dBl, motif: 'Affectation autorisée (tournée du secteur) : '+(ev1.message || 'hors jour/créneau'), par: currentIdentity(), le: new Date().toISOString() });
+    return;
+  }
+  if((x = ev.target.closest('[data-trd-active]'))){
+    t = trouve(x.getAttribute('data-trd-active')); if(!t || !ctx.dBl) return;
+    var cp = (b.contremarqueAdresse||{}).cp || '';
+    if(!confirm('Ajouter le BL '+b.numero+' ('+cp+') à la tournée '+t.id+' du '+fmtDateLong(ctx.dBl)+' ?\n\nLe code postal '+cp+' n\'est pas prévu dans le secteur de cette tournée.')) return;
+    trFermerDialogue();
+    await trAffecter(b, t, ctx.dBl, { bl: b.numero, code: 'hors_tournee', tourneeId: t.id, dateTournee: ctx.dBl, motif: 'Ajout hors secteur : '+cp+' non prévu dans '+t.id, par: currentIdentity(), le: new Date().toISOString() });
+  }
+});
+document.addEventListener('change', function(ev){
+  var id = ev.target.getAttribute && ev.target.getAttribute('data-trd-autor'); if(!id) return;
+  var btn = document.querySelector('#trDlg [data-trd-secteur="'+id.replace(/"/g, '')+'"]'); if(btn) btn.disabled = !ev.target.checked;
+});
+
+// le panneau suit la liste des BL et les tournées planifiées
+(function(){
+  var a = renderTourneesDispo, c = renderTourneesPlanifiees;
+  renderTourneesDispo = function(){ var r = a.apply(this, arguments); trRender(); return r; };
+  renderTourneesPlanifiees = function(){ var r = c.apply(this, arguments); trRender(); return r; };
+})();
 // ---------- Bloc 3 : code de libération (dérogations en tournée) ----------
 // Le chauffeur signale un blocage depuis son lien (événement « demande_derogation ») ; l'exploitant décide et génère un code
 // à usage unique, lié à un BL, à un type de dérogation et à la tournée du jour. Seule l'empreinte du code part sur le lien du
@@ -2634,6 +2974,8 @@ Array.prototype.forEach.call(document.querySelectorAll('.tab-btn'), function(btn
     Array.prototype.forEach.call(document.querySelectorAll('.tab-btn'), function(b){
       b.classList.toggle('active', b===btn);
     });
+    document.body.classList.toggle('tr-on', name==='tournees');
+    if(name!=='tournees') document.body.classList.remove('tr-tiroir');
     if(name==='emporte') renderEmporteList();
     if(name==='alivrer') renderLivList();
     if(name==='rdv') renderRdvQueue();
@@ -3764,8 +4106,9 @@ function renderTourneesDispo(){
                                : '<span style="color:#c0392b;font-weight:700;font-size:12.5px;">🔴 Pas encore disponible</span>');
     var selBox = e.eligible ? '<input type="checkbox" class="tour-sel" data-numero="'+escapeHtml(n)+'" '+(tourSelection[n] ? 'checked' : '')+' style="width:18px;height:18px;">' : '';
     var supprBox = adminSuppr ? '<label title="Cocher pour supprimer ce BL" style="display:inline-flex;align-items:center;gap:4px;margin:0 0 0 10px;color:#c0392b;font-size:13px;cursor:pointer;">🗑<input type="checkbox" class="bl-suppr-sel" data-numero="'+escapeHtml(n)+'"'+(blSupprSel[n] ? ' checked' : '')+' style="width:17px;height:17px;"></label>' : '';
-    var h = '<div class="hist-item">'+
-      '<div class="hd"><label style="display:flex;align-items:center;gap:8px;margin:0;">'+selBox+'<span class="nom" style="color:var(--accent);font-weight:700;">BL '+escapeHtml(n)+'</span></label><span>'+badge+supprBox+'</span></div>'+
+    var placable = trPlacable(b, e);
+    var h = '<div class="hist-item"'+(placable ? ' draggable="true" data-tr-drag="'+escapeHtml(n)+'" title="Glisser vers une tournée du panneau de droite"' : '')+'>'+
+      '<div class="hd"><label style="display:flex;align-items:center;gap:8px;margin:0;">'+(placable ? '<span class="tr-poignee">⠿</span>' : '')+selBox+'<span class="nom" style="color:var(--accent);font-weight:700;">BL '+escapeHtml(n)+'</span></label><span>'+badge+supprBox+'</span></div>'+
       '<div class="sub" style="color:var(--ink);font-weight:600;">'+escapeHtml(b.contremarque || '—')+badgeStatutBL(b)+' <span style="font-weight:400;color:var(--ink-soft);">· Client : '+escapeHtml(bonClient(b))+'</span></div>'+
       '<div class="sub">'+escapeHtml([adr.cp, adr.ville].filter(Boolean).join(' ') || 'Adresse non renseignée')+'</div>';
     if(b.estImperative) h += '<div class="sub" style="color:#c0392b;font-weight:700;">🔴 LIVRAISON IMPÉRATIVE — '+(b.dateImperative ? fmtDateLong(b.dateImperative) : 'date à fixer')+'</div>';
@@ -3793,7 +4136,9 @@ function renderTourneesDispo(){
     });
     if(e.prochaine) h += '<div class="sub" style="color:var(--ink-soft);">→ '+escapeHtml(e.prochaine)+'</div>';
     e.avertissements.forEach(function(w){ h += '<div class="sub" style="color:#e8792e;">⚠ '+escapeHtml(w)+'</div>'; });
-    h += '<div class="btn-row"><button class="btn ghost tour-open" data-numero="'+escapeHtml(n)+'" style="width:100%;">⚙️ Fiche du BL</button></div></div>';
+    h += '<div class="btn-row"><button class="btn ghost tour-open" data-numero="'+escapeHtml(n)+'" style="width:100%;">⚙️ Fiche du BL</button>'+
+      (placable ? '<button type="button" class="btn ghost" data-tr-armer="'+escapeHtml(n)+'" title="Placer dans une tournée (sans glisser)" style="flex:0 0 auto;width:auto;padding:8px 14px;">🗓 Placer</button>' : '')+'</div>'+
+      (placable && !e.eligible ? '<div class="btn-row" style="margin-top:4px;"><button type="button" class="btn ghost" data-tr-solutions="'+escapeHtml(n)+'" style="width:100%;color:#c0392b;border-color:#c0392b;">🧭 Solutions : changer la date, tournée du secteur, tournée active</button></div>' : '')+'</div>';
     return h;
   }).join('');
   Array.prototype.forEach.call(el.querySelectorAll('.tour-open'), function(btn){
@@ -4297,7 +4642,13 @@ function controleTournee(inst){
     } else if(bonDateLivraison(b) !== inst.date){
       an.push({ texte: 'Date du BL ('+(bonDateLivraison(b) ? fmtDateLong(bonDateLivraison(b)) : 'non définie')+') différente de celle de la tournée ('+fmtDateLong(inst.date)+')', derogeable: false });
     }
-    if(t){ var ev = evaluerTournee(b, t, inst.date); if(!ev.ok) an.push({ texte: ev.message, derogeable: false }); }
+    if(t){
+      var ev = evaluerTournee(b, t, inst.date);
+      if(!ev.ok){   // affectation autorisée explicitement depuis le panneau (tournée du secteur hors jour, ou hors secteur) : dérogation tracée
+        var dgt = (inst.derogations||[]).filter(function(d){ return d.bl===b.numero && d.code==='hors_tournee' && d.dateTournee===inst.date; })[0];
+        an.push({ texte: ev.message, derogeable: !!dgt, code: 'hors_tournee', derogation: dgt || null });
+      }
+    }
     var c = b.contraintes || {};
     if(!(c.etage || c.ascenseur || c.accesDifficile || c.contactSurPlace)) sansAcces++;
     var bloquants = an.filter(function(a){ return !(a.derogeable && a.derogation); });
@@ -4542,7 +4893,7 @@ function renderTourneesPlanifiees(){
     motif = motif.trim();
     if(!motif){ banner('Une justification est obligatoire pour déroger à une date impérative'); return; }
     var par = currentIdentity(), now = new Date().toISOString();
-    inst.derogations = (inst.derogations||[]).filter(function(d){ return d.bl!==n; }).concat([{ bl: n, code: 'date_imperative', motif: motif, par: par, le: now, dateImperative: b.dateImperative, dateTournee: inst.date }]);
+    inst.derogations = (inst.derogations||[]).filter(function(d){ return d.bl!==n || d.code!=='date_imperative'; }).concat([{ bl: n, code: 'date_imperative', motif: motif, par: par, le: now, dateImperative: b.dateImperative, dateTournee: inst.date }]);
     inst.historique = (inst.historique||[]).concat([{ action: 'derogation', bl: n, par: par, le: now, motif: motif }]);
     await saveInstance(inst);
     planCtlOpen[inst.id] = true; renderTourneesPlanifiees();
