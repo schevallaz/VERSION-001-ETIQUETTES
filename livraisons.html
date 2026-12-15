@@ -109,7 +109,7 @@
   .liv-carte-btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line-strong);background:#fff;border-radius:9px;padding:7px 12px;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;}
   .liv-badge{display:inline-block;min-width:20px;padding:1px 6px;border-radius:10px;background:var(--accent);color:#fff;font-size:12px;text-align:center;}
   .liv-pt,.liv-cluster{background:none;border:0;}
-  .suivi-tuiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;}
+  .suivi-tuiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;}
   .suivi-tuile{border:1px solid var(--line-strong);background:#fff;border-radius:12px;padding:12px;text-align:left;cursor:pointer;font:inherit;display:flex;flex-direction:column;gap:2px;}
   .suivi-tuile .ic{font-size:22px;} .suivi-tuile .t{font-weight:700;font-size:13.5px;} .suivi-tuile b{font-size:24px;} .suivi-tuile small{color:var(--ink-soft);font-size:11.5px;}
   .suivi-tuile.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset;}
@@ -623,7 +623,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0074';
+var APP_VERSION = '2026.0075';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1701,7 +1701,8 @@ var SUIVI_PHASES = [
   ['envoi', '📤', 'Envoi aux chauffeurs', 'Tournées validées dont le lien n\'est pas encore envoyé'],
   ['attente', '⏳', 'En attente du chauffeur', 'Lien envoyé, tournée pas encore démarrée par le chauffeur'],
   ['encours', '🚚', 'Tournées en cours', 'Démarrées, livraisons en cours'],
-  ['retour', '🏁', 'Retours à valider', 'Toutes les livraisons ont un résultat : à contrôler et valider']
+  ['retour', '🏁', 'Retours à valider', 'Toutes les livraisons ont un résultat : à contrôler et valider'],
+  ['terminees', '📁', 'Tournées terminées', '30 derniers jours : preuves, photos, tickets']
 ];
 function suiviInstances(){
   var du = livIsoAjout(todayIso(), -21), au = livIsoAjout(todayIso(), 14);
@@ -1772,8 +1773,11 @@ async function suiviSynchroDemarrage(){
   }
 }
 function suiviCompter(){
-  var n = { envoi: [], attente: [], encours: [], retour: [] };
+  var n = { envoi: [], attente: [], encours: [], retour: [], terminees: [] };
   suiviInstances().forEach(function(i){ n[suiviPhase(i)].push(i); });
+  var du = livIsoAjout(todayIso(), -30);
+  n.terminees = (state.instances || []).filter(function(i){ return i.statut === 'terminee' && i.date >= du; })
+    .sort(function(a, b){ return String(b.date).localeCompare(String(a.date)) || String(a.tourneeId).localeCompare(String(b.tourneeId)); });
   return n;
 }
 function renderSuiviTournees(){
@@ -1787,11 +1791,72 @@ function renderSuiviTournees(){
   if(suivi.vue){
     var liste = n[suivi.vue];
     h += '<div class="suivi-detail">';
+    if(suivi.vue === 'terminees'){
+      suiviArchiveCharger(liste);
+      h += liste.length ? '<p class="hint" style="margin:0 0 8px;">Tout ce que le chauffeur a envoyé reste consultable ici : preuves de chaque BL (et POD), photos de la tournée (quai, camion, ramasse) et tickets de frais.</p>'+liste.map(suiviCarteTermineeHtml).join('') : '<div class="hint">Aucune tournée terminée sur les 30 derniers jours.</div>';
+    } else
     h += liste.length ? liste.map(function(inst){ return suiviCarteHtml(inst, suivi.vue); }).join('') : '<div class="hint">Aucune tournée ici.</div>';
     h += '</div>';
   }
   el.innerHTML = h;
   Object.keys(suivi.ouvert).forEach(function(num){ var c = document.getElementById('suivi-preuves-'+num); if(c && suivi.ouvert[num]){ c.style.display = 'block'; c.innerHTML = preuvesPanelHtml(num); wirePreuvesPanel(c); } });
+  suiviVignettes(el);
+}
+// ----- tournées terminées : les événements du chauffeur sont relus une fois (plus d'écoute en direct) -----
+suivi.archive = suivi.archive || {};
+var SUIVI_PHOTOS_TOURNEE = { photo_quai: 'Quai avant chargement', photo_camion: 'Camion chargé', photo_quai_retour: 'Ramasse : quai du dépôt', photo_camion_retour: 'Ramasse : camion au retour', ticket_frais: 'Ticket de frais' };
+async function suiviArchiveCharger(liste){
+  if(!fsReady()) return;
+  var aLire = liste.filter(function(i){ return !suivi.archive[i.id]; });
+  if(!aLire.length) return;
+  aLire.forEach(function(i){ suivi.archive[i.id] = { charge: false, evs: [] }; });
+  await Promise.all(aLire.map(async function(inst){
+    var l = [], err = '';
+    for(var k = 0, toks = suiviTokens(inst); k < toks.length; k++){
+      try{ var sn = await db.collection('stls_livreur').doc(toks[k]).collection('evenements').get(); sn.forEach(function(d){ var e = d.data(); e._id = d.id; e.id = e.id || d.id; l.push(e); }); }
+      catch(e){ err = (e && e.code) || 'erreur'; console.error('archive tournée', inst.id, e); }
+    }
+    l.sort(function(a, b){ return String(a.dateHeureAppareil||'').localeCompare(String(b.dateHeureAppareil||'')); });
+    suivi.archive[inst.id] = { charge: true, evs: preuvesDedoublonnees(l), erreur: err };
+  }));
+  if(suivi.vue === 'terminees') renderSuiviTournees();
+}
+function suiviCarteTermineeHtml(inst){
+  var a = suivi.archive[inst.id] || { charge: false, evs: [] }, bons = bonsDeInstance(inst), id = escapeHtml(inst.id);
+  var h = '<div class="suivi-carte"><div class="hd"><span><b>'+escapeHtml(inst.tourneeId)+'</b> · '+escapeHtml(fmtDateLong(inst.date))+'</span><span>'+bons.length+' BL'+((inst.livreur||{}).nom ? ' · 🧑‍✈️ '+escapeHtml(inst.livreur.nom) : '')+(inst.vehicule ? ' · 🚚 '+escapeHtml(inst.vehicule) : '')+'</span></div>';
+  if(inst.terminePar || inst.retourValidePar) h += '<div class="sub" style="color:var(--ink-soft);">🏁 Retour validé par '+escapeHtml(inst.retourValidePar || inst.terminePar)+(inst.retourValideLe || inst.termineLe ? ' le '+escapeHtml(fmtDateHeure(inst.retourValideLe || inst.termineLe)) : '')+'</div>';
+  if(!suiviTokens(inst).length) h += '<div class="sub" style="color:var(--ink-soft);">Tournée jamais envoyée au chauffeur : aucune preuve numérique.</div>';
+  else if(!a.charge) h += '<div class="sub">Chargement des preuves…</div>';
+  else if(a.erreur) h += '<div class="sub" style="color:#c0392b;">⚠ Lecture des preuves refusée ('+escapeHtml(a.erreur)+')</div>';
+  h += '<table class="fact-tab suivi-tab"><thead><tr><th>BL</th><th>Contremarque</th><th>Résultat</th><th></th></tr></thead><tbody>'+bons.map(function(b){
+    var mine = a.evs.filter(function(e){ return e.bl === b.numero; });
+    var photos = mine.filter(function(e){ return e.photoPath; }).length, sig = mine.some(function(e){ return e.signaturePath; });
+    var res = b.statut === 'livre' ? '<span style="color:var(--accent);font-weight:700;">✅ Livré</span>' : (b.statut === 'retourne' ? '<span class="neg" style="font-weight:700;">↩ Retourné</span>' : escapeHtml((BL_STATUTS[b.statut]||{}).label || b.statut));
+    return '<tr><td><b>'+escapeHtml(b.numero)+'</b></td><td>'+escapeHtml(b.contremarque||'—')+'</td><td>'+res+'<br><small>'+[photos ? '📷 '+photos : '', sig ? '✍️ signé' : ''].filter(Boolean).join(' · ')+'</small></td>'+
+      '<td style="white-space:nowrap;"><button type="button" class="liv-auj" data-suivi-preuves="'+escapeHtml(b.numero)+'" data-instance="'+id+'">🔍 Preuves / POD</button></td></tr>'+
+      '<tr><td colspan="4" style="padding:0;border:0;"><div id="suivi-preuves-'+escapeHtml(b.numero)+'" style="display:none;margin:4px 0 8px;"></div></td></tr>';
+  }).join('')+'</tbody></table>';
+  var tour = a.evs.filter(function(e){ return e.photoPath && (SUIVI_PHOTOS_TOURNEE[e.type] || !e.bl || bons.every(function(b){ return b.numero !== e.bl; })); });
+  if(tour.length){
+    h += '<div class="sub" style="font-weight:700;margin-top:8px;">📷 Photos de la tournée et tickets ('+tour.length+')</div><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:4px;">'+tour.map(function(e){
+      var lib = SUIVI_PHOTOS_TOURNEE[e.type] ? SUIVI_PHOTOS_TOURNEE[e.type]+(e.type === 'ticket_frais' && e.categorie ? ' ('+e.categorie+')' : '') : (EVT_LABELS[e.type] || e.type);
+      return '<figure style="margin:0;width:120px;font-size:11px;line-height:1.3;"><img class="suivi-vignette" data-path="'+escapeHtml(e.photoPath)+'" alt="" style="width:120px;height:120px;object-fit:cover;border:1px solid var(--line);border-radius:8px;background:#f5f4ee;cursor:zoom-in;">'+
+        '<figcaption>'+escapeHtml(lib)+'<br><span style="color:var(--ink-soft);">'+escapeHtml(fmtDateHeure(e.dateHeureAppareil))+'</span></figcaption></figure>';
+    }).join('')+'</div>';
+  } else if(a.charge && suiviTokens(inst).length) h += '<div class="sub" style="color:var(--ink-soft);margin-top:6px;">Aucune photo de tournée ni ticket.</div>';
+  return h+'</div>';
+}
+function suiviVignettes(root){
+  if(!fsReady() || typeof firebase.storage !== 'function') return;
+  Array.prototype.forEach.call(root.querySelectorAll('img.suivi-vignette:not([data-charge])'), function(img){
+    img.setAttribute('data-charge', '1');
+    var echec = function(e){ img.alt = '⚠'; img.title = messageErreurPreuve(e); img.style.outline = '2px solid #c0392b'; };
+    try{
+      firebase.storage().ref(img.getAttribute('data-path')).getDownloadURL().then(function(url){
+        img.src = url; img.onclick = function(){ window.open(url, '_blank'); };
+      }).catch(echec);
+    }catch(e){ echec(e); }
+  });
 }
 function suiviCarteHtml(inst, phase){
   var evs = preuvesDedoublonnees(suiviEvents(inst)), bons = bonsDeInstance(inst), id = escapeHtml(inst.id);
