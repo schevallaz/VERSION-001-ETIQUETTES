@@ -742,7 +742,8 @@
     <div class="submodule-content" id="sub-planning-emporte" style="display:none;">
     <div class="card">
       <h2>🛍️ Commande en emporté <span class="plan-nb" id="planNb-emporte" style="font-weight:400;color:var(--ink-soft);"></span></h2>
-      <p class="hint" style="margin:0 0 12px;">Marchandise prête, que le client vient chercher (BL emporté).</p>
+      <p class="hint" style="margin:0 0 12px;">Marchandise prête, que le client vient chercher. À la remise (validation de la sortie du Bon de Préparation « Emporté client »), un BL Emporté est créé pour la facturation.</p>
+      <div id="planEmporteSansBL"></div>
       <div class="field" style="margin-bottom:12px;"><input type="text" id="planSearch-emporte" placeholder="Rechercher : n° étiquette, client, contremarque, fournisseur, BL…"></div>
       <div id="planList-emporte"></div>
     </div>
@@ -7284,7 +7285,80 @@ async function validerSortieBP(numero, zone){
     if(idx>=0){ state.historyIndex[idx] = recordToIndexEntry(rec2); }
   }
   await bpColRef.doc(numero).set({ statut:'sorti', zoneSortie: zoneUtilisee, sortieValidee:{ par:par, parUid:currentUid(), le:le } }, { merge:true });
+  // emporté client : le BL « Emporté » est créé aussitôt, déjà remis au client, pour être facturé
+  if(bp.destination==='emporte'){
+    try{ var blE = await createBonLivraisonEmporteFromBP(numero); if(blE && !blE.erreur) banner('BL Emporté '+blE.numero+' créé (remis au client, à facturer)'); else if(blE && blE.motif) banner('⚠ BL Emporté non créé : '+blE.motif); }
+    catch(e){ console.error('BL emporté', e); banner('⚠ BL Emporté non créé : '+(e.message||e)); }
+  }
   return { ok:true };
+}
+
+// ---------- BL Emporté : la marchandise retirée par le client au dépôt est facturée comme une livraison ----------
+// Créé à la validation de la sortie d'un BP « Emporté client » (ou après coup pour un emporté déjà sorti) : type 'emporte',
+// statut « livré » à la date de la sortie ; il apparaît dans Livraisons › Commandes Emporté et dans la préparation de la facturation.
+async function createBonLivraisonEmporteFromBP(numero){
+  var bpSnap = await bpColRef.doc(numero).get();
+  if(!bpSnap.exists) return { erreur:true, motif:'Bon de Préparation introuvable' };
+  var bp = bpSnap.data();
+  if(bp.destination!=='emporte') return { erreur:true, motif:'Ce BP n\'est pas un emporté client' };
+  if(bp.statut!=='sorti') return { erreur:true, motif:'La sortie de ce BP n\'est pas encore validée' };
+  if(bp.blNumero) return { erreur:true, motif:'Ce BP est déjà rattaché au BL '+bp.blNumero };
+  var selections = bp.lignes.map(function(l){ return { commandeId:l.commandeId, itemIds:l.itemIds }; });
+  var numeroBL; try{ numeroBL = await nextBLNumero(); }catch(e){ return { erreur:true, motif:e.message }; }
+  var transfert = await transfererArticles(selections, { type:'bp', id:numero }, { type:'bl', id:numeroBL });
+  if(!transfert.ok) return { erreur:true, conflits: transfert.conflits||[], motif: transfert.erreur||'articles non transférés' };
+  var poidsTotal = 0, nbColisTotal = 0, commandes = [], clientCode = '';
+  for(var i=0;i<bp.lignes.length;i++){
+    var l = bp.lignes[i], rec = await getReceptionRecord(l.commandeId), d = rec ? rec.data : {};
+    poidsTotal += l.poids||0; nbColisTotal += l.colis||0;
+    if(!clientCode && d.clientCode) clientCode = d.clientCode;
+    commandes.push({ id:l.commandeId, labelNumber:l.labelNumber, client:d.client||bp.contremarque, fournisseur:l.fournisseur, poids:l.poids, colis:l.colis, partiel:l.partiel, emplacement:l.emplacement });
+    if(rec){ var idx = state.historyIndex.findIndex(function(x){ return x.id===l.commandeId; }); if(idx>=0) state.historyIndex[idx] = recordToIndexEntry(rec); }
+  }
+  var cmProfile = (state.base.contremarques||[]).find(function(c){ return c.id===bp.contremarqueId; }) || {};
+  var ag = (state.agenciesList||[]).find(function(a){ return a.code===state.currentAgencyCode; });
+  var sv = bp.sortieValidee || {}, leSortie = sv.le || new Date().toISOString(), jour = String(leSortie).slice(0, 10);
+  var bl = {
+    numero: numeroBL, type: 'emporte', statut: 'livre', contremarque: bp.contremarque, contremarqueId: bp.contremarqueId||'',
+    commandeIds: bp.lignes.map(function(l){ return l.commandeId; }), commandes: commandes,
+    contremarqueAdresse: { adresse1: cmProfile.adresse1||'', adresse2: cmProfile.adresse2||'', cp: cmProfile.cp||'', ville: cmProfile.ville||'', tel1: cmProfile.tel1||'', tel2: cmProfile.tel2||'' },
+    depotCode: state.currentAgencyCode||'', depotNom: (ag&&ag.name)||'', poidsTotal: poidsTotal, nbColisTotal: nbColisTotal,
+    dateLivraisonPrevue: jour, dateSouhaitee: jour, dateImperative: '', estImperative: false, creneauSouhaite: '',
+    reprise: false, montage: false, instructions: '', contraintes: {}, optionsRetenues: [], volume: '', natureMarchandise: '', emailDestinataire: cmProfile.mail||'',
+    rdv: { date:'', creneauDebut:'', creneauFin:'', prisPar:'', dateHeurePrise:'', observations:'' },
+    validationExploitant: { valide:true, par:sv.par||currentIdentity(), le:leSortie, motif:'Emporté client : pas de validation de tournée' },
+    tourneeId: '', bpOrigine: numero,
+    livraison: { le: leSortie, par: sv.par||currentIdentity(), mode: 'emporte', bp: numero },
+    facturation: clientCode ? { clientCode: clientCode, mode: 'standard' } : { mode: 'standard' },
+    historiqueAffectations: [{ action:'emporte', bp:numero, par:sv.par||currentIdentity(), le:leSortie }],
+    createdAt: new Date().toISOString(), createdPar: currentIdentity()
+  };
+  if(fsReady()){
+    try{ await blColRef.doc(numeroBL).set(bl); await bpColRef.doc(numero).set({ blNumero:numeroBL }, { merge:true }); }
+    catch(e){ console.error('Firestore BL emporté', e); return { erreur:true, motif:(e.code||e.message||'enregistrement refusé') }; }
+  }
+  return bl;
+}
+// emportés déjà sortis sans BL (avant cette version) : leurs BL sont créés à la demande
+async function bpEmportesSansBL(){
+  if(!fsReady() || !bpColRef) return [];
+  try{ var sn = await bpColRef.where('destination', '==', 'emporte').get(); var l = []; sn.forEach(function(d){ var x = d.data(); if(x.statut==='sorti' && !x.blNumero) l.push(x); }); return l; }
+  catch(e){ console.error('emportés sans BL', e); return []; }
+}
+async function majEmportesSansBL(){
+  var box = document.getElementById('planEmporteSansBL'); if(!box) return;
+  var l = await bpEmportesSansBL();
+  box.innerHTML = l.length ? '<div style="padding:10px 12px;border-radius:10px;background:#fff3cd;font-size:13.5px;margin-bottom:12px;">🧾 <b>'+l.length+' emporté(s) déjà remis sans BL</b> : ils ne peuvent pas être facturés.'+
+    '<div style="font-size:12.5px;margin:4px 0 8px;color:var(--ink-soft);">'+l.slice(0, 8).map(function(b){ return escapeHtml(b.numero+' — '+(b.contremarque||'')+(b.sortieValidee && b.sortieValidee.le ? ' ('+fmtDate(String(b.sortieValidee.le).slice(0, 10))+')' : '')); }).join(' · ')+(l.length > 8 ? '…' : '')+'</div>'+
+    '<button class="btn accent" id="planEmporteCreerBL" style="width:auto;">Créer les BL Emporté</button></div>' : '';
+  var b = document.getElementById('planEmporteCreerBL');
+  if(b) b.onclick = async function(){
+    if(!confirm('Créer un BL Emporté (livré à la date de sortie) pour '+l.length+' emporté(s) déjà remis ?')) return;
+    b.disabled = true; var ok = 0, ko = [];
+    for(var i=0;i<l.length;i++){ var r = await createBonLivraisonEmporteFromBP(l[i].numero); if(r && !r.erreur) ok++; else ko.push(l[i].numero+' : '+((r && r.motif)||'erreur')); }
+    banner(ok+' BL Emporté créé(s)'+(ko.length ? ' — ⚠ '+ko.join(' ; ') : ''));
+    majEmportesSansBL(); if(typeof renderPlanningList === 'function') renderPlanningList();
+  };
 }
 
 // crée le Bon de Livraison à partir d'un BP déjà sorti (destination livraison) : transfère le verrou
@@ -13598,6 +13672,7 @@ function showSubmoduleGrid(prefix){
 function showSubmodule(prefix, key){
   if(prefix==='parametres' && key==='deconnexion') connectesOuvrir(); else connectesFermer();
   if(prefix==='parametres' && key==='sauvegardes') sauvOuvrir(); else sauvFermer();
+  if(prefix==='planning' && key==='emporte') majEmportesSansBL();
   if(prefix==='parametres' && key==='apercuchauffeur') apercuChauffeurOuvrir(false);
   if(prefix==='parametres' && key==='tournees') renderDemarrageParam();
   var grid = document.getElementById(prefix+'TileGrid');
@@ -14234,6 +14309,8 @@ async function renderFactSupplements(){
     var d = {};
     try{ if(fsReady()){ var sn = await configDocRef.get(); d = sn.exists ? sn.data() : {}; } }catch(e){ console.error('suppléments', e); }
     factParam = { supplements: JSON.parse(JSON.stringify(d.facturationSupplements || [])), grille: JSON.parse(JSON.stringify(d.facturationGrille || {})) };
+    // forfait des BL Emporté : montant par client, repris automatiquement par la facturation (enregistré avec le reste)
+    if(!factParam.supplements.some(function(x){ return x.code === 'emporte'; })) factParam.supplements.unshift({ code: 'emporte', libelle: 'Emporté dépôt (forfait du BL Emporté)', actif: true });
   }
   var admin = !!state.isAdmin, dis = admin ? '' : ' disabled';
   var champ = 'width:100%;padding:7px 9px;border:1px solid var(--line-strong);border-radius:8px;font-size:14px;background:#fff;font-family:inherit;';

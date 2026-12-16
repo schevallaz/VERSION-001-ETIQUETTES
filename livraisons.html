@@ -638,7 +638,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0084';
+var APP_VERSION = '2026.0085';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1576,6 +1576,10 @@ function factClientDuBL(b){
 }
 function factTarifAuto(b){
   var t = b.tarifLapeyre;
+  if(!t && b.type === 'emporte'){   // BL Emporté : forfait « Emporté dépôt » de la grille du client (Paramètres › Suppléments de facturation)
+    var cl = factClientDuBL(b), m = cl ? factMontantGrille(cl.code, 'emporte') : null;
+    return m === null ? null : { source: 'Grille client : emporté dépôt', montant: m, aCompleter: false };
+  }
   if(!t) return null;
   return { source: 'Tarif Lapeyre', montant: t.statut === 'ok' ? (+t.aFacturerHt || 0) : null, aCompleter: t.statut !== 'ok' };
 }
