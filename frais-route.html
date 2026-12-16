@@ -117,7 +117,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 
 <script type="module">
 /* ============================================================
-   Frais de route – STLS – version 1.0
+   Frais de route – STLS – version 1.1
    Carburant + AdBlue + Péages + Export EBP (journal AC)
    Projet Firebase du TMS (mêmes comptes que Gestion Dépôt)
    ============================================================ */
@@ -130,7 +130,7 @@ const firebaseConfig = {
   appId: "1:521206560933:web:22bead871abbd50d19354c",
   measurementId: "G-2M8ENNG05B"
 };
-const VERSION = "1.0";
+const VERSION = "1.1";
 const COL = "fraisRouteTickets";
 const PARAMS = "fraisRouteParams";
 
@@ -277,7 +277,7 @@ function viewCarburant(){
     <div class="card"><b>${fmtN(tot.l)} L</b><span>litres</span></div>
     <div class="card"><b>${moy==null?"—":fmtN(moy)+" L/100"}</b><span>conso moyenne</span></div>
   </div>
-  <div class="bar"><button class="btn primary" data-act="add" data-kind="gazole">+ Ticket carburant</button><button class="btn" data-act="xlsx">Exporter Excel</button></div>
+  <div class="bar"><button class="btn primary" data-act="add" data-kind="gazole">+ Ticket carburant</button><button class="btn" data-act="import">⤓ Importer un fichier</button><button class="btn" data-act="xlsx">Exporter Excel</button></div>
   <div class="tw"><table><thead><tr><th>Date</th><th class="n">Km</th><th class="n">Litres</th><th class="n">TTC</th><th class="n">HT</th><th class="n">TVA</th><th class="n">Km parcourus</th><th class="n">L/100km</th><th>Compta</th><th>Observation</th><th></th></tr></thead><tbody>
   ${rows.map(t => { const s = st[t.id]||{}; return `<tr class="${/vérifier/i.test(t.note||"")?"warn":""}"><td>${isoToFr(t.date)}</td><td class="n">${t.km??""}</td><td class="n">${fmtN(t.litres)}</td><td class="n">${fmtN(t.ttc)}</td><td class="n">${fmtN(t.ht)}</td><td class="n">${fmtN(t.tva)}</td><td class="n">${s.km??"—"}</td><td class="n">${s.conso?fmtN(s.conso):"—"}</td><td>${comptaBadge(t)}</td><td class="note">${esc(t.note)}</td><td>${actions(t)}</td></tr>`; }).join("") || `<tr><td colspan="11" class="hint">Aucun ticket pour ${esc(sub)}.</td></tr>`}
   </tbody></table></div>`;
@@ -286,7 +286,7 @@ function viewAdblue(){
   const rows = tickets.filter(isAd).sort(byDate);
   const tot = rows.reduce((a,t)=>a+Number(t.ttc||0),0);
   return `${seedBar()}<div class="cards"><div class="card"><b>${rows.length}</b><span>tickets AdBlue</span></div><div class="card"><b>${eur(tot)}</b><span>total TTC</span></div></div>
-  <div class="bar"><button class="btn primary" data-act="add" data-kind="adblue">+ Ticket AdBlue</button></div>
+  <div class="bar"><button class="btn primary" data-act="add" data-kind="adblue">+ Ticket AdBlue</button><button class="btn" data-act="import">⤓ Importer un fichier</button></div>
   <div class="tw"><table><thead><tr><th>Date</th><th>Véhicule</th><th class="n">Km</th><th class="n">Litres</th><th class="n">TTC</th><th class="n">HT</th><th class="n">TVA</th><th>Compta</th><th>Observation</th><th></th></tr></thead><tbody>
   ${rows.map(t=>`<tr><td>${isoToFr(t.date)}</td><td>${esc(t.plaque)}</td><td class="n">${t.km??""}</td><td class="n">${fmtN(t.litres)}</td><td class="n">${fmtN(t.ttc)}</td><td class="n">${fmtN(t.ht)}</td><td class="n">${fmtN(t.tva)}</td><td>${comptaBadge(t)}</td><td class="note">${esc(t.note)}</td><td>${actions(t)}</td></tr>`).join("") || `<tr><td colspan="10" class="hint">Aucun ticket AdBlue.</td></tr>`}
   </tbody></table></div>`;
@@ -295,7 +295,7 @@ function viewPeages(){
   const rows = tickets.filter(t => t.kind === "peage").sort(byDate);
   const tot = rows.reduce((a,t)=>a+Number(t.ttc||0),0);
   return `${seedBar()}<div class="cards"><div class="card"><b>${rows.length}</b><span>passages</span></div><div class="card"><b>${eur(tot)}</b><span>total TTC</span></div></div>
-  <div class="bar"><button class="btn primary" data-act="add" data-kind="peage">+ Ticket péage</button></div>
+  <div class="bar"><button class="btn primary" data-act="add" data-kind="peage">+ Ticket péage</button><button class="btn" data-act="import">⤓ Importer un fichier</button></div>
   <div class="tw"><table><thead><tr><th>Date</th><th>Chauffeur</th><th>Trajet</th><th>N° reçu</th><th>N° document</th><th class="n">TTC</th><th class="n">HT</th><th class="n">TVA</th><th>Compta</th><th></th></tr></thead><tbody>
   ${rows.map(t=>`<tr><td>${isoToFr(t.date)}</td><td>${esc(t.plaque)}</td><td class="note">${esc(t.trajet)}</td><td>${esc(t.recu)}</td><td>${esc(docNumber(t.date,t.recu))||"—"}</td><td class="n">${fmtN(t.ttc)}</td><td class="n">${fmtN(t.ht)}</td><td class="n">${fmtN(t.tva)}</td><td>${comptaBadge(t)}</td><td>${actions(t)}</td></tr>`).join("") || `<tr><td colspan="10" class="hint">Aucun ticket péage.</td></tr>`}
   </tbody></table></div>`;
@@ -367,7 +367,7 @@ function openForm(kind, t){
   const peage = e.kind === "peage";
   const title = t ? "Modifier le ticket" : peage ? "Nouveau ticket péage" : isAd(e) ? "Nouveau ticket AdBlue" : "Nouveau ticket carburant";
   dbody.innerHTML = `<h2>${title}</h2>
-  ${t ? "" : `<div class="full" style="margin-bottom:10px"><label>Photo ou PDF du ticket (aide à la saisie)</label><input type="file" id="f-file" accept="image/*,application/pdf"><div class="hint" id="f-ocr">La lecture automatique pré-remplit date et montants ; vérifiez toujours, et saisissez à la main ${peage?"":"la plaque et le kilométrage (écriture manuscrite)"}.</div></div>`}
+  ${t ? "" : `<div class="full" style="margin-bottom:10px"><label>Photo ou PDF du ticket (aide à la saisie)</label><input type="file" id="f-file" accept="image/*,application/pdf"><div class="hint" id="f-ocr">La lecture locale (OCR, sans IA) pré-remplit date et montants ; vérifiez toujours, et saisissez à la main ${peage?"":"la plaque et le kilométrage (écriture manuscrite)"}.</div></div>`}
   <div class="grid">
     <div><label>Date</label><input id="f-date" type="date" value="${esc(e.date)}"></div>
     <div><label>${peage?"Chauffeur (plaque)":"Immatriculation"}</label>${peage?`<input id="f-plaque" value="${esc(e.plaque)}" maxlength="3" style="text-transform:uppercase">`:`<select id="f-plaque">${plaques().map(p=>`<option ${p===e.plaque?"selected":""}>${esc(p)}</option>`).join("")}</select>`}</div>
@@ -436,6 +436,69 @@ function parseTicket(txt, peage){
   return out;
 }
 
+
+/* ---------- Import de fichiers exportés par les applications de lecture (artefacts Claude) ---------- */
+const frAny = d => { const m = String(d||"").match(/(\d{4})-(\d{2})-(\d{2})/); return m ? m[0] : ""; };
+function isDup(r){ return tickets.some(t => t.date === r.date && (r.kind === "peage" ? t.kind==="peage" && t.recu === r.recu : t.kind !== "peage" && t.plaque === r.plaque && Number(t.km) === Number(r.km) && Math.abs(Number(t.ttc) - Number(r.ttc)) < 0.01)); }
+let batchRows = [];
+function openImport(){
+  batchRows = [];
+  dbody.innerHTML = `<h2>Importer des tickets</h2>
+  <div class="hint">Choisissez le ou les fichiers <b>tms_carburant_….json</b> / <b>tms_peages_….json</b> exportés depuis les applications de lecture. Les tickets déjà présents sont décochés (pas de doublon). Les tickets déjà comptabilisés dans l’ancienne appli restent marqués « ✓ EBP ».</div>
+  <div class="bar" style="margin-top:10px"><input type="file" id="b-files" multiple accept=".json,application/json"></div>
+  <div class="hint" id="b-st"></div><div id="b-rows"></div>
+  <div class="dlg-actions"><button class="btn ghost" id="b-cancel">Fermer</button><button class="btn primary" id="b-save" hidden>Importer la sélection</button></div>`;
+  dlg.style.width = "min(1000px,96vw)"; dlg.showModal(); dlg.addEventListener("close", () => { dlg.style.width = ""; }, {once:true});
+  $("#b-cancel").onclick = () => dlg.close(); $("#b-save").onclick = batchSave; $("#b-files").onchange = importRead;
+  $("#b-rows").addEventListener("input", ev => { const e = ev.target; if(e.dataset.i == null) return; const r = batchRows[e.dataset.i];
+    if(e.type === "checkbox") r.ok = e.checked; else r[e.dataset.f] = e.dataset.f==="date" ? e.value : (["ttc","ht","tva","km","litres"].includes(e.dataset.f) ? (e.value===""?"":parseFloat(e.value)) : e.value); });
+}
+async function importRead(){
+  const files = [...$("#b-files").files]; batchRows = []; let bad = 0, dups = 0;
+  for(const f of files){
+    try{
+      const j = JSON.parse(await f.text());
+      if(j.format !== "stls-frais-route" || !Array.isArray(j.tickets)) throw new Error("fichier non reconnu");
+      j.tickets.forEach(t => { const kind = ["gazole","adblue","peage"].includes(t.kind) ? t.kind : null; if(!kind){ bad++; return; }
+        const r = {kind, date:frAny(t.date), plaque:String(t.plaque||"").toUpperCase(), km:t.km??"", litres:t.litres??"", trajet:t.trajet||"", recu:t.recu||"", ttc:t.ttc, ht:t.ht, tva:t.tva, note:String(t.note||""),
+          exported:!!t.exported, exportedAt:t.exportedAt||"", piece:t.piece??null, ok:true};
+        if(isDup(r)){ r.ok = false; dups++; }
+        batchRows.push(r); });
+    }catch(e){ console.error(e); bad++; toast(`${f.name} : ${e.message || "lecture impossible"}`, 5000); }
+  }
+  renderBatch();
+  const nouveaux = batchRows.filter(r => r.ok).length;
+  $("#b-st").textContent = `${batchRows.length} ticket(s) dans les fichiers : ${nouveaux} nouveau(x), ${dups} déjà présent(s)${bad ? `, ${bad} ignoré(s)` : ""}.`;
+}
+function batchTable(kinds){
+  const peage = kinds.includes("peage"), I = (i,f,v,w,t="text") => `<input data-i="${i}" data-f="${f}" type="${t}" ${t==="number"?'step="0.01"':""} value="${esc(v)}" style="width:${w}px;padding:4px 6px">`;
+  const idx = batchRows.map((r,i) => [r,i]).filter(([r]) => kinds.includes(r.kind)); if(!idx.length) return "";
+  return `<h3 style="margin:12px 0 4px;font-size:15px">${peage?"Péages":"Carburant et AdBlue"} (${idx.length})</h3><div class="tw"><table><thead><tr><th></th><th>Date</th><th>${peage?"Chauffeur":"Plaque"}</th>${peage?"<th>Trajet</th><th>N° reçu</th>":"<th>Km</th><th>Litres</th><th>Type</th>"}<th>TTC</th><th>HT</th><th>TVA</th><th>Compta</th><th>Remarque</th></tr></thead><tbody>${idx.map(([r,i]) => `<tr class="${/vérifier|douteux|lisible/i.test(r.note)?"warn":""}"><td><input type="checkbox" data-i="${i}" ${r.ok?"checked":""} style="width:auto"></td><td>${I(i,"date",r.date,130,"date")}</td><td>${I(i,"plaque",r.plaque,50)}</td>${peage?`<td>${I(i,"trajet",r.trajet,200)}</td><td>${I(i,"recu",r.recu,140)}</td>`:`<td>${I(i,"km",r.km,85,"number")}</td><td>${I(i,"litres",r.litres,70,"number")}</td><td><select data-i="${i}" data-f="kind" style="width:90px;padding:4px"><option value="gazole" ${r.kind==="gazole"?"selected":""}>Gazole</option><option value="adblue" ${r.kind==="adblue"?"selected":""}>AdBlue</option></select></td>`}<td>${I(i,"ttc",r.ttc,75,"number")}</td><td>${I(i,"ht",r.ht,75,"number")}</td><td>${I(i,"tva",r.tva,70,"number")}</td><td>${r.exported?"✓ EBP":"à exporter"}</td><td>${I(i,"note",r.note,220)}</td></tr>`).join("")}</tbody></table></div>`;
+}
+function renderBatch(){ $("#b-rows").innerHTML = batchRows.length ? batchTable(["gazole","adblue"]) + batchTable(["peage"]) : ""; $("#b-save").hidden = !batchRows.some(r => r.ok) && !batchRows.length; }
+async function batchSave(){
+  const out = [];
+  for(const [i,r] of batchRows.entries()){ if(!r.ok) continue;
+    const o = {kind:r.kind, date:r.date, plaque:String(r.plaque||"").trim().toUpperCase(), ttc:Number(r.ttc), ht:r.ht===""||r.ht==null?NaN:Number(r.ht), tva:r.tva===""||r.tva==null?NaN:Number(r.tva), note:String(r.note||"").trim(), exported:!!r.exported, exportedAt:r.exported?(r.exportedAt||""):"", piece:r.exported?(r.piece??null):null};
+    const bad = m => { toast(`Ligne ${i+1} (${r.kind}) : ${m}`, 5000); return null; };
+    if(!o.date || !(o.ttc > 0)) return bad("date et TTC obligatoires.");
+    if(isNaN(o.ht) && isNaN(o.tva)){ o.ht = r2(o.ttc/1.2); o.tva = r2(o.ttc-o.ht); } else if(isNaN(o.tva)) o.tva = r2(o.ttc-o.ht); else if(isNaN(o.ht)) o.ht = r2(o.ttc-o.tva);
+    if(Math.abs(o.ht + o.tva - o.ttc) > 0.02) return bad("HT + TVA ≠ TTC.");
+    if(r.kind === "peage"){ o.trajet = String(r.trajet||"").trim(); o.recu = String(r.recu||"").trim(); o.doc = docNumber(o.date, o.recu); if(!o.doc) return bad("n° de reçu requis."); if(typeof o.piece === "number") o.piece = o.doc; }
+    else { o.km = Math.round(Number(r.km)); o.litres = Number(r.litres)||0; if(!o.plaque || !(o.km > 0)) return bad("plaque et km obligatoires."); }
+    out.push(o);
+  }
+  if(!out.length) return toast("Aucune ligne sélectionnée.");
+  try{
+    const b = writeBatch(db), pl = new Set(cfg.plaques||[]); let changed = false;
+    out.forEach(o => { b.set(doc(collection(db,COL)), {...o, createdAt:Date.now(), createdBy:me?.email||"", source:"import"}); if(o.kind!=="peage" && !pl.has(o.plaque)){ pl.add(o.plaque); changed = true; } });
+    const maxPiece = Math.max(0, ...out.filter(o => o.kind!=="peage" && typeof o.piece === "number").map(o => o.piece));
+    const patch = {}; if(changed) patch.plaques = [...pl]; if(maxPiece >= (cfg.nextPiece||42)) patch.nextPiece = maxPiece + 1;
+    if(Object.keys(patch).length) b.set(doc(db,PARAMS,"config"), patch, {merge:true});
+    await b.commit(); dlg.close(); toast(`${out.length} ticket(s) importé(s).`);
+  }catch(e){ console.error(e); toast(e?.code==="permission-denied" ? "Accès refusé : ajoutez les règles Firestore v27." : "Import impossible.", 6000); }
+}
+
 /* ---------- Actions ---------- */
 async function seedImport(){
   if(!confirm("Importer les 41 tickets carburant et 6 péages déjà saisis ? Les carburant sont marqués comme déjà comptabilisés (n° de pièce 1 à 41).")) return;
@@ -454,6 +517,7 @@ $("#main").addEventListener("click", async ev => {
   const t = tickets.find(x => x.id === b.dataset.id), a = b.dataset.act;
   try{
     if(a === "add") openForm(b.dataset.kind);
+    else if(a === "import") openImport();
     else if(a === "edit") openForm(t.kind, t);
     else if(a === "del"){ if(confirm(`Supprimer ce ticket (${isoToFr(t.date)}, ${fmtN(t.ttc)} €) ?${t.exported?"\nIl est déjà comptabilisé dans EBP.":""}`)) await deleteDoc(doc(db,COL,t.id)); }
     else if(a === "toggle") await updateDoc(doc(db,COL,t.id), t.exported ? {exported:false, exportedAt:""} : {exported:true, exportedAt:new Date().toLocaleDateString("fr-FR")});
