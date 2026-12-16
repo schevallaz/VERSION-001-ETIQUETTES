@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Frais de route – STLS</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⛽</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#E9ECEF; --surface:#FFFFFF; --surface-2:#F4F6F8; --line:#CDD3D9;
+  --ink:#18212C; --ink-2:#4F5B67; --ink-3:#7B8692;
+  --ochre:#D9971C; --ochre-soft:#FBEFD6; --ochre-ink:#7A4E00;
+  --olive:#4E6B2F; --olive-soft:#E3ECD8;
+  --danger:#B3261E; --focus:#2F6FD6;
+  color-scheme:light; box-sizing:border-box;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#11161C; --surface:#1A2129; --surface-2:#222A33; --line:#323C47;
+    --ink:#E8ECF0; --ink-2:#A9B3BD; --ink-3:#7E8994;
+    --ochre:#EBB043; --ochre-soft:#3A2E16; --ochre-ink:#F3C978;
+    --olive:#9CC06F; --olive-soft:#26321B; --danger:#F2867E; --focus:#7FA9F0; color-scheme:dark;
+  }
+}
+*,*::before,*::after{box-sizing:inherit}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Public Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+h1,h2,h3{font-family:"Bricolage Grotesque","Public Sans",system-ui,sans-serif;margin:0;line-height:1.15}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+[hidden]{display:none!important}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:8px 14px;cursor:pointer;font-weight:500}
+.btn:hover{background:var(--surface-2)}
+.btn.primary{background:var(--ochre);border-color:var(--ochre);color:#1d1400}
+.btn.danger{color:var(--danger)}
+.btn.ghost{border-color:transparent;background:transparent}
+.btn.sm{padding:4px 9px;font-size:13px}
+.btn:disabled{opacity:.5;cursor:default}
+input,select,textarea{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2)}
+label{display:block;font-size:13px;color:var(--ink-2);margin-bottom:3px}
+.top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 18px;background:var(--surface);border-bottom:1px solid var(--line)}
+.top h1{font-size:21px}
+.top .sp{flex:1}
+.top small{color:var(--ink-3)}
+.tabs{display:flex;gap:6px;padding:10px 18px 0;flex-wrap:wrap}
+.tab{border:1px solid var(--line);border-bottom:none;background:var(--surface-2);padding:8px 16px;border-radius:8px 8px 0 0;cursor:pointer;font-weight:600}
+.tab.on{background:var(--surface);color:var(--ochre-ink);box-shadow:inset 0 3px 0 var(--ochre)}
+.sub{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}
+.pill{border:1px solid var(--line);background:var(--surface);padding:5px 12px;border-radius:99px;cursor:pointer;font-size:14px}
+.pill.on{background:var(--ochre-soft);border-color:var(--ochre);color:var(--ochre-ink);font-weight:600}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:0 8px 8px 8px;margin:0 18px 18px;padding:16px}
+.cards{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.card{background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-width:140px}
+.card b{display:block;font-size:20px;font-family:"Bricolage Grotesque",sans-serif}
+.card span{font-size:12px;color:var(--ink-3)}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:6px 9px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{font-size:12px;color:var(--ink-3);text-transform:uppercase;letter-spacing:.03em;background:var(--surface-2)}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+tr.warn td{background:var(--ochre-soft)}
+.badge{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;font-weight:600;cursor:pointer;border:0}
+.badge.ok{background:var(--olive-soft);color:var(--olive)}
+.badge.no{background:var(--ochre-soft);color:var(--ochre-ink)}
+.note{font-size:13px;color:var(--ink-2);white-space:normal;max-width:340px}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);padding:0;width:min(560px,94vw)}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+.dlg{padding:18px}
+.dlg h2{font-size:19px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grid .full{grid-column:1/-1}
+.dlg-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
+.hint{font-size:13px;color:var(--ink-2)}
+.err{color:var(--danger);font-size:14px;min-height:20px}
+#login{display:flex;align-items:center;justify-content:center;min-height:100%;padding:20px}
+.lg{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:26px;width:min(380px,100%)}
+.lg h1{margin-bottom:4px}.lg p{color:var(--ink-2);margin:0 0 16px}.lg .f{margin-bottom:10px}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;max-width:90vw;opacity:0;pointer-events:none;transition:opacity .2s;z-index:50}
+.toast.on{opacity:1}
+@media (max-width:640px){.grid{grid-template-columns:1fr}.panel{margin:0 8px 14px;padding:10px}.tabs{padding:10px 8px 0}.top{padding:10px 10px}}
+</style>
+</head>
+<body>
+
+<div id="login" hidden>
+  <div class="lg">
+    <h1>Frais de route</h1>
+    <p>Carburant, péages et export comptable — STLS</p>
+    <div class="f"><label for="lg-email">Email</label><input id="lg-email" type="email" autocomplete="username"></div>
+    <div class="f"><label for="lg-pass">Mot de passe</label><input id="lg-pass" type="password" autocomplete="current-password"></div>
+    <div class="err" id="lg-err"></div>
+    <button class="btn primary" id="lg-btn" style="width:100%">Se connecter</button>
+    <p style="margin-top:10px"><a href="#" id="lg-reset" class="hint">Mot de passe oublié</a></p>
+  </div>
+</div>
+
+<div id="app" hidden>
+  <div class="top">
+    <a class="btn ghost sm" href="index.html" title="Retour au TMS">← TMS</a>
+    <h1>⛽ Frais de route</h1><small id="ver"></small>
+    <span class="sp"></span>
+    <small id="who"></small>
+    <button class="btn sm" id="logout">Déconnexion</button>
+  </div>
+  <div class="tabs" id="tabs"></div>
+  <div class="panel" id="main"></div>
+</div>
+
+<dialog id="dlg"><div class="dlg" id="dlg-body"></div></dialog>
+<div class="toast" id="toast" role="status"></div>
+
+<script type="module">
+/* ============================================================
+   Frais de route – STLS – version 1.0
+   Carburant + AdBlue + Péages + Export EBP (journal AC)
+   Projet Firebase du TMS (mêmes comptes que Gestion Dépôt)
+   ============================================================ */
+const firebaseConfig = {
+  apiKey: "AIzaSyDEOdOoZyWmKZyDDe6c83TBBiMQUF5z1Qk",
+  authDomain: "gestion-depot-de9a4.firebaseapp.com",
+  projectId: "gestion-depot-de9a4",
+  storageBucket: "gestion-depot-de9a4.firebasestorage.app",
+  messagingSenderId: "521206560933",
+  appId: "1:521206560933:web:22bead871abbd50d19354c",
+  measurementId: "G-2M8ENNG05B"
+};
+const VERSION = "1.0";
+const COL = "fraisRouteTickets";
+const PARAMS = "fraisRouteParams";
+
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail }
+  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, runTransaction }
+  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const fbApp = initializeApp(firebaseConfig);
+const auth = getAuth(fbApp);
+const db = getFirestore(fbApp);
+
+/* ---------- Historique déjà saisi (import unique) ---------- */
+const SEED_C = [
+  ["22/05/2026","FS",166325,106.97,89.14,17.83,49.09,"GAZOLE",""],
+  ["28/05/2026","FS",166586,129.64,108.03,21.61,65.84,"GAZOLE",""],
+  ["30/05/2026","FS",166846,96.43,80.36,16.07,50.25,"GAZOLE","Kilométrage manuscrit peu lisible (correction) - à vérifier"],
+  ["08/06/2026","FS",167457,140.33,116.94,23.39,72.75,"GAZOLE",""],
+  ["19/06/2026","FS",167959,122.25,101.87,20.38,68.07,"GAZOLE",""],
+  ["01/07/2026","FS",168505,131.60,109.67,21.93,72.75,"GAZOLE",""],
+  ["10/07/2026","FS",168972,123.13,102.61,20.52,65.18,"GAZOLE",""],
+  ["20/07/2026","FS",169489,150.00,125.00,25.00,72.99,"GAZOLE",""],
+  ["25/07/2026","FS",169849,114.33,95.28,19.05,53.70,"GAZOLE",""],
+  ["01/08/2026","FS",170315,144.83,120.69,24.14,65.86,"GAZOLE","Kilométrage manuscrit raturé/peu lisible - à vérifier"],
+  ["05/08/2026","FS",170828,149.75,124.79,24.96,72.73,"GAZOLE",""],
+  ["19/05/2026","ED",261804,56.37,46.97,9.40,25.11,"GAZOLE",""],
+  ["20/05/2026","ED",261982,30.00,25.00,5.00,13.67,"GAZOLE",""],
+  ["21/05/2026","ED",261927,150.01,125.01,25.00,71.81,"GAZOLE","Kilométrage manuscrit incohérent (lu ~269092, impossible chronologiquement) - à vérifier sur le ticket"],
+  ["25/05/2026","ED",262593,185.07,154.22,30.85,92.58,"GAZOLE",""],
+  ["28/05/2026","ED",263028,121.09,100.91,20.18,60.88,"GAZOLE",""],
+  ["03/06/2026","ED",263498,144.65,120.54,24.11,75.38,"GAZOLE",""],
+  ["10/06/2026","ED",264860,174.14,145.12,29.02,89.81,"GAZOLE",""],
+  ["13/06/2026","ED",265499,148.45,123.71,24.74,76.72,"GAZOLE",""],
+  ["17/06/2026","ED",265907,149.19,124.34,24.85,80.64,"GAZOLE",""],
+  ["22/06/2026","ED",266582,176.95,147.46,29.49,98.36,"GAZOLE",""],
+  ["25/06/2026","ED",267401,134.26,111.88,22.38,74.22,"GAZOLE","Kilométrage manuscrit peu lisible - à vérifier"],
+  ["29/06/2026","ED",267833,192.39,160.32,32.07,105.19,"GAZOLE",""],
+  ["03/07/2026","ED",268424,150.00,125.00,25.00,82.01,"GAZOLE","Écriture manuscrite ressemblant à 238424 (incohérent) - corrigé en 268424 par déduction chronologique, à vérifier"],
+  ["07/07/2026","ED",268851,130.87,109.06,21.81,70.40,"GAZOLE",""],
+  ["10/07/2026","ED",268955,120.00,100.00,20.00,62.83,"GAZOLE","Kilométrage manuscrit lu ~269555, incohérent chronologiquement - à vérifier sur le ticket"],
+  ["16/07/2026","ED",269092,199.34,166.12,33.22,99.77,"GAZOLE","À vérifier : cohérence avec le ticket du 10/07 (voir remarque ci-dessus)"],
+  ["21/07/2026","ED",270493,150.00,125.00,25.00,72.12,"GAZOLE",""],
+  ["24/07/2026","ED",271066,150.00,125.00,25.00,70.59,"GAZOLE",""],
+  ["06/08/2026","ED",272321,150.00,125.00,25.00,72.85,"GAZOLE",""],
+  ["28/05/2026","FV",85690,139.16,115.97,23.19,71.77,"GAZOLE",""],
+  ["05/06/2026","FV",86283,113.75,94.79,18.96,57.48,"GAZOLE",""],
+  ["11/06/2026","FV",86983,145.46,121.22,24.24,73.13,"GAZOLE",""],
+  ["24/06/2026","FV",87647,116.25,96.87,19.38,63.56,"GAZOLE",""],
+  ["15/07/2026","FV",88276,121.58,101.32,20.26,63.03,"GAZOLE",""],
+  ["21/05/2026","FB",139549,130.50,108.75,21.75,62.35,"GAZOLE",""],
+  ["16/06/2026","FB",141160,128.80,107.33,21.47,69.66,"GAZOLE",""],
+  ["07/07/2026","FB",142144,9.95,8.29,1.66,5.00,"GAZOLE","Petit appoint (5L) - même jour que le ticket suivant"],
+  ["07/07/2026","FB",142187,131.67,109.72,21.95,71.21,"GAZOLE","Second plein le même jour (07/07)"],
+  ["22/07/2026","FB",143008,142.84,119.03,23.81,68.05,"GAZOLE",""],
+  ["25/08/2026","FS",171262,14.95,12.46,2.49,15.75,"ADBLUE","AdBlue (et non gasoil)"],
+];
+const SEED_P = [
+  { date: "04/08/2026", chauffeur: "FS", trajet: "Sortie Pont de l'Étoile -> Entrée Auriol", recu: "36532613360-216", ht: 2.42, tva: 0.48, ttc: 2.90, note: "" },
+  { date: "05/08/2026", chauffeur: "FS", trajet: "Sortie Auriol -> Entrée Pont de l'Étoile", recu: "37532609316-217", ht: 2.42, tva: 0.48, ttc: 2.90, note: "" },
+  { date: "06/08/2026", chauffeur: "ED", trajet: "La Ciotat Échangeur - Entrée", recu: "34142646531-218", ht: 1.17, tva: 0.23, ttc: 1.40, note: "" },
+  { date: "06/08/2026", chauffeur: "ED", trajet: "Sortie Pont de l'Étoile -> Entrée Auriol", recu: "36512618715-218", ht: 2.42, tva: 0.48, ttc: 2.90, note: "" },
+  { date: "06/08/2026", chauffeur: "ED", trajet: "Bandol P.V. - Vers Toulon", recu: "31282665187-218", ht: 3.50, tva: 0.70, ttc: 4.20, note: "" },
+  { date: "06/08/2026", chauffeur: "ED", trajet: "La Ciotat Échangeur - Sortie", recu: "34232648803-218", ht: 2.50, tva: 0.50, ttc: 3.00, note: "" },
+];
+
+/* ---------- Utilitaires ---------- */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const r2 = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+const fmtN = (n, d = 2) => r2(n).toLocaleString("fr-FR", {minimumFractionDigits: d, maximumFractionDigits: d});
+const eur = n => fmtN(n) + " €";
+const frToIso = d => { const [a,b,c] = String(d).split("/"); return `${c}-${b.padStart(2,"0")}-${a.padStart(2,"0")}`; };
+const isoToFr = d => { const [y,m,j] = String(d||"").split("-"); return j ? `${j}/${m}/${y}` : ""; };
+const isoToEbp = d => String(d).replaceAll("-", "");
+const ebpAmt = n => (n === "" || n == null) ? "" : r2(n).toFixed(2).replace(".", ",");
+const noAccent = s => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "");
+const csvF = v => { const s = noAccent(v); return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g,'""')}"` : s; };
+const isAd = t => t.kind === "adblue";
+let toastT; function toast(m, ms = 3500){ const t = $("#toast"); t.textContent = m; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(()=>t.classList.remove("on"), ms); }
+
+function docNumber(iso, recu){          // péages : "24" + JJMMAA + "-" + 4 derniers chiffres du reçu
+  if(!iso || !recu) return "";
+  const [y,m,d] = iso.split("-"); const main = (String(recu).split("-")[0] || "").replace(/\D/g, "");
+  if(!main) return "";
+  return `24${d}${m}${y.slice(-2)}-${main.slice(-4).padStart(4,"0")}`;
+}
+
+/* ---------- État ---------- */
+let me = null, tickets = [], cfg = {nextPiece: 42, plaques: ["FS","ED","FV","FB","GA"]};
+let unsubT = null, unsubC = null;
+let tab = "carburant", sub = "FS", ebpSel = new Set();
+
+const plaques = () => { const s = new Set(cfg.plaques || []); tickets.forEach(t => t.plaque && t.kind !== "peage" && s.add(t.plaque)); return [...s]; };
+const byDate = (a,b) => (a.date||"").localeCompare(b.date||"") || (a.km||0)-(b.km||0);
+
+/* km parcourus / L/100 : entre deux pleins d'un même véhicule (gazole uniquement) */
+function stats(fuel){
+  const m = {}, g = {};
+  fuel.forEach(t => (g[t.plaque] ||= []).push(t));
+  Object.values(g).forEach(list => { list.sort(byDate); list.forEach((t,i) => {
+    if(i === 0){ m[t.id] = {}; return; }
+    const diff = Number(t.km) - Number(list[i-1].km);
+    m[t.id] = diff > 0 && t.litres > 0 ? {km: diff, conso: t.litres / diff * 100} : {};
+  }); });
+  return m;
+}
+
+/* ---------- Rendu ---------- */
+function renderTabs(){
+  const T = [["carburant","⛽ Carburant"],["adblue","AdBlue"],["peages","🛣️ Péages"],["ebp","📒 Export EBP"]];
+  $("#tabs").innerHTML = T.map(([k,l]) => `<button class="tab ${tab===k?"on":""}" data-tab="${k}">${l}</button>`).join("");
+}
+function render(){
+  renderTabs();
+  const main = $("#main");
+  if(tab === "carburant") main.innerHTML = viewCarburant();
+  else if(tab === "adblue") main.innerHTML = viewAdblue();
+  else if(tab === "peages") main.innerHTML = viewPeages();
+  else main.innerHTML = viewEbp();
+}
+const comptaBadge = t => `<button class="badge ${t.exported?"ok":"no"}" data-act="toggle" data-id="${t.id}" title="${t.exported?"Comptabilisé le "+esc(t.exportedAt||"")+" — cliquer pour remettre à non comptabilisé":"Non comptabilisé — cliquer pour marquer comme comptabilisé"}">${t.exported?"✓ EBP":"à exporter"}</button>`;
+const actions = t => `<button class="btn sm ghost" data-act="edit" data-id="${t.id}">✏️</button><button class="btn sm ghost danger" data-act="del" data-id="${t.id}">🗑</button>`;
+
+function seedBar(){
+  if(tickets.length) return "";
+  return `<div class="bar"><div class="hint">Aucun ticket enregistré.</div><button class="btn primary" data-act="seed">Importer l’historique (41 carburant + 6 péages)</button></div>`;
+}
+
+function viewCarburant(){
+  const fuel = tickets.filter(t => t.kind === "gazole");
+  const pl = plaques(); if(!pl.includes(sub)) sub = pl[0];
+  const st = stats(fuel);
+  const rows = fuel.filter(t => t.plaque === sub).sort(byDate);
+  const tot = rows.reduce((a,t)=>({ttc:a.ttc+Number(t.ttc||0), l:a.l+Number(t.litres||0)}), {ttc:0,l:0});
+  const valid = rows.filter(t => st[t.id]?.conso);
+  const sumKm = valid.reduce((a,t)=>a+st[t.id].km,0), sumL = valid.reduce((a,t)=>a+Number(t.litres),0);
+  const moy = sumKm ? sumL / sumKm * 100 : null;
+  return `${seedBar()}
+  <div class="sub">${pl.map(p=>`<button class="pill ${p===sub?"on":""}" data-sub="${esc(p)}">${esc(p)}</button>`).join("")}<button class="pill" data-act="addplate">+ Véhicule</button></div>
+  <div class="cards">
+    <div class="card"><b>${rows.length}</b><span>pleins</span></div>
+    <div class="card"><b>${eur(tot.ttc)}</b><span>total TTC</span></div>
+    <div class="card"><b>${fmtN(tot.l)} L</b><span>litres</span></div>
+    <div class="card"><b>${moy==null?"—":fmtN(moy)+" L/100"}</b><span>conso moyenne</span></div>
+  </div>
+  <div class="bar"><button class="btn primary" data-act="add" data-kind="gazole">+ Ticket carburant</button><button class="btn" data-act="xlsx">Exporter Excel</button></div>
+  <div class="tw"><table><thead><tr><th>Date</th><th class="n">Km</th><th class="n">Litres</th><th class="n">TTC</th><th class="n">HT</th><th class="n">TVA</th><th class="n">Km parcourus</th><th class="n">L/100km</th><th>Compta</th><th>Observation</th><th></th></tr></thead><tbody>
+  ${rows.map(t => { const s = st[t.id]||{}; return `<tr class="${/vérifier/i.test(t.note||"")?"warn":""}"><td>${isoToFr(t.date)}</td><td class="n">${t.km??""}</td><td class="n">${fmtN(t.litres)}</td><td class="n">${fmtN(t.ttc)}</td><td class="n">${fmtN(t.ht)}</td><td class="n">${fmtN(t.tva)}</td><td class="n">${s.km??"—"}</td><td class="n">${s.conso?fmtN(s.conso):"—"}</td><td>${comptaBadge(t)}</td><td class="note">${esc(t.note)}</td><td>${actions(t)}</td></tr>`; }).join("") || `<tr><td colspan="11" class="hint">Aucun ticket pour ${esc(sub)}.</td></tr>`}
+  </tbody></table></div>`;
+}
+function viewAdblue(){
+  const rows = tickets.filter(isAd).sort(byDate);
+  const tot = rows.reduce((a,t)=>a+Number(t.ttc||0),0);
+  return `${seedBar()}<div class="cards"><div class="card"><b>${rows.length}</b><span>tickets AdBlue</span></div><div class="card"><b>${eur(tot)}</b><span>total TTC</span></div></div>
+  <div class="bar"><button class="btn primary" data-act="add" data-kind="adblue">+ Ticket AdBlue</button></div>
+  <div class="tw"><table><thead><tr><th>Date</th><th>Véhicule</th><th class="n">Km</th><th class="n">Litres</th><th class="n">TTC</th><th class="n">HT</th><th class="n">TVA</th><th>Compta</th><th>Observation</th><th></th></tr></thead><tbody>
+  ${rows.map(t=>`<tr><td>${isoToFr(t.date)}</td><td>${esc(t.plaque)}</td><td class="n">${t.km??""}</td><td class="n">${fmtN(t.litres)}</td><td class="n">${fmtN(t.ttc)}</td><td class="n">${fmtN(t.ht)}</td><td class="n">${fmtN(t.tva)}</td><td>${comptaBadge(t)}</td><td class="note">${esc(t.note)}</td><td>${actions(t)}</td></tr>`).join("") || `<tr><td colspan="10" class="hint">Aucun ticket AdBlue.</td></tr>`}
+  </tbody></table></div>`;
+}
+function viewPeages(){
+  const rows = tickets.filter(t => t.kind === "peage").sort(byDate);
+  const tot = rows.reduce((a,t)=>a+Number(t.ttc||0),0);
+  return `${seedBar()}<div class="cards"><div class="card"><b>${rows.length}</b><span>passages</span></div><div class="card"><b>${eur(tot)}</b><span>total TTC</span></div></div>
+  <div class="bar"><button class="btn primary" data-act="add" data-kind="peage">+ Ticket péage</button></div>
+  <div class="tw"><table><thead><tr><th>Date</th><th>Chauffeur</th><th>Trajet</th><th>N° reçu</th><th>N° document</th><th class="n">TTC</th><th class="n">HT</th><th class="n">TVA</th><th>Compta</th><th></th></tr></thead><tbody>
+  ${rows.map(t=>`<tr><td>${isoToFr(t.date)}</td><td>${esc(t.plaque)}</td><td class="note">${esc(t.trajet)}</td><td>${esc(t.recu)}</td><td>${esc(docNumber(t.date,t.recu))||"—"}</td><td class="n">${fmtN(t.ttc)}</td><td class="n">${fmtN(t.ht)}</td><td class="n">${fmtN(t.tva)}</td><td>${comptaBadge(t)}</td><td>${actions(t)}</td></tr>`).join("") || `<tr><td colspan="10" class="hint">Aucun ticket péage.</td></tr>`}
+  </tbody></table></div>`;
+}
+function viewEbp(){
+  const todo = tickets.filter(t => !t.exported).sort(byDate);
+  const sel = todo.filter(t => ebpSel.has(t.id));
+  const lbl = t => t.kind==="peage" ? "Péage" : isAd(t) ? "AdBlue" : "Gazole";
+  const pb = todo.filter(t => t.kind==="peage" && !docNumber(t.date,t.recu));
+  return `<div class="cards"><div class="card"><b>${todo.length}</b><span>non comptabilisées</span></div><div class="card"><b>${cfg.nextPiece}</b><span>prochain n° de pièce carburant</span></div><div class="card"><b>${eur(sel.reduce((a,t)=>a+Number(t.ttc||0),0))}</b><span>TTC sélectionné</span></div></div>
+  <p class="hint">Un seul fichier CSV (journal AC) pour carburant, AdBlue et péages. Les opérations exportées sont marquées « ✓ EBP » : pas de doublon au prochain export.</p>
+  ${pb.length ? `<p class="err">${pb.length} péage(s) sans n° de document (date + n° de reçu requis) : exportez-les après correction.</p>` : ""}
+  <div class="bar"><button class="btn" data-act="selall">${sel.length===todo.length&&todo.length?"Tout désélectionner":"Tout sélectionner"}</button><button class="btn primary" data-act="export" ${sel.length?"":"disabled"}>Générer le CSV EBP (${sel.length})</button></div>
+  <div class="tw"><table><thead><tr><th></th><th>Date</th><th>Type</th><th>Véhicule</th><th>N° pièce</th><th class="n">TTC</th><th class="n">TVA</th><th class="n">HT</th></tr></thead><tbody>
+  ${todo.map(t=>`<tr><td><input type="checkbox" style="width:auto" data-sel="${t.id}" ${ebpSel.has(t.id)?"checked":""}></td><td>${isoToFr(t.date)}</td><td>${lbl(t)}</td><td>${esc(t.plaque)}</td><td>${t.kind==="peage"?esc(docNumber(t.date,t.recu))||"—":esc((t.plaque||"")+(t.km??""))}</td><td class="n">${fmtN(t.ttc)}</td><td class="n">${fmtN(t.tva)}</td><td class="n">${fmtN(t.ht)}</td></tr>`).join("") || `<tr><td colspan="8" class="hint">Tout est comptabilisé.</td></tr>`}
+  </tbody></table></div>`;
+}
+
+/* ---------- Export EBP ---------- */
+async function exportEbp(){
+  const chosen = tickets.filter(t => !t.exported && ebpSel.has(t.id)).sort(byDate);
+  if(!chosen.length) return toast("Sélectionnez au moins une opération.");
+  if(chosen.some(t => t.kind==="peage" && !docNumber(t.date,t.recu))) return toast("Un péage n’a pas de n° de document : corrigez-le d’abord.", 5000);
+  const A = {fourn:[401001,"Fournisseurs carburant"], tva:[445661,"TVA sur autres biens et services 20%"], gaz:[60614,"Carburant"], ad:[60617,"Adblue"], fp:[401039,"Fournisseur peages VINCI/ESCOTA"], pe:[6251,"Peages"]};
+  const today = new Date().toLocaleDateString("fr-FR");
+  const fuel = chosen.filter(t => t.kind !== "peage"), toll = chosen.filter(t => t.kind === "peage");
+  const lines = ["Code journal;Date;Numero de compte;Intitule du compte;piece;date de piece;numero de piece;debit;credit"];
+  try{
+    await runTransaction(db, async tx => {
+      const cRef = doc(db, PARAMS, "config"); const snap = await tx.get(cRef);
+      let piece = snap.exists() && snap.data().nextPiece ? snap.data().nextPiece : cfg.nextPiece;
+      const row = (d,acc,pc,num,deb,cre) => lines.push(["AC",d,acc[0],acc[1],pc,d,num,deb,cre].map(csvF).join(";"));
+      const upd = [];
+      fuel.forEach(t => { const d = isoToEbp(t.date), num = `${t.plaque}${t.km}`, ch = isAd(t) ? A.ad : A.gaz;
+        row(d,A.fourn,piece,num,"",ebpAmt(t.ttc)); row(d,A.tva,piece,num,ebpAmt(t.tva),""); row(d,ch,piece,num,ebpAmt(t.ht),"");
+        upd.push([t.id,{exported:true,exportedAt:today,piece}]); piece++; });
+      toll.forEach(t => { const d = isoToEbp(t.date), num = docNumber(t.date,t.recu);
+        row(d,A.fp,num,num,"",ebpAmt(t.ttc)); row(d,A.tva,num,num,ebpAmt(t.tva),""); row(d,A.pe,num,num,ebpAmt(t.ht),"");
+        upd.push([t.id,{exported:true,exportedAt:today,piece:num}]); });
+      upd.forEach(([id,f]) => tx.update(doc(db,COL,id), f));
+      tx.set(cRef, {nextPiece: piece}, {merge:true});
+    });
+  }catch(e){ console.error(e); return toast(e?.code==="permission-denied" ? "Accès refusé : ajoutez les règles Firestore v27." : "Export impossible, rien n’a été marqué. Réessayez.", 6000); }
+  const blob = new Blob(["﻿" + lines.join("\r\n")], {type:"text/csv;charset=utf-8;"});
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `import_ebp_${new Date().toISOString().slice(0,10)}.csv`;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+  ebpSel = new Set(); toast(`Export EBP généré : ${chosen.length} écriture(s) marquée(s) comptabilisée(s).`);
+}
+
+/* ---------- Excel (par véhicule + AdBlue) ---------- */
+async function exportXlsx(){
+  try{
+    if(!window.XLSX) await new Promise((ok,ko)=>{ const s=document.createElement("script"); s.src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"; s.onload=ok; s.onerror=ko; document.head.appendChild(s); });
+    const wb = XLSX.utils.book_new(), fuel = tickets.filter(t=>t.kind==="gazole"), st = stats(fuel);
+    plaques().forEach(p => { const rows = fuel.filter(t=>t.plaque===p).sort(byDate); if(!rows.length) return;
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.map(t=>({Date:isoToFr(t.date),Immatriculation:t.plaque,Kilometrage:t.km,"Montant TTC":t.ttc,"Montant HT":t.ht,"Montant TVA":t.tva,Litres:t.litres,"Km parcourus":st[t.id]?.km??"","L/100km":st[t.id]?.conso?r2(st[t.id].conso):"",Observation:t.note||""}))), p); });
+    const ad = tickets.filter(isAd).sort(byDate);
+    if(ad.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ad.map(t=>({Date:isoToFr(t.date),Immatriculation:t.plaque,Kilometrage:t.km,"Montant TTC":t.ttc,"Montant HT":t.ht,"Montant TVA":t.tva,Litres:t.litres}))), "ADBLUE");
+    const pe = tickets.filter(t=>t.kind==="peage").sort(byDate);
+    if(pe.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(pe.map(t=>({Date:isoToFr(t.date),Chauffeur:t.plaque,Trajet:t.trajet,"N° reçu":t.recu,"N° document":docNumber(t.date,t.recu),TTC:t.ttc,HT:t.ht,TVA:t.tva}))), "PEAGES");
+    XLSX.writeFile(wb, `frais_route_${new Date().toISOString().slice(0,10)}.xlsx`);
+  }catch(e){ console.error(e); toast("Export Excel impossible (bibliothèque non chargée)."); }
+}
+
+/* ---------- Saisie / modification ---------- */
+const dlg = $("#dlg"), dbody = $("#dlg-body");
+function openForm(kind, t){
+  const e = t || {kind, date:new Date().toISOString().slice(0,10), plaque: kind==="peage" ? "" : (plaques().includes(sub)?sub:""), km:"", litres:"", ttc:"", ht:"", tva:"", note:"", trajet:"", recu:""};
+  const peage = e.kind === "peage";
+  const title = t ? "Modifier le ticket" : peage ? "Nouveau ticket péage" : isAd(e) ? "Nouveau ticket AdBlue" : "Nouveau ticket carburant";
+  dbody.innerHTML = `<h2>${title}</h2>
+  ${t ? "" : `<div class="full" style="margin-bottom:10px"><label>Photo ou PDF du ticket (aide à la saisie)</label><input type="file" id="f-file" accept="image/*,application/pdf"><div class="hint" id="f-ocr">La lecture automatique pré-remplit date et montants ; vérifiez toujours, et saisissez à la main ${peage?"":"la plaque et le kilométrage (écriture manuscrite)"}.</div></div>`}
+  <div class="grid">
+    <div><label>Date</label><input id="f-date" type="date" value="${esc(e.date)}"></div>
+    <div><label>${peage?"Chauffeur (plaque)":"Immatriculation"}</label>${peage?`<input id="f-plaque" value="${esc(e.plaque)}" maxlength="3" style="text-transform:uppercase">`:`<select id="f-plaque">${plaques().map(p=>`<option ${p===e.plaque?"selected":""}>${esc(p)}</option>`).join("")}</select>`}</div>
+    ${peage ? `<div class="full"><label>Trajet</label><input id="f-trajet" value="${esc(e.trajet)}"></div><div class="full"><label>N° de reçu (ex. 36532613360-216)</label><input id="f-recu" value="${esc(e.recu)}"></div>`
+            : `<div><label>Kilométrage</label><input id="f-km" type="number" inputmode="numeric" value="${esc(e.km)}"></div><div><label>Litres</label><input id="f-litres" type="number" step="0.01" inputmode="decimal" value="${esc(e.litres)}"></div>`}
+    <div><label>Montant TTC</label><input id="f-ttc" type="number" step="0.01" inputmode="decimal" value="${esc(e.ttc)}"></div>
+    <div><label>Montant HT</label><input id="f-ht" type="number" step="0.01" inputmode="decimal" value="${esc(e.ht)}"></div>
+    <div><label>Montant TVA</label><input id="f-tva" type="number" step="0.01" inputmode="decimal" value="${esc(e.tva)}"></div>
+    <div class="full"><label>Observation</label><input id="f-note" value="${esc(e.note)}"></div>
+  </div>
+  <div class="hint" style="margin-top:6px">HT et TVA se calculent à 20 % si laissés vides.</div>
+  <div class="err" id="f-err"></div>
+  <div class="dlg-actions"><button class="btn ghost" id="f-cancel">Annuler</button><button class="btn primary" id="f-save">Enregistrer</button></div>`;
+  dlg.showModal();
+  $("#f-cancel").onclick = () => dlg.close();
+  const fl = $("#f-file"); if(fl) fl.onchange = () => readTicket(fl.files[0], peage);
+  $("#f-save").onclick = async () => {
+    const v = id => $("#"+id)?.value ?? "";
+    const o = {kind:e.kind, date:v("f-date"), plaque:v("f-plaque").trim().toUpperCase(), ttc:parseFloat(v("f-ttc")), ht:parseFloat(v("f-ht")), tva:parseFloat(v("f-tva")), note:v("f-note").trim()};
+    if(!o.date || !(o.ttc > 0)){ $("#f-err").textContent = "Date et montant TTC obligatoires."; return; }
+    if(isNaN(o.ht) && isNaN(o.tva)){ o.ht = r2(o.ttc/1.2); o.tva = r2(o.ttc-o.ht); }
+    else if(isNaN(o.tva)) o.tva = r2(o.ttc-o.ht); else if(isNaN(o.ht)) o.ht = r2(o.ttc-o.tva);
+    if(Math.abs(o.ht + o.tva - o.ttc) > 0.02){ $("#f-err").textContent = "HT + TVA ≠ TTC : vérifiez les montants."; return; }
+    if(peage){ o.trajet = v("f-trajet").trim(); o.recu = v("f-recu").trim(); o.doc = docNumber(o.date,o.recu); if(!o.doc){ $("#f-err").textContent = "N° de reçu requis pour le n° de document."; return; } }
+    else { o.km = parseInt(v("f-km"),10); o.litres = parseFloat(v("f-litres")); if(!o.plaque || !(o.km>0)){ $("#f-err").textContent = "Immatriculation et kilométrage obligatoires."; return; } if(isNaN(o.litres)) o.litres = 0; }
+    try{
+      if(t){ await updateDoc(doc(db,COL,t.id), o); }
+      else { const ref = doc(collection(db,COL)); await setDoc(ref, {...o, exported:false, exportedAt:"", piece:null, createdAt:Date.now(), createdBy:me?.email||""}); }
+      dlg.close(); toast("Enregistré.");
+    }catch(er){ console.error(er); $("#f-err").textContent = er?.code==="permission-denied" ? "Accès refusé : ajoutez les règles Firestore v27." : "Enregistrement impossible."; }
+  };
+}
+
+/* Lecture assistée (OCR navigateur, sans IA ni serveur) : pré-remplissage à vérifier */
+const loadScript = src => new Promise((ok,ko)=>{ const s=document.createElement("script"); s.src=src; s.onload=ok; s.onerror=ko; document.head.appendChild(s); });
+async function readTicket(file, peage){
+  if(!file) return; const info = $("#f-ocr"); info.textContent = "Lecture en cours…";
+  try{
+    let text = "";
+    if(file.type === "application/pdf"){
+      if(!window.pdfjsLib){ await loadScript("https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"); pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js"; }
+      const pdf = await pdfjsLib.getDocument({data: await file.arrayBuffer()}).promise;
+      const pg = await pdf.getPage(1); text = (await pg.getTextContent()).items.map(i=>i.str).join(" ");
+      if(text.trim().length < 20){ const vp = pg.getViewport({scale:2}), cv = document.createElement("canvas"); cv.width=vp.width; cv.height=vp.height;
+        await pg.render({canvasContext:cv.getContext("2d"), viewport:vp}).promise; text = await ocr(cv); }
+    } else text = await ocr(file);
+    const p = parseTicket(text, peage); let n = 0;
+    for(const [id,val] of Object.entries(p)) if(val!=null && val!=="" && $("#"+id)){ $("#"+id).value = val; n++; }
+    info.textContent = n ? `${n} champ(s) pré-rempli(s) — vérifiez avant d’enregistrer.` : "Rien de fiable n’a été lu : saisissez à la main.";
+  }catch(e){ console.error(e); info.textContent = "Lecture impossible : saisissez à la main."; }
+}
+async function ocr(src){
+  if(!window.Tesseract) await loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5.1.0/dist/tesseract.min.js");
+  const r = await Tesseract.recognize(src, "fra"); return r.data.text;
+}
+function parseTicket(txt, peage){
+  const num = s => s==null ? null : parseFloat(String(s).replace(/\s/g,"").replace(",","."));
+  const out = {};
+  let m = txt.match(/(\d{2})[\/.\-](\d{2})[\/.\-](\d{4}|\d{2})\b/);
+  if(m){ const y = m[3].length===2 ? "20"+m[3] : m[3]; if(+m[2]>=1 && +m[2]<=12 && +m[1]>=1 && +m[1]<=31) out["f-date"] = `${y}-${m[2]}-${m[1]}`; }
+  m = txt.match(/(?:TOTAL|MONTANT|NET\s*A\s*PAYER|TTC)[^\d\n]{0,25}(\d+[.,]\d{2})/i); if(m) out["f-ttc"] = num(m[1]);
+  m = txt.match(/\bHT\b[^\d\n]{0,15}(\d+[.,]\d{2})/i); if(m) out["f-ht"] = num(m[1]);
+  m = txt.match(/\bTVA\b[^\d\n]{0,25}(\d+[.,]\d{2})\s*€?\s*$/im) || txt.match(/\bTVA\b[^\n]*?(\d+[.,]\d{2})\s*€?\s*$/im); if(m) out["f-tva"] = num(m[1]);
+  if(!peage){ m = txt.match(/(\d+[.,]\d{2,3})\s*(?:L|l|litres?)\b/); if(m) out["f-litres"] = num(m[1]); }
+  else { m = txt.match(/\b(\d{9,12}\s?-\s?\d{2,4})\b/); if(m) out["f-recu"] = m[1].replace(/\s/g,""); }
+  return out;
+}
+
+/* ---------- Actions ---------- */
+async function seedImport(){
+  if(!confirm("Importer les 41 tickets carburant et 6 péages déjà saisis ? Les carburant sont marqués comme déjà comptabilisés (n° de pièce 1 à 41).")) return;
+  try{
+    const b = writeBatch(db);
+    SEED_C.forEach((r,i) => b.set(doc(db,COL,`seed-c-${i}`), {kind: r[7]==="ADBLUE"?"adblue":"gazole", date:frToIso(r[0]), plaque:r[1], km:r[2], ttc:r[3], ht:r[4], tva:r[5], litres:r[6], note:r[8], exported:true, exportedAt:"26/08/2026", piece:i+1, createdAt:Date.now(), createdBy:"import"}));
+    SEED_P.forEach((r,i) => { const iso = frToIso(r.date); b.set(doc(db,COL,`seed-p-${i}`), {kind:"peage", date:iso, plaque:r.chauffeur, trajet:r.trajet, recu:r.recu, doc:docNumber(iso,r.recu), ttc:r.ttc, ht:r.ht, tva:r.tva, note:r.note||"", exported:false, exportedAt:"", piece:null, createdAt:Date.now(), createdBy:"import"}); });
+    b.set(doc(db,PARAMS,"config"), {nextPiece:42, plaques:["FS","ED","FV","FB","GA"]}, {merge:true});
+    await b.commit(); toast("Historique importé.");
+  }catch(e){ console.error(e); toast(e?.code==="permission-denied" ? "Accès refusé : ajoutez les règles Firestore v27." : "Import impossible.", 6000); }
+}
+
+$("#main").addEventListener("click", async ev => {
+  const sb = ev.target.closest("[data-sub]"); if(sb){ sub = sb.dataset.sub; return render(); }
+  const b = ev.target.closest("[data-act]"); if(!b) return;
+  const t = tickets.find(x => x.id === b.dataset.id), a = b.dataset.act;
+  try{
+    if(a === "add") openForm(b.dataset.kind);
+    else if(a === "edit") openForm(t.kind, t);
+    else if(a === "del"){ if(confirm(`Supprimer ce ticket (${isoToFr(t.date)}, ${fmtN(t.ttc)} €) ?${t.exported?"\nIl est déjà comptabilisé dans EBP.":""}`)) await deleteDoc(doc(db,COL,t.id)); }
+    else if(a === "toggle") await updateDoc(doc(db,COL,t.id), t.exported ? {exported:false, exportedAt:""} : {exported:true, exportedAt:new Date().toLocaleDateString("fr-FR")});
+    else if(a === "seed") await seedImport();
+    else if(a === "xlsx") await exportXlsx();
+    else if(a === "export") await exportEbp();
+    else if(a === "selall"){ const todo = tickets.filter(x=>!x.exported); ebpSel = ebpSel.size===todo.length ? new Set() : new Set(todo.map(x=>x.id)); render(); }
+    else if(a === "addplate"){ const p = (prompt("Plaque du nouveau véhicule (2 lettres) :")||"").trim().toUpperCase(); if(!p) return;
+      if(plaques().includes(p)) return toast(`${p} existe déjà.`);
+      await setDoc(doc(db,PARAMS,"config"), {plaques:[...plaques(), p]}, {merge:true}); sub = p; }
+  }catch(e){ console.error(e); toast(e?.code==="permission-denied" ? "Accès refusé : ajoutez les règles Firestore v27." : "Action impossible."); }
+});
+$("#main").addEventListener("change", ev => { const c = ev.target.closest("[data-sel]"); if(!c) return; c.checked ? ebpSel.add(c.dataset.sel) : ebpSel.delete(c.dataset.sel); render(); });
+$("#tabs").addEventListener("click", ev => { const b = ev.target.closest("[data-tab]"); if(b){ tab = b.dataset.tab; history.replaceState(null,"","#tab="+tab); render(); } });
+
+/* ---------- Connexion ---------- */
+const errMsg = c => ({"auth/invalid-credential":"Email ou mot de passe incorrect.","auth/wrong-password":"Email ou mot de passe incorrect.","auth/user-not-found":"Aucun compte avec cet email.","auth/invalid-email":"Adresse email invalide.","auth/too-many-requests":"Trop d’essais. Réessayez dans quelques minutes.","auth/network-request-failed":"Pas de connexion internet.","auth/unauthorized-domain":"Ce site n’est pas autorisé dans Firebase (Authentication › Paramètres › Domaines autorisés)."}[c] || "Connexion impossible.");
+async function doLogin(){ $("#lg-err").textContent=""; try{ await signInWithEmailAndPassword(auth, $("#lg-email").value.trim(), $("#lg-pass").value); }catch(e){ $("#lg-err").textContent = errMsg(e.code); } }
+$("#lg-btn").onclick = doLogin; $("#lg-pass").addEventListener("keydown", e => { if(e.key==="Enter") doLogin(); });
+$("#lg-reset").onclick = async e => { e.preventDefault(); const em = $("#lg-email").value.trim(); if(!em){ $("#lg-err").textContent="Saisissez votre email, puis cliquez sur « Mot de passe oublié »."; return; }
+  try{ await sendPasswordResetEmail(auth, em); $("#lg-err").textContent="Un email de réinitialisation vient d’être envoyé."; }catch(er){ $("#lg-err").textContent = errMsg(er.code); } };
+$("#logout").onclick = () => signOut(auth);
+$("#ver").textContent = "v" + VERSION;
+{ const h = (location.hash.match(/tab=(\w+)/)||[])[1]; if(["carburant","adblue","peages","ebp"].includes(h)) tab = h; }
+
+onAuthStateChanged(auth, user => {
+  me = user; unsubT?.(); unsubC?.(); unsubT = unsubC = null;
+  if(!user){ tickets = []; $("#login").hidden = false; $("#app").hidden = true; return; }
+  $("#login").hidden = true; $("#app").hidden = false; $("#who").textContent = user.email; render();
+  unsubC = onSnapshot(doc(db,PARAMS,"config"), s => { if(s.exists()) cfg = {...cfg, ...s.data()}; if(!dlg.open) render(); },
+    e => { console.error(e); if(e.code==="permission-denied") toast("Accès refusé : ajoutez les règles Firestore v27 (fraisRoute…).", 7000); });
+  unsubT = onSnapshot(collection(db,COL), s => { tickets = s.docs.map(d => ({id:d.id, ...d.data()})); if(!dlg.open) render(); },
+    e => { console.error(e); if(e.code==="permission-denied") toast("Accès refusé : ajoutez les règles Firestore v27 (fraisRoute…).", 7000); });
+});
+</script>
+</body>
+</html>

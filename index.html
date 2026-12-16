@@ -14693,6 +14693,7 @@ function migrerMenusVersTuiles(){
   L(economie, [
     T('kpi', 'Tableau de bord', '📊', E('kpi'), { roles: ['manager'] }),
     T('tarifs', 'Tarifs', '💶', U('tarifs.html'), { roles: ['manager'] }),
+    T('fraisroute', 'Frais de route', '⛽', U('frais-route.html'), { roles: ['manager'] }),
     T('facturation', 'Facturation (à venir)', '🧾', U('facturation.html'), { actif: false })
   ]);
 
@@ -15327,7 +15328,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0169';
+var APP_VERSION = '2026.0170';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
