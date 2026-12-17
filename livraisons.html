@@ -638,7 +638,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0092';
+var APP_VERSION = '2026.0093';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1581,7 +1581,7 @@ async function factChargerReceptions(bls, apres){
   var ids = []; bls.forEach(function(b){ factIdsCommandes(b).forEach(function(id){ if(!(id in factRec) && ids.indexOf(id) < 0) ids.push(id); }); });
   if(!ids.length) return;
   ids.forEach(function(id){ factRec[id] = null; });
-  await Promise.all(ids.map(function(id){ return col.doc(id).get().then(function(sn){ var d = sn.exists ? ((sn.data() || {}).data || {}) : {}; factRec[id] = { receivedAt: d.receivedAt || '', nature: d.nature || '' }; }).catch(function(){ factRec[id] = {}; }); }));
+  await Promise.all(ids.map(function(id){ return col.doc(id).get().then(function(sn){ var d = sn.exists ? ((sn.data() || {}).data || {}) : {}; factRec[id] = { receivedAt: d.receivedAt || '', nature: d.nature || '', presta: d.presta || null, cr: d.cr || null, labelNumber: d.labelNumber || '' }; }).catch(function(){ factRec[id] = {}; }); }));
   if(apres) apres();
 }
 function factIdsCommandes(b){ return (b.commandeIds || []).concat((b.commandes || []).map(function(c){ return c.id; })).filter(function(v, i, a){ return v && a.indexOf(v) === i; }); }
@@ -1606,12 +1606,37 @@ function factReceptionIso(b){
   return l[0] || '';
 }
 function factSortieIso(b){ return (b.livraison && b.livraison.le) || b.dateLivraisonPrevue || ''; }
+// prestation saisie à la réception (bloc « Prestation à facturer »), cumulée sur les commandes du BL
+function factPrestaCumul(b){
+  var r = { nbPieces:null, nbAP:null, nbReprises:null, installation:false, nacelle:false, adValorem:false, valeurMarchandise:null, modePrevu:'', n:0 };
+  var add = function(k, v){ if(v === null || v === undefined || v === '' || isNaN(+v)) return; r[k] = (r[k] || 0) + (+v); };
+  factIdsCommandes(b).forEach(function(id){ var p = factRec[id] && factRec[id].presta; if(!p) return; r.n++;
+    add('nbPieces', p.nbPieces); add('nbAP', p.nbAP); add('nbReprises', p.nbReprises); add('valeurMarchandise', p.valeurMarchandise);
+    if(p.installation) r.installation = true; if(p.nacelle) r.nacelle = true; if(p.adValorem) r.adValorem = true; if(p.modePrevu) r.modePrevu = p.modePrevu; });
+  return r;
+}
+// valeur retenue : celle saisie dans la facturation du BL, sinon celle des commandes
+function factVal(f, k, cum, defaut){ return (f[k] !== undefined && f[k] !== null && f[k] !== '') ? f[k] : (cum[k] !== null && cum[k] !== undefined && cum[k] !== false ? cum[k] : defaut); }
+// contre-remboursement du BL : celui posé sur le BL (agenda Lapeyre, correction), sinon la somme des CR saisis à la réception
+function crDuBL(b){
+  if(b.cr && (b.cr.montant > 0 || b.cr.aVerifier)) return Object.assign({ source:'bl' }, b.cr);
+  var tot = 0, modes = [], ordres = [], det = [];
+  factIdsCommandes(b).forEach(function(id){ var x = factRec[id] && factRec[id].cr; if(!x || !(x.montant > 0)) return;
+    tot += +x.montant; det.push({ commande: factRec[id].labelNumber || id, montant: +x.montant, ordre: x.ordreLibelle || 'STLS' });
+    (x.modes || []).forEach(function(m){ if(modes.indexOf(m) < 0) modes.push(m); }); var o = x.ordreLibelle || 'STLS'; if(ordres.indexOf(o) < 0) ordres.push(o); });
+  return tot > 0 ? { montant: Math.round(tot * 100) / 100, modes: modes, ordreLibelle: ordres.join(' / '), detail: det, source:'commandes' } : null;
+}
+var CR_MODES_LIB = { cheque:'chèque(s)', especes:'espèces', cb:'carte bancaire', virement:'virement' };
+function crBadge(b){
+  var c = crDuBL(b); if(!c) return '';
+  return ' <span title="Contre-remboursement à encaisser à la livraison'+(c.modes && c.modes.length ? ' : '+escapeHtml(c.modes.map(function(m){ return CR_MODES_LIB[m] || m; }).join(', ')) : '')+(c.ordreLibelle ? ', à l\'ordre de '+escapeHtml(c.ordreLibelle) : '')+'" style="background:#fff2c2;color:#8a5a00;border:1px solid #e0b100;border-radius:6px;padding:0 6px;font-weight:700;font-size:12px;white-space:nowrap;">💶 CR '+(c.montant > 0 ? factEur(c.montant) : 'à vérifier')+'</span>';
+}
 function factCuisineCalcul(b){
-  var f = b.facturation || {}, cl = factClientDuBL(b), c = b.contraintes || {}, fam = factFamille(b) || 'cuisine';
+  var f = b.facturation || {}, cl = factClientDuBL(b), c = b.contraintes || {}, fam = factFamille(b) || 'cuisine', cum = factPrestaCumul(b);
   return cuiCalcul(state.base[cuiFam(fam).champ], cl ? cl.code : '', { emporte: b.type === 'emporte', poids: +b.poidsTotal || 0, km: f.distanceKm, etages: etageNombre(c.etage), ascenseur: !!c.ascenseur,
-    nbAP: f.nbAP, nacelle: !!f.nacelle, receptionIso: factReceptionIso(b), sortieIso: factSortieIso(b),
-    nbPieces: f.nbPieces != null ? f.nbPieces : Math.round(+b.nbColisTotal || 0), installation: !!f.installation, nbReprises: f.nbReprises,
-    adValorem: !!f.adValorem, valeurMarchandise: f.valeurMarchandise }, fam);
+    nbAP: factVal(f, 'nbAP', cum, null), nacelle: !!factVal(f, 'nacelle', cum, false), receptionIso: factReceptionIso(b), sortieIso: factSortieIso(b),
+    nbPieces: factVal(f, 'nbPieces', cum, Math.round(+b.nbColisTotal || 0)), installation: !!factVal(f, 'installation', cum, false), nbReprises: factVal(f, 'nbReprises', cum, null),
+    adValorem: !!factVal(f, 'adValorem', cum, false), valeurMarchandise: factVal(f, 'valeurMarchandise', cum, null) }, fam);
 }
 function factTarifAuto(b){
   var t = b.tarifLapeyre;
@@ -1829,26 +1854,27 @@ function factBrouillon(numero){
 }
 // bloc « Grille cuisine » de la section Facturation du BL
 function factCuisineHtml(numero, b, f, apercu, auto, champ){
-  var fam = factFamille(apercu), emp = b.type === 'emporte', c = b.contraintes || {}, F = fam ? cuiFam(fam) : null;
+  var fam = factFamille(apercu), emp = b.type === 'emporte', c = b.contraintes || {}, F = fam ? cuiFam(fam) : null, cum = factPrestaCumul(b), fv = function(k, d){ var v = factVal(f, k, cum, d); return v == null ? '' : v; };
   var opt = function(v, lib){ return '<option value="'+v+'"'+((f.grille || '') === v ? ' selected' : '')+'>'+lib+'</option>'; };
   var h = '<div class="field"><label>Grille tarifaire</label><select data-fact="grille" data-numero="'+numero+'" style="'+champ+'">'+
     opt('', 'Automatique (d\'après la nature des commandes)'+(!f.grille ? ' : '+(F ? F.nom.toLowerCase() : 'standard') : ''))+opt('cuisine', 'Grille cuisine')+opt('sdb', 'Grille salle de bain')+opt('dressing', 'Grille dressing')+opt('electro', 'Grille électroménager')+opt('standard', 'Aucune grille par nature')+'</select></div>';
   if(!fam) return h;
   h += '<div style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 10px;background:#fafaf7;"><div style="font-weight:600;font-size:13.5px;margin-bottom:6px;">'+F.icone+' '+F.nom+(emp ? ' — emporté' : ' — livraison')+'</div>';
   if(F.pieces){
-    h += '<div class="row2"><div class="field"><label>Nombre de pièces (appareils)</label><input type="number" min="1" step="1" data-fact="nbPieces" data-numero="'+numero+'" value="'+(f.nbPieces != null ? f.nbPieces : Math.round(+b.nbColisTotal || 0) || '')+'" style="'+champ+'"></div>'+
-      (emp ? '' : '<div class="field"><label>Reprises « 1 pour 1 »</label><input type="number" min="0" step="1" data-fact="nbReprises" data-numero="'+numero+'" value="'+(f.nbReprises != null ? f.nbReprises : '')+'" placeholder="0" style="'+champ+'"></div>')+'</div>';
-    if(!emp) h += '<label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:0 0 8px;"><input type="checkbox" data-fact="installation" data-numero="'+numero+'"'+(f.installation ? ' checked' : '')+' style="width:18px;height:18px;"> Avec installation (hors appareils intégrables)</label>';
-    h += '<label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:0 0 8px;"><input type="checkbox" data-fact="adValorem" data-numero="'+numero+'"'+(f.adValorem ? ' checked' : '')+' style="width:18px;height:18px;"> CDE spéciale ad valorem (taux de la grille du client × valeur de la marchandise)</label>';
-    if(f.adValorem) h += '<div class="field"><label>Valeur de la marchandise (€ HT)</label><input type="number" min="0" step="0.01" inputmode="decimal" data-fact="valeurMarchandise" data-numero="'+numero+'" value="'+(f.valeurMarchandise != null ? f.valeurMarchandise : '')+'" style="'+champ+'"></div>';
+    h += '<div class="row2"><div class="field"><label>Nombre de pièces (appareils)</label><input type="number" min="1" step="1" data-fact="nbPieces" data-numero="'+numero+'" value="'+(fv('nbPieces', Math.round(+b.nbColisTotal || 0)) || '')+'" style="'+champ+'"></div>'+
+      (emp ? '' : '<div class="field"><label>Reprises « 1 pour 1 »</label><input type="number" min="0" step="1" data-fact="nbReprises" data-numero="'+numero+'" value="'+fv('nbReprises', '')+'" placeholder="0" style="'+champ+'"></div>')+'</div>';
+    if(!emp) h += '<label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:0 0 8px;"><input type="checkbox" data-fact="installation" data-numero="'+numero+'"'+(fv('installation', false) ? ' checked' : '')+' style="width:18px;height:18px;"> Avec installation (hors appareils intégrables)</label>';
+    h += '<label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:0 0 8px;"><input type="checkbox" data-fact="adValorem" data-numero="'+numero+'"'+(fv('adValorem', false) ? ' checked' : '')+' style="width:18px;height:18px;"> CDE spéciale ad valorem (taux de la grille du client × valeur de la marchandise)</label>';
+    if(fv('adValorem', false)) h += '<div class="field"><label>Valeur de la marchandise (€ HT)</label><input type="number" min="0" step="0.01" inputmode="decimal" data-fact="valeurMarchandise" data-numero="'+numero+'" value="'+fv('valeurMarchandise', '')+'" style="'+champ+'"></div>';
   }
   if(!emp){
     h += '<div class="field"><label>Distance magasin du client → client final (km, arrondie au km supérieur)</label><div style="display:flex;gap:8px;"><input type="number" min="0" step="0.1" inputmode="decimal" data-fact="distanceKm" data-numero="'+numero+'" value="'+(f.distanceKm != null ? f.distanceKm : '')+'" style="'+champ+'">'+
       '<button type="button" class="btn ghost" data-fact-dist data-numero="'+numero+'" style="width:auto;padding:6px 12px;white-space:nowrap;">🧭 Calculer</button></div><div class="hint" id="fact-dist-info-'+numero+'">'+escapeHtml(f.distanceInfo || '')+'</div></div>';
-    h += '<div class="row2">'+(F.supAP ? '<div class="field"><label>Réfrigérateurs américains / pianos de cuisson</label><input type="number" min="0" step="1" data-fact="nbAP" data-numero="'+numero+'" value="'+(f.nbAP != null ? f.nbAP : '')+'" placeholder="0" style="'+champ+'"></div>' : '')+
-      '<div class="field"><label>&nbsp;</label><label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:6px 0 0;"><input type="checkbox" data-fact="nacelle" data-numero="'+numero+'"'+(f.nacelle ? ' checked' : '')+' style="width:18px;height:18px;"> Livraison nacelle</label></div></div>';
+    h += '<div class="row2">'+(F.supAP ? '<div class="field"><label>Réfrigérateurs américains / pianos de cuisson</label><input type="number" min="0" step="1" data-fact="nbAP" data-numero="'+numero+'" value="'+fv('nbAP', '')+'" placeholder="0" style="'+champ+'"></div>' : '')+
+      '<div class="field"><label>&nbsp;</label><label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:6px 0 0;"><input type="checkbox" data-fact="nacelle" data-numero="'+numero+'"'+(fv('nacelle', false) ? ' checked' : '')+' style="width:18px;height:18px;"> Livraison nacelle</label></div></div>';
     h += '<div class="hint">Étage du BL : '+escapeHtml(c.etage || 'non renseigné')+' · ascenseur '+(c.ascenseur ? 'oui' : 'non')+' (à corriger dans le BL au besoin).</div>';
   }
+  if(cum.n) h += '<div class="hint" style="color:#1f6f4a;">↳ Pré-rempli depuis la saisie à la réception ('+cum.n+' commande(s)) ; modifiable ici.</div>';
   var rec = factReceptionIso(b), so = factSortieIso(b);
   h += '<div class="hint">Réception : '+(rec ? fmtDate(String(rec).slice(0, 10)) : 'date inconnue')+' · '+(emp ? 'enlèvement' : 'livraison')+' : '+(so ? fmtDate(String(so).slice(0, 10)) : '—')+'</div>';
   if(auto && auto.lignes) h += '<div style="margin-top:6px;font-size:13px;">'+auto.lignes.map(function(l){ return '<div>'+escapeHtml(l.lib)+' : <b>'+factEur(l.montant)+'</b></div>'; }).join('')+'</div>';
@@ -1888,6 +1914,7 @@ function renderBLFacturation(numero){
   if(f.mode === 'standard'){
     h += '<div class="sub" style="margin:8px 0;">'+(auto ? (auto.montant !== null ? '⚙️ '+auto.source+' : <strong>'+factEur(auto.montant)+' HT</strong>' : '⚙️ '+auto.source+' incomplet : saisis un CA forcé') : 'Aucun tarif automatique pour ce BL : le CA forcé est obligatoire.')+'</div>';
     h += factCuisineHtml(numero, b, f, apercu, auto, champ);
+    var crF = crDuBL(b); if(crF) h += '<div style="margin:0 0 10px;padding:8px 10px;border:1px solid #e0b100;background:#fff8dc;border-radius:9px;font-size:13px;">💶 <b>Contre-remboursement à encaisser : '+(crF.montant > 0 ? factEur(crF.montant) : 'montant à vérifier')+'</b>'+(crF.ordreLibelle ? ' · à l\'ordre de '+escapeHtml(crF.ordreLibelle) : '')+(crF.modes && crF.modes.length ? ' · '+escapeHtml(crF.modes.map(function(m){ return CR_MODES_LIB[m] || m; }).join(', ')) : '')+(crF.texte ? '<br><span class="hint" style="margin:0;">Agenda Lapeyre : « '+escapeHtml(crF.texte)+' »</span>' : '')+(crF.detail && crF.detail.length > 1 ? '<br><span class="hint" style="margin:0;">'+crF.detail.map(function(x){ return escapeHtml(x.commande)+' : '+factEur(x.montant); }).join(' · ')+'</span>' : '')+'<br><span class="hint" style="margin:0;">Encaissé par le chauffeur à la livraison, en plus de la facture STLS.</span></div>';
     h += '<div class="field"><label>CA forcé (€ HT)'+(auto && auto.montant !== null ? ' — remplace le tarif automatique' : '')+'</label><input type="number" min="0" step="0.01" inputmode="decimal" data-fact="caForceHt" data-numero="'+numero+'" value="'+(f.caForceHt != null ? f.caForceHt : '')+'" style="'+champ+'"></div>';
     h += '<div style="font-weight:600;font-size:13px;margin:6px 0 4px;">Suppléments</div>';
     h += f.supplements.length ? f.supplements.map(function(s, i){
@@ -7113,7 +7140,7 @@ function parseAgendaLapeyre(pages, cpVilles, canon){
       tel1:tel1 || tel2, tel2:tel1 ? tel2 : '', adresseBrute:adresseBrute, lieu:lieu, adresse1:adresse1, cp:loc.cp, ville:loc.ville,
       etage:(b.etage===undefined ? '' : String(b.etage)), etageCode:b.etageCode, charge:b.charge,
       plage:lapVide(c.plage)?'':c.plage, vendeur:lapVide(c.vendeur)?'':c.vendeur, valeur:lapVide(c.valeur)?'':c.valeur,
-      observations:obs.join(' — '), ignorer:ignorer, alertes:alertes
+      observations:obs.join(' — '), contreRemb:lapVide(c.contreRemb)?'':String(c.contreRemb).trim(), ignorer:ignorer, alertes:alertes
     };
   });
   return { magasin:magasin, lignes:lignes };
@@ -7420,7 +7447,7 @@ function frDetail(e){
     return lieu+(c && c.dateCollecte ? ' · enlèvement du '+escapeHtml(fmtDate(c.dateCollecte)) : '')+(pour.length ? ' · pour '+pour.map(function(b){ return 'BL '+escapeHtml(b.numero); }).join(', ') : (c ? ' · '+frNum(c.poidsEstime)+' kg' : ''));
   }
   var b = frBon(e.bl), r = (b && b.rdv) || {};
-  return lieu+' · '+(b ? frNum(b.poidsTotal) : 0)+' kg · ⏱ '+fmtMinutes(frSejour(e, FR && FR.params))+' sur place'+(r.creneauDebut ? ' · RDV '+escapeHtml(r.creneauDebut+(r.creneauFin ? '–'+r.creneauFin : '')) : '')+(b && b.estImperative ? ' · <span style="color:#c0392b;font-weight:700;">impératif</span>' : '');
+  return (b ? crBadge(b)+' ' : '')+lieu+' · '+(b ? frNum(b.poidsTotal) : 0)+' kg · ⏱ '+fmtMinutes(frSejour(e, FR && FR.params))+' sur place'+(r.creneauDebut ? ' · RDV '+escapeHtml(r.creneauDebut+(r.creneauFin ? '–'+r.creneauFin : '')) : '')+(b && b.estImperative ? ' · <span style="color:#c0392b;font-weight:700;">impératif</span>' : '');
 }
 function frEtapeHtml(e, idx, sim, leg, eta, modif, dansPool){
   var s = sim || { erreurs:[], avertissements:[], charger:[], decharger:[] }, fixe = e.type==='agence' && e.role!=='passage';
@@ -7595,6 +7622,7 @@ async function frOuvrir(instId){
   try{ await Promise.all([frCharger('leaflet'), frCharger('sortable')]); }catch(e){ console.error(e); }
   var d = frEtapesDe(inst), fr = inst.feuilleRoute || {};
   var veh = fr.vehiculeId || ((state.base.vehicules||[]).find(function(v){ return inst.vehicule && inst.vehicule.indexOf(v.immat)===0; }) || {}).id || '';
+  try{ await factChargerReceptions(bonsDeInstance(inst)); }catch(e){}   // contre-remboursements saisis à la réception
   FR = { instId:instId, etapes:d.etapes, pool:d.pool, vehiculeId:veh, params:Object.assign({}, FR_PARAMS_DEFAUT, fr.params||{}), coords:{}, route:null, calcul:true };
   frRendre(); frItineraire();
 }
@@ -7760,10 +7788,11 @@ function renderBonsTab(){
   h += '<div class="hint" style="margin:-4px 0 8px;font-size:12px;">'+(jour ? 'Livraison souhaitée le '+escapeHtml(fmtDateLong(jour))+' et BL sans date' : 'Tous les jours')+' · '+items.length+' BL · tri par client</div>';
   ['blTabDemain', 'blTabTous'].forEach(function(id){ var x = document.getElementById(id); if(x) x.classList.toggle('active', id === 'blTabTous' ? !jour : jour === livIsoAjout(todayIso(), 1)); });
   if(!items.length){ el.innerHTML = h+'<div class="empty">Aucun bon de livraison dans cette vue</div>'; return; }
+  if(items.some(function(b){ return factIdsCommandes(b).some(function(id){ return !(id in factRec); }); })) factChargerReceptions(items, renderBonsTab);   // CR saisis à la réception
   h += items.map(function(b){
     var st = BL_STATUTS[b.statut] || BL_STATUTS.incomplet, a = b.contremarqueAdresse || {}, n = escapeHtml(b.numero), aff = b.affectation || {}, ouvert = !!blTab.developpe[b.numero];
     var ligne = '<div class="hd" style="align-items:center;"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><span class="nom" style="color:var(--accent);font-weight:700;">BL '+n+'</span> '+
-      '<span style="color:'+st.color+';font-weight:700;font-size:12.5px;">'+st.icon+' '+st.label+'</span> · <strong>'+escapeHtml(b.contremarque||'—')+'</strong> · '+escapeHtml([a.cp, a.ville].filter(Boolean).join(' '))+'</span>'+
+      '<span style="color:'+st.color+';font-weight:700;font-size:12.5px;">'+st.icon+' '+st.label+'</span> · <strong>'+escapeHtml(b.contremarque||'—')+'</strong> · '+escapeHtml([a.cp, a.ville].filter(Boolean).join(' '))+crBadge(b)+'</span>'+
       '<button type="button" class="liv-auj blt-dev" data-n="'+n+'" style="flex:0 0 auto;">'+(ouvert ? '▾ Réduire' : '▸ Développer')+'</button></div>';
     if(!ouvert) return '<div class="hist-item" style="padding:8px 12px;">'+ligne+'</div>';
     var typeLib = b.type==='emporte' ? 'Emporté' : (b.type==='collecte' ? 'Livraison directe après enlèvement' : (b.ramasseSeule ? 'Ramasse seule le '+fmtDate(b.ramasseSeule.dateRamasse||'')+', livraison depuis le dépôt' : 'Livraison'));
@@ -8359,6 +8388,13 @@ async function lapContremarques(lignes){
   state.base.contremarques = (await configDocRef.get()).data().contremarques || state.base.contremarques;
   return res;
 }
+// « Contre remboursement : 1 250,00 € » dans l'agenda Lapeyre → CR à encaisser (à l'ordre de Lapeyre) ; texte sans montant : à vérifier
+function lapCrDepuis(l){
+  var t = String(l.contreRemb || '').trim(); if(!t || l.paye || /^(non|0+([.,]0+)?\s*€?)$/i.test(t)) return null;
+  var m = /(\d[\d\s.]*[,.]?\d*)/.exec(t.replace(/\u00a0/g, ' ')), n = m ? parseFloat(m[1].replace(/\s/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')) : NaN;
+  return (n > 0) ? { montant: Math.round(n * 100) / 100, modes: ['cheque'], ordre: 'magasin', ordreLibelle: 'Lapeyre', source: 'agenda Lapeyre', texte: t }
+                 : { montant: null, aVerifier: true, modes: ['cheque'], ordre: 'magasin', ordreLibelle: 'Lapeyre', source: 'agenda Lapeyre', texte: t };
+}
 async function lapCreerUne(l, src, cm, fichier){
   var poids = parseFloat(String(l.poids).replace(',', '.'))||0, colis = parseInt(l.colis,10)||0, now = new Date().toISOString();
   var adr = { adresse1:l.adresse1, adresse2:'', cp:l.cp, ville:l.ville, tel1:l.tel1, tel2:l.tel2 };
@@ -8387,6 +8423,7 @@ async function lapCreerUne(l, src, cm, fichier){
       reprise:false, montage:false, instructions:[l.observations, l.pose ? 'Pose Lapeyre : '+l.pose : ''].filter(Boolean).join(' — '),
       tourneeId:'', type:'collecte', origineCollecte:numero, numeroCommandeEnlevement:l.doc, origineImport:'agenda_lapeyre', tarifLapeyre:tarif, createdAt:now
     };
+    var crL = lapCrDepuis(l); if(crL) bl.cr = crL;   // contre-remboursement annoncé par l'agenda Lapeyre
     bl.statut = controlerBL(bl).complet ? 'complet' : 'incomplet';
     if(fsReady() && blColRef) await blColRef.doc(blNumero).set(bl);
     state.bons.push(bl);
@@ -8395,8 +8432,9 @@ async function lapCreerUne(l, src, cm, fichier){
     var labelNumber = await nextLabelNumberForCollecte();
     var recData = {
       labelNumber:labelNumber, date:l.date || todayIso(), weekNumber:'', client:src.clientNom, clientCode:src.clientCode, fournisseur:src.sourceNom, transporteur:'',
-      contremarque:l.nom, contremarqueId:cm ? cm.id : '', nrecep:'Lapeyre '+l.doc, poids:String(poids), colis:String(colis), palettes:'0', vrac:'', support:'', emplacement:'', origineCollecte:numero, tarifLapeyre:tarif
-    };   // en attente (ST 08) jusqu'à la validation « À Quai » du magasinier dans Gestion Dépôt
+      contremarque:l.nom, contremarqueId:cm ? cm.id : '', nrecep:'Lapeyre '+l.doc, poids:String(poids), colis:String(colis), palettes:'0', vrac:'', support:'', emplacement:'', origineCollecte:numero, tarifLapeyre:tarif, nature:'standard'
+    };
+    var crR = lapCrDepuis(l); if(crR){ recData.cr = crR; recData.crMontant = crR.montant || ''; }   // repris sur le BL à la livraison depuis le dépôt   // en attente (ST 08) jusqu'à la validation « À Quai » du magasinier dans Gestion Dépôt
     recData.journal = [evenementJournal('creation', { client:src.clientNom, fournisseur:src.sourceNom, contremarque:l.nom, origine:'collecte '+numero+' (agenda Lapeyre '+l.doc+')' })];
     var recCol = configDocRef ? configDocRef.collection('receptions') : null;
     if(fsReady() && recCol){
