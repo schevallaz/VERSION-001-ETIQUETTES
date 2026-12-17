@@ -681,7 +681,14 @@ async function envoyer(){
   ficheConformer(doc); var pbFiche = ficheControler(doc);   // ce que les règles de sécurité refuseraient : corrigé ou signalé avant l'envoi
   if(pbFiche.length){ btn.disabled = false; btn.textContent = 'ENVOYER MA FICHE'; al.style.display = 'block'; al.textContent = 'Votre fiche ne peut pas être envoyée : merci de vérifier '+pbFiche.join(', ')+'.'; return; }
   try{
-    await db.collection('stls_fiches_soumissions').doc(numero).set(doc);
+    try{ await db.collection('stls_fiches_soumissions').doc(numero).set(doc); }
+    catch(e1){   // règles v27 : une fiche avec tarif estimatif dépasse la limite d'expressions du serveur → second envoi, le tarif recopié dans les contraintes
+      if(!(e1 && e1.code === 'permission-denied' && FICHE_TARIFS.some(function(k){ return k in doc; }))) throw e1;
+      var tt = 'Tarif estimatif affiché : '+(doc.tarifHT != null ? String(doc.tarifHT).replace('.', ',')+' € HT' : '')+(doc.tarifTTC != null ? ' / '+String(doc.tarifTTC).replace('.', ',')+' € TTC' : '')+(doc.tarifZone ? ', zone '+doc.tarifZone : '')+(doc.tarifDistanceKm != null ? ', '+doc.tarifDistanceKm+' km' : '')+(doc.tarifComplements ? ' — '+doc.tarifComplements : '');
+      FICHE_TARIFS.forEach(function(k){ delete doc[k]; });
+      doc.contraintes = (((doc.contraintes || '') ? doc.contraintes+'\n' : '')+tt).slice(0, 1600);
+      await db.collection('stls_fiches_soumissions').doc(numero).set(doc);
+    }
     envoye = true; afficherConfirmation(numero, doc, tarifFinal);
   }catch(e){
     console.error('envoi fiche', e);
