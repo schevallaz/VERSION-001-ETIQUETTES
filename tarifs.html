@@ -582,7 +582,7 @@ var globalDocRef = null;
 function agencyDocRef(code){ return fsReady() ? db.collection('stls_depot').doc('agency_'+code) : null; }
 var fichesColRef = null;
 
-var APP_VERSION = '2026.0031';
+var APP_VERSION = '2026.0032';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1737,6 +1737,7 @@ document.getElementById('tab-emporte').addEventListener('click', async function(
     catch(e){ console.error('grille emporté', e); msg.textContent = '⚠ Enregistrement refusé ('+((e && e.code)||'erreur')+')'; msg.style.color = 'var(--danger)'; return; }
     msg.textContent = '✓ Grille emporté enregistrée : elle s\'applique aux BL Emporté dans la Préparation facturation (Gestion Livraisons).'; msg.style.color = 'var(--accent)';
     banner('Grille emporté enregistrée'); await empCharger();
+    pubMsgSuite(msg, await pubRepublier(Object.keys(emp.g.clients)));
   }
 });
 
@@ -2004,6 +2005,7 @@ document.getElementById('tab-cuisine').addEventListener('click', async function(
     catch(e){ console.error('grille cuisine', e); msg.textContent = '⚠ Enregistrement refusé ('+((e && e.code)||'erreur')+')'; msg.style.color = 'var(--danger)'; return; }
     msg.textContent = '✓ Grille '+cuiFam(cui.fam).nom.toLowerCase()+' enregistrée : elle s\'applique aux BL '+cuiFam(cui.fam).nom.toLowerCase()+' dans la Préparation facturation (Gestion Livraisons).'; msg.style.color = 'var(--accent)';
     banner('Grille '+cuiFam(cui.fam).nom.toLowerCase()+' enregistrée'); await cuiCharger();
+    pubMsgSuite(msg, await pubRepublier(Object.keys(cui.g.clients)));
   }
 });
 
@@ -2168,7 +2170,60 @@ async function impEnregistrer(){
   impPret = null; banner('Grilles de '+p.nom+' enregistrées depuis l\'Excel');
   await empCharger(); await cuiCharger();
   msg.textContent = '✓ Grilles de '+p.nom+' remplies depuis l\'Excel et enregistrées ('+Object.keys(p.grilles).length+' grilles). Tu peux les corriger ou les augmenter ici.'; msg.style.color = 'var(--accent)';
+  pubMsgSuite(msg, await pubRepublier([p.code]));
 }
+
+// ==== BLOC PARTAGÉ « grilles de Tarifs → grille de la fiche en ligne » — identique dans index.html et tarifs.html ====
+// Source unique des tarifs client : les grilles de Tarifs (document de l'agence : tarifEmporte, tarifCuisine, tarifSdb, tarifDressing,
+// tarifElectro). La fiche en ligne lit la grille publiée sur le lien du client au format de l'Excel « TARIF EN COURS » : on la reconstruit
+// ici. Il faut les 5 grilles du client ; l'enlèvement chez un fournisseur (pas encore de grille dans Tarifs) reste celui de l'Excel importé.
+function pubGrilleDepuisTarifs(ad, code, ancienne){
+  var get = function(champ){ var g = ad && ad[champ]; return g && g.clients && g.clients[code] ? { c: g.clients[code], g: g } : null; };
+  var E = get('tarifEmporte'), C = get('tarifCuisine'), S = get('tarifSdb'), D = get('tarifDressing'), L = get('tarifElectro');
+  if(!E || !C || !S || !D || !L) return null;
+  var n = function(v){ var x = parseFloat(v); return isNaN(x) ? 0 : x; }, Z = ['A','B','C'];
+  var fam = function(nom, tr, c, gros){
+    var f = { nom: nom, tranches: tr.map(function(t){ return { code: t.nom, de: t.de, a: t.a }; }), livraison: {}, emporte: tr.map(function(t, i){ return n((c.emp||[])[i]); }),
+      stockageLivraison: tr.map(function(t, i){ return n((c.stockLiv||[])[i]); }), stockageEmporte: tr.map(function(t, i){ return n((c.stockEmp||[])[i]); }), etage: n(c.etage), nacelle: n(c.nacelle) };
+    Z.forEach(function(z, zi){ f.livraison[z] = tr.map(function(t, i){ return n(((c.liv||[])[zi]||[])[i]); }); });
+    if(gros){ f.suppGros = {}; Z.forEach(function(z, zi){ f.suppGros[z] = n((c.supAP||[])[zi]); }); }
+    return f;
+  };
+  var TRC = [{ nom:'P1', de:0, a:300 }, { nom:'P2', de:301, a:800 }, { nom:'P3', de:801, a:1200 }], TRS = [{ nom:'P1', de:0, a:200 }, { nom:'P2', de:201, a:400 }];
+  var l = L.c, pz = function(col){ var o = {}; Z.forEach(function(z, zi){ var r = (l[col]||[])[zi] || []; o[z] = { premiere: n(r[0]), supp: n(r[1]), gros: n(r[2]) }; }); return o; };
+  var sav = [];
+  (E.g.tranches || []).forEach(function(t, i){ var dep = (E.c.depot||[])[i]; if(dep === null || dep === undefined || dep === '') return; sav.push({ de: n(t.de), a: n(t.a), depot: n(dep), magasin: n((E.c.magasin||[])[i]), stockage: n((E.c.stockage||[])[i]) }); });
+  var g = { version: 1, feuille: 'Tarifs STLS', zones: [{ code:'A', de:0, a:20 }, { code:'B', de:21, a:40 }, { code:'C', de:41, a:60 }], kmSupp: n(C.c.kmSup),
+    familles: { cuisine: fam('Cuisine', TRC, C.c, true), salle_de_bain: fam('Salle de bain', TRS, S.c, false), dressing: fam('Dressing', TRC, D.c, false),
+      electromenager: { nom:'Électroménager', sansInstallation: pz('livSans'), avecInstallation: pz('livAvec'), etage: n(l.etage), reprise: n(l.reprise), nacelle: n(l.nacelle),
+        emporte: { premiere: n((l.emp||[])[0]), supp: n((l.emp||[])[1]) }, stockageEmporte: { premiere: n((l.stockEmp||[])[0]), supp: n((l.stockEmp||[])[1]) }, stockageLivraison: n(l.stockPiece) } },
+    sav: { tranches: sav, maxKmMagasin: 10 } };
+  if(ancienne && ancienne.enlevement) g.enlevement = JSON.parse(JSON.stringify(ancienne.enlevement));
+  var maj = [E.g.majLe, C.g.majLe, S.g.majLe, D.g.majLe, L.g.majLe].filter(Boolean).sort();
+  g.source = { fichier: 'Grilles Tarifs STLS', importeLe: String(maj[maj.length-1] || '').slice(0, 10) };
+  return g;
+}
+// ==== fin du bloc partagé « grilles de Tarifs → grille de la fiche en ligne » ====
+
+// republie la grille sur le lien des clients concernés (fiche en ligne en mode « grille du client ») après un enregistrement dans Tarifs
+async function pubRepublier(codes){
+  if(!fsReady() || !codes || !codes.length) return { n:0, err:0 };
+  var ad = {}, n = 0, err = 0, qui = '';
+  try{ var sn = await agencyDocRef(state.currentAgencyCode).get(); ad = sn.exists ? sn.data() : {}; }catch(e){ return { n:0, err:1 }; }
+  try{ var u = firebase.auth().currentUser; qui = (u && (u.displayName || u.email)) || ''; }catch(e){}
+  for(var i = 0; i < codes.length; i++){
+    var code = codes[i], cl = (ad.clients || []).find(function(c){ return c.code === code; }) || {};
+    try{
+      var ref = db.collection('stls_fiches_clients').doc(state.currentAgencyCode+'_'+code), ls = await ref.get();
+      if(!ls.exists) continue; var l = ls.data() || {};
+      if(!(l.modeleParametres && l.modeleParametres.modeTarif === 'grille')) continue;
+      var g = pubGrilleDepuisTarifs(ad, code, cl.grilleTarif && cl.grilleTarif.grille); if(!g) continue;
+      await ref.update({ grille: JSON.parse(JSON.stringify(g)), majLe: new Date().toISOString(), majPar: qui }); n++;
+    }catch(e){ console.error('republication lien', code, e); err++; }
+  }
+  return { n:n, err:err };
+}
+function pubMsgSuite(el, r){ if(!el || !r) return; if(r.n) el.textContent += ' Fiche en ligne mise à jour pour '+r.n+' client(s).'; if(r.err) el.textContent += ' ⚠ '+r.err+' lien(s) client non mis à jour (droits ou réseau) : réenregistre la fiche client dans Gestion Dépôt.'; }
 
 // ---------- navigation ----------
 Array.prototype.forEach.call(document.querySelectorAll('.tab-btn'), function(btn){

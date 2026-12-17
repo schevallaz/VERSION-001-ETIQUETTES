@@ -955,7 +955,7 @@
       <p class="hint" style="margin:0 0 10px;">Affecte une ou plusieurs familles du catalogue (Paramètres › Familles et produits). Dans sa fiche en ligne, le client choisit ses produits avec une quantité : le nombre de colis, le poids total et le colis le plus lourd sont alors calculés. Sans famille affectée, il saisit le poids et les colis à la main. Pour ce client, tu peux désactiver un produit, changer son poids ou ajouter des produits propres. Seul un administrateur peut modifier.</p>
       <div id="cli-catalogue"></div>
       <h2 style="margin-top:16px;font-size:15px;">Grille de tarif du client (client dépôt)</h2>
-      <p class="hint" style="margin:0 0 10px;">Importe la feuille « TARIF EN COURS » du fichier Excel du client : l'application la lit, tu contrôles ce qu'elle a compris, puis tu l'enregistres. Elle sert à la fiche en ligne des modèles réglés sur « Grille du client ». L'augmentation annuelle reste dans ton Excel : tu réimportes le fichier mis à jour. Seul un administrateur peut enregistrer ou retirer la grille.</p>
+      <p class="hint" style="margin:0 0 10px;">Importe la feuille « TARIF EN COURS » du fichier Excel du client : l'application la lit, tu contrôles ce qu'elle a compris, puis tu l'enregistres. Elle sert à la fiche en ligne des modèles réglés sur « Grille du client ». <b>Source unique : les grilles de Tarifs.</b> Dès que le client a ses 5 grilles dans Tarifs › Grilles par nature (bouton « Reprendre l'Excel déjà importé »), la fiche en ligne les utilise, avec les corrections et augmentations faites dans Tarifs ; cette grille Excel ne sert plus qu'à les remplir et pour l'enlèvement chez un fournisseur. Seul un administrateur peut enregistrer ou retirer la grille.</p>
       <div id="cli-grille-etat" class="hint" style="font-weight:600;margin:0 0 8px;"></div>
       <div class="field"><label class="btn ghost" style="width:auto;display:inline-block;padding:8px 12px;cursor:pointer;margin:0;">Choisir le fichier Excel<input type="file" id="cli-grille-fichier" accept=".xlsx,.xlsm" style="display:none;"></label></div>
       <div id="cli-grille-controle"></div>
@@ -3981,11 +3981,44 @@ document.getElementById('btnSimuler').addEventListener('click', function(){
   var pr = document.getElementById('sim-presta').value, r = pr === 'ENL' ? calculerEnlevementGrille(c.grilleTarif.grille, { poids:Number(v('sim-poids')), km:Number(v('sim-km')) }) : calculerGrille(c.grilleTarif.grille, { famille:document.getElementById('sim-famille').value, prestation:pr, poids:Number(v('sim-poids')), km:Number(v('sim-km')), etage:Number(v('sim-etage')) || 0, pieces:Number(v('sim-pieces')) || 1 });
   z.innerHTML = r.statut === 'ok' ? r.lignes.map(function(l){ return '<div style="display:flex;justify-content:space-between;gap:8px;"><span>'+escapeHtml(l.libelle)+'</span><strong>'+fmtG(l.montant)+' €</strong></div>'; }).join('')+'<div style="display:flex;justify-content:space-between;margin-top:4px;border-top:1px solid var(--line);padding-top:4px;"><strong>Total HT</strong><strong>'+fmtG(r.totalHT)+' €</strong></div>' : '<div class="warnbox"><strong>Sur devis.</strong> '+escapeHtml(r.raison)+'</div>';
 });
-function appliquerGrillePublique(doc, client){
+// ==== BLOC PARTAGÉ « grilles de Tarifs → grille de la fiche en ligne » — identique dans index.html et tarifs.html ====
+// Source unique des tarifs client : les grilles de Tarifs (document de l'agence : tarifEmporte, tarifCuisine, tarifSdb, tarifDressing,
+// tarifElectro). La fiche en ligne lit la grille publiée sur le lien du client au format de l'Excel « TARIF EN COURS » : on la reconstruit
+// ici. Il faut les 5 grilles du client ; l'enlèvement chez un fournisseur (pas encore de grille dans Tarifs) reste celui de l'Excel importé.
+function pubGrilleDepuisTarifs(ad, code, ancienne){
+  var get = function(champ){ var g = ad && ad[champ]; return g && g.clients && g.clients[code] ? { c: g.clients[code], g: g } : null; };
+  var E = get('tarifEmporte'), C = get('tarifCuisine'), S = get('tarifSdb'), D = get('tarifDressing'), L = get('tarifElectro');
+  if(!E || !C || !S || !D || !L) return null;
+  var n = function(v){ var x = parseFloat(v); return isNaN(x) ? 0 : x; }, Z = ['A','B','C'];
+  var fam = function(nom, tr, c, gros){
+    var f = { nom: nom, tranches: tr.map(function(t){ return { code: t.nom, de: t.de, a: t.a }; }), livraison: {}, emporte: tr.map(function(t, i){ return n((c.emp||[])[i]); }),
+      stockageLivraison: tr.map(function(t, i){ return n((c.stockLiv||[])[i]); }), stockageEmporte: tr.map(function(t, i){ return n((c.stockEmp||[])[i]); }), etage: n(c.etage), nacelle: n(c.nacelle) };
+    Z.forEach(function(z, zi){ f.livraison[z] = tr.map(function(t, i){ return n(((c.liv||[])[zi]||[])[i]); }); });
+    if(gros){ f.suppGros = {}; Z.forEach(function(z, zi){ f.suppGros[z] = n((c.supAP||[])[zi]); }); }
+    return f;
+  };
+  var TRC = [{ nom:'P1', de:0, a:300 }, { nom:'P2', de:301, a:800 }, { nom:'P3', de:801, a:1200 }], TRS = [{ nom:'P1', de:0, a:200 }, { nom:'P2', de:201, a:400 }];
+  var l = L.c, pz = function(col){ var o = {}; Z.forEach(function(z, zi){ var r = (l[col]||[])[zi] || []; o[z] = { premiere: n(r[0]), supp: n(r[1]), gros: n(r[2]) }; }); return o; };
+  var sav = [];
+  (E.g.tranches || []).forEach(function(t, i){ var dep = (E.c.depot||[])[i]; if(dep === null || dep === undefined || dep === '') return; sav.push({ de: n(t.de), a: n(t.a), depot: n(dep), magasin: n((E.c.magasin||[])[i]), stockage: n((E.c.stockage||[])[i]) }); });
+  var g = { version: 1, feuille: 'Tarifs STLS', zones: [{ code:'A', de:0, a:20 }, { code:'B', de:21, a:40 }, { code:'C', de:41, a:60 }], kmSupp: n(C.c.kmSup),
+    familles: { cuisine: fam('Cuisine', TRC, C.c, true), salle_de_bain: fam('Salle de bain', TRS, S.c, false), dressing: fam('Dressing', TRC, D.c, false),
+      electromenager: { nom:'Électroménager', sansInstallation: pz('livSans'), avecInstallation: pz('livAvec'), etage: n(l.etage), reprise: n(l.reprise), nacelle: n(l.nacelle),
+        emporte: { premiere: n((l.emp||[])[0]), supp: n((l.emp||[])[1]) }, stockageEmporte: { premiere: n((l.stockEmp||[])[0]), supp: n((l.stockEmp||[])[1]) }, stockageLivraison: n(l.stockPiece) } },
+    sav: { tranches: sav, maxKmMagasin: 10 } };
+  if(ancienne && ancienne.enlevement) g.enlevement = JSON.parse(JSON.stringify(ancienne.enlevement));
+  var maj = [E.g.majLe, C.g.majLe, S.g.majLe, D.g.majLe, L.g.majLe].filter(Boolean).sort();
+  g.source = { fichier: 'Grilles Tarifs STLS', importeLe: String(maj[maj.length-1] || '').slice(0, 10) };
+  return g;
+}
+// ==== fin du bloc partagé « grilles de Tarifs → grille de la fiche en ligne » ====
+// grille publiée sur le lien du client : celle des grilles de Tarifs (source unique) dès que le client a ses 5 grilles, sinon l'Excel importé
+function appliquerGrillePublique(doc, client, ad){
   delete doc.grille;
-  if(doc.modeleParametres && doc.modeleParametres.modeTarif === 'grille' && client.grilleTarif && client.grilleTarif.grille){
-    doc.grille = Object.assign({}, client.grilleTarif.grille, { source:{ fichier:String(client.grilleTarif.fichier||'').slice(0, 80), importeLe:client.grilleTarif.importeLe } });
-  }
+  if(!(doc.modeleParametres && doc.modeleParametres.modeTarif === 'grille')) return;
+  var ex = client.grilleTarif && client.grilleTarif.grille, g = pubGrilleDepuisTarifs(ad || {}, client.code, ex);
+  if(g){ doc.grille = g; return; }
+  if(ex) doc.grille = Object.assign({}, ex, { source:{ fichier:String(client.grilleTarif.fichier||'').slice(0, 80), importeLe:client.grilleTarif.importeLe } });
 }
 
 
@@ -6764,7 +6797,8 @@ async function ecrireLienClient(client, patch){
   appliquerReglagesPublics(doc, client);
   appliquerParametresModele(doc);   // réglages du modèle du client (blocs masqués, options) lus par la fiche en ligne
   appliquerMagasinPublic(doc, client);   // adresse du magasin du client (enlèvement au magasin)
-  appliquerGrillePublique(doc, client);   // grille de tarif du client (mode « grille du client »)
+  var adTarifs = {}; try{ if(fsReady() && configDocRef){ var snT = await configDocRef.get(); adTarifs = snT.exists ? snT.data() : {}; } }catch(e){ console.error('grilles Tarifs', e); }
+  appliquerGrillePublique(doc, client, adTarifs);   // grille de tarif du client : grilles de Tarifs (source unique), sinon l'Excel importé
   appliquerAdValoremPublic(doc, client);   // taux ad valorem du client (mode « ad valorem »)
   appliquerCataloguePublic(doc, client);   // produits proposés au client dans sa fiche   // coefficient, prix des options et jours d'ouverture du client (lus par la fiche en ligne)
   try{ await db.collection('stls_fiches_clients').doc(clientLienId(client.code)).set(doc); liensClients[client.code] = doc; return true; }
@@ -15410,7 +15444,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0175';
+var APP_VERSION = '2026.0176';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
