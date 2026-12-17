@@ -558,6 +558,65 @@ function numeroFiche(){
   try{ var a = new Uint32Array(2); (window.crypto||window.msCrypto).getRandomValues(a); alea = (a[0].toString(36)+a[1].toString(36)).toUpperCase().slice(0,6); }catch(e){ alea = Math.random().toString(36).slice(2,8).toUpperCase(); }
   return 'FL'+String(d.getFullYear()).slice(2)+p(d.getMonth()+1)+p(d.getDate())+'-'+alea;
 }
+// ==== BLOC PARTAGÉ « conformité d'une fiche aux règles Firestore » — identique dans fiche/index.html et magasin/index.html ====
+// Copie côté navigateur de la règle ficheValide (stls_fiches_soumissions, règles v27) : on retire ou corrige ce que la règle refuserait
+// (champ inconnu, nombre nul, texte trop long, tarif incomplet), puis on vérifie le reste. Un refus serveur devient ainsi un message précis.
+var FICHE_CHAMPS = ['numero','agence','ref','enseigne','nom','prenom','tel1','tel2','adresse1','adresse2','departement','cp','ville','mail','etage',
+  'ascenseur','villa','immeuble','bureau','escalier','accesDifficile','accesAutre','accesPrecisions',
+  'optDeballage','optRepriseEmballages','optMontageSimple','optMiseEnPlace','optEvacuation','datePose',
+  'joursTous','lundi','mardi','mercredi','jeudi','vendredi','samedi','dimanche',
+  'contraintes','demandeur','certifie','statut','source','createdAt',
+  'certifieMarchandise','nbFournisseurs','modeReception','nbPointsEnlevement','enlevements',
+  'colisLongLongueurCm','colisLongLargeurCm','colisLongHauteurCm','colisLongDescription','colisLourdPoidsKg','colisLourdDescription',
+  'clientCode','clientNom','poidsTotalKg','nbColisTotal','tarifHT','tarifTTC','tarifBaseHT','tarifZone','tarifDistanceKm','tarifPersonnes','tarifComplements','tarifVersion','tarifCalculeLe','pays','magasin','posePar','famille','familleAutre','prestation','devisObligatoire','autreMagasin','nbGrosAppareils','installation','repriseUnPourUn','nacelle','debarras','valeurTTC','refDossier','produits','optionsAjoutees','typeSiteAjout'];
+var FICHE_TEXTES = { ref:60, enseigne:60, tel2:30, adresse2:160, mail:120, etage:3, datePose:10, pays:40, famille:60, familleAutre:100, refDossier:60, produits:600,
+  optionsAjoutees:400, typeSiteAjout:200, accesPrecisions:600, contraintes:1600, colisLongDescription:200, colisLourdDescription:200, clientCode:40, clientNom:80,
+  tarifZone:10, tarifComplements:300, tarifVersion:40, tarifCalculeLe:40 };
+var FICHE_OBLIG = { nom:80, prenom:80, tel1:30, adresse1:160, ville:80, demandeur:80, departement:3, agence:10, createdAt:40 };
+var FICHE_TARIFS = ['tarifHT','tarifTTC','tarifBaseHT','tarifZone','tarifDistanceKm','tarifPersonnes','tarifComplements','tarifVersion','tarifCalculeLe'];
+function ficheConformer(doc){
+  var corr = [], ok = function(x, min, max, strict){ return typeof x === 'number' && isFinite(x) && (strict ? x > min : x >= min) && x <= max; };
+  Object.keys(doc).forEach(function(k){ if(FICHE_CHAMPS.indexOf(k) < 0){ delete doc[k]; corr.push('champ '+k+' retiré'); } });
+  Object.keys(FICHE_TEXTES).forEach(function(k){ if(!(k in doc)) return; if(typeof doc[k] !== 'string'){ if(doc[k] == null || doc[k] === '') { delete doc[k]; return; } doc[k] = String(doc[k]); } if(doc[k].length > FICHE_TEXTES[k]) doc[k] = doc[k].slice(0, FICHE_TEXTES[k]); });
+  Object.keys(FICHE_OBLIG).forEach(function(k){ if(typeof doc[k] === 'string' && doc[k].length > FICHE_OBLIG[k]) doc[k] = doc[k].slice(0, FICHE_OBLIG[k]); });
+  [['colisLongLargeurCm', 1000], ['colisLongHauteurCm', 1000], ['poidsTotalKg', 50000], ['nbColisTotal', 9999]].forEach(function(p){ if(p[0] in doc && !ok(doc[p[0]], 0, p[1], true)){ delete doc[p[0]]; corr.push(p[0]+' vide retiré'); } });
+  var tarOk = [['tarifHT', 100000], ['tarifTTC', 120000], ['tarifBaseHT', 100000], ['tarifDistanceKm', 3000], ['tarifPersonnes', 10]].every(function(p){ return !(p[0] in doc) || ok(doc[p[0]], 0, p[1], false); });
+  if(!tarOk){ FICHE_TARIFS.forEach(function(k){ delete doc[k]; }); corr.push('tarif estimatif incomplet retiré'); }
+  if('valeurTTC' in doc && !ok(doc.valeurTTC, 0, 10000000, true)){ delete doc.valeurTTC; corr.push('valeur retirée'); }
+  if('nbGrosAppareils' in doc && !(Number.isInteger(doc.nbGrosAppareils) && doc.nbGrosAppareils >= 1 && doc.nbGrosAppareils <= 20)) delete doc.nbGrosAppareils;
+  ['devisObligatoire','autreMagasin','installation','repriseUnPourUn','nacelle','debarras','magasin'].forEach(function(k){ if(k in doc && doc[k] !== true) delete doc[k]; });
+  if('posePar' in doc && ['magasin','artisan'].indexOf(doc.posePar) < 0) delete doc.posePar;
+  if('prestation' in doc && ['LT','LV','LP','EM','MG'].indexOf(doc.prestation) < 0) delete doc.prestation;
+  (doc.enlevements || []).forEach(function(e){
+    Object.keys(e).forEach(function(k){ if(['fournisseur','adresse','colis','poidsKg','horaires','numeroCommande','dateDisponibilite','autNumero','autEmisLe','autValideJusquau'].indexOf(k) < 0) delete e[k]; });
+    if(!(Number.isInteger(e.colis) && e.colis >= 1)) e.colis = Math.max(1, Math.round(+e.colis || 0));
+    ['fournisseur', 80, 'adresse', 200, 'numeroCommande', 60, 'horaires', 200].forEach(function(x, i, a){ if(i % 2) return; if(typeof e[x] === 'string' && e[x].length > a[i+1]) e[x] = e[x].slice(0, a[i+1]); });
+    if(!e.horaires) delete e.horaires;
+  });
+  return corr;
+}
+// ce que la règle refuserait encore (champs obligatoires) : liste lisible, vide si la fiche passe
+function ficheControler(doc){
+  var pb = [], s = function(k, max){ return typeof doc[k] === 'string' && doc[k].length > 0 && doc[k].length <= max; }, n = function(k, max){ return typeof doc[k] === 'number' && doc[k] > 0 && doc[k] <= max; };
+  if(!s('nom', 80)) pb.push('nom'); if(!s('prenom', 80)) pb.push('prénom'); if(!s('tel1', 30)) pb.push('téléphone'); if(!s('adresse1', 160)) pb.push('adresse');
+  if(!s('departement', 3)) pb.push('département'); if(!s('ville', 80)) pb.push('ville'); if(!s('demandeur', 80)) pb.push('demandeur');
+  if(!(typeof doc.cp === 'string' && (doc.cp.length === 5 || ('pays' in doc && doc.cp.length > 0 && doc.cp.length <= 12)))) pb.push('code postal');
+  if(!n('colisLongLongueurCm', 2000)) pb.push('longueur du colis le plus long'); if(!n('colisLourdPoidsKg', 5000)) pb.push('poids du colis le plus lourd');
+  if(!(Number.isInteger(doc.nbFournisseurs) && doc.nbFournisseurs >= 1 && doc.nbFournisseurs <= 99)) pb.push('nombre de fournisseurs');
+  if(['depot','enlevement','mixte'].indexOf(doc.modeReception) < 0) pb.push('mode de réception');
+  if(doc.modeReception === 'depot'){ if('enlevements' in doc || 'nbPointsEnlevement' in doc) pb.push('enlèvements'); }
+  else {
+    var L = doc.enlevements || [];
+    if(!(Number.isInteger(doc.nbPointsEnlevement) && doc.nbPointsEnlevement >= 1 && doc.nbPointsEnlevement <= 10 && L.length === doc.nbPointsEnlevement)) pb.push('points d\'enlèvement');
+    L.forEach(function(e, i){
+      var t = function(k, max){ return typeof e[k] === 'string' && e[k].length > 0 && e[k].length <= max; }, d = function(k){ return typeof e[k] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(e[k]); };
+      if(!t('fournisseur', 80) || !t('adresse', 200) || !t('numeroCommande', 60) || !(typeof e.poidsKg === 'number' && e.poidsKg > 0 && e.poidsKg <= 99999) || !d('dateDisponibilite') || !t('autNumero', 60) || !t('autEmisLe', 40) || !d('autValideJusquau'))
+        pb.push('enlèvement '+(i+1)+' (fournisseur, adresse, n° de commande, poids ou date)');
+    });
+  }
+  return pb;
+}
+// ==== fin du bloc partagé « conformité d'une fiche » ====
 async function envoyer(){
   if(envoye) return;
   var v = validerSaisie(), al = el('alerte');
@@ -619,6 +678,8 @@ async function envoyer(){
   if(grilleActive() && prestationChoisie() === 'LP'){ var ga = parseInt(valeur('grosAppareils'), 10); if(ga > 0) doc.nbGrosAppareils = ga; if(coche('installation')) doc.installation = true; if(coche('repriseUnPourUn')) doc.repriseUnPourUn = true; if(coche('nacelle')) doc.nacelle = true; if(coche('debarras')) doc.debarras = true; }   // compléments de la livraison avec prestations (règles de sécurité version 13)
   // les champs facultatifs vides ne sont pas envoyés
   ['ref','enseigne','tel2','adresse2','mail','etage','accesPrecisions','datePose','contraintes'].forEach(function(k){ if(!doc[k]) delete doc[k]; });
+  ficheConformer(doc); var pbFiche = ficheControler(doc);   // ce que les règles de sécurité refuseraient : corrigé ou signalé avant l'envoi
+  if(pbFiche.length){ btn.disabled = false; btn.textContent = 'ENVOYER MA FICHE'; al.style.display = 'block'; al.textContent = 'Votre fiche ne peut pas être envoyée : merci de vérifier '+pbFiche.join(', ')+'.'; return; }
   try{
     await db.collection('stls_fiches_soumissions').doc(numero).set(doc);
     envoye = true; afficherConfirmation(numero, doc, tarifFinal);
@@ -626,7 +687,8 @@ async function envoyer(){
     console.error('envoi fiche', e);
     btn.disabled = false; btn.textContent = 'ENVOYER MA FICHE';
     al.style.display = 'block';
-    al.textContent = (e && e.code==='permission-denied') ? 'Ce formulaire n\'accepte plus de réponses pour le moment. Merci de contacter STLS au 06 58 30 16 87.' : 'Votre fiche n\'a pas pu être envoyée. Vérifiez votre connexion et réessayez, ou contactez STLS au 06 58 30 16 87.';
+    if(e && e.code==='permission-denied') console.warn('fiche refusée par les règles', JSON.stringify(doc));
+    al.textContent = (e && e.code==='permission-denied') ? 'Votre fiche a été refusée par le serveur de STLS. Merci de contacter STLS au 06 58 30 16 87 en indiquant le n° '+numero+'.' : 'Votre fiche n\'a pas pu être envoyée. Vérifiez votre connexion et réessayez, ou contactez STLS au 06 58 30 16 87.';
   }
 }
 // une autorisation par point d'enlèvement, générée à partir des mêmes données que celles archivées par STLS
