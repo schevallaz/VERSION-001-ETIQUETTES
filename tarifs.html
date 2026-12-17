@@ -367,7 +367,7 @@
         <div class="field"><label for="cuiSimRec">Réception le</label><input type="date" id="cuiSimRec"></div>
         <div class="field"><label for="cuiSimSortie">Livraison / enlèvement le</label><input type="date" id="cuiSimSortie"></div>
       </div>
-      <label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:0 0 10px;"><input type="checkbox" id="cuiSimNacelle" style="width:18px;height:18px;"> Livraison nacelle</label><div id="cuiSimElectroBox" style="display:none;"><label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:0 0 10px;"><input type="checkbox" id="cuiSimInstall" style="width:18px;height:18px;"> Avec installation</label><div class="field"><label for="cuiSimReprises">Reprises « 1 pour 1 »</label><input type="number" id="cuiSimReprises" min="0" step="1" value="0"></div></div>
+      <label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:0 0 10px;"><input type="checkbox" id="cuiSimNacelle" style="width:18px;height:18px;"> Livraison nacelle</label><div id="cuiSimElectroBox" style="display:none;"><label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:0 0 10px;"><input type="checkbox" id="cuiSimInstall" style="width:18px;height:18px;"> Avec installation</label><div class="field"><label for="cuiSimReprises">Reprises « 1 pour 1 »</label><input type="number" id="cuiSimReprises" min="0" step="1" value="0"></div><label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:0 0 10px;"><input type="checkbox" id="cuiSimAdv" style="width:18px;height:18px;"> CDE spéciale ad valorem</label><div class="field"><label for="cuiSimValeur">Valeur de la marchandise (€ HT)</label><input type="number" id="cuiSimValeur" min="0" step="0.01" value="1500"></div></div>
       <div id="cuiSimResult"></div>
     </div>
   </section>
@@ -581,7 +581,7 @@ var globalDocRef = null;
 function agencyDocRef(code){ return fsReady() ? db.collection('stls_depot').doc('agency_'+code) : null; }
 var fichesColRef = null;
 
-var APP_VERSION = '2026.0029';
+var APP_VERSION = '2026.0030';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1754,12 +1754,12 @@ var CUI_FAMILLES = {
     tranches:[{ de:0, a:300, nom:'P1' }, { de:301, a:800, nom:'P2' }, { de:801, a:1200, nom:'P3' }],
     modele:{ liv:[[133,250,377],[165,281,409],[218,345,483]], kmSup:1.96, etage:30, stockLiv:[27,48,61], emp:[53,100,151], stockEmp:[33,44,56], nacelle:276 } },
   electro: { nom:'Électroménager', champ:'tarifElectro', icone:'🔌', supAP:true, pieces:true, ancien:'l\'ancien appareil', tranches:[],
-    modele:{ livSans:[[41,21,75],[51,26,96],[62,31,117]], livAvec:[[53,32,96],[64,43,117],[75,53,138]], kmSup:1.96, etage:10, reprise:20, stockPiece:6, emp:[20,9], stockEmp:[10,5], nacelle:276 } }
+    modele:{ livSans:[[41,21,75],[51,26,96],[62,31,117]], livAvec:[[53,32,96],[64,43,117],[75,53,138]], kmSup:1.96, etage:10, reprise:20, stockPiece:6, emp:[20,9], stockEmp:[10,5], nacelle:276, adValoremPct:4 } }
 };
 var CUI_TRANCHES = CUI_FAMILLES.cuisine.tranches;   // compatibilité
 var CUI_ZONES = [{ de:0, a:20, nom:'A' }, { de:21, a:40, nom:'B' }, { de:41, a:60, nom:'C' }];
 var CUI_FRANCHISE_LIV = 2, CUI_FRANCHISE_EMP = 1, CUI_NACELLE_ETAGES_MAX = 3;   // semaines gratuites après la semaine de réception
-var CUI_LIB = { liv:'Livraison', supAP:'Supplément américain / piano', kmSup:'km supplémentaire', etage:'Supplément étage', stockLiv:'Stockage livraison', emp:'Emporté', stockEmp:'Stockage emporté', nacelle:'Nacelle', livSans:'Livraison sans installation', livAvec:'Livraison avec installation', reprise:'Reprise 1 pour 1', stockPiece:'Stockage par pièce' };
+var CUI_LIB = { liv:'Livraison', supAP:'Supplément américain / piano', kmSup:'km supplémentaire', etage:'Supplément étage', stockLiv:'Stockage livraison', emp:'Emporté', stockEmp:'Stockage emporté', nacelle:'Nacelle', livSans:'Livraison sans installation', livAvec:'Livraison avec installation', reprise:'Reprise 1 pour 1', stockPiece:'Stockage par pièce', adValoremPct:'Taux ad valorem' };
 function cuiFam(fam){ return CUI_FAMILLES[fam] || CUI_FAMILLES.cuisine; }
 function cuiTr(fam){ return cuiFam(fam).tranches; }
 function cuiGrilleDefaut(fam){ return { modele: JSON.parse(JSON.stringify(cuiFam(fam).modele)), clients: {} }; }
@@ -1775,7 +1775,8 @@ function cuiParts(poids, fam){
 // n° de semaine civile (lundi → dimanche), continu d'une année à l'autre
 function cuiSemaine(iso){ var t = Date.parse(String(iso || '').slice(0, 10)); return isNaN(t) ? null : Math.floor((Math.round(t / 86400000) + 3) / 7); }
 // électroménager : tarif à la pièce (1re pièce + pièces supplémentaires), sans ou avec installation
-// o.nbPieces, o.installation, o.nbReprises (reprise « 1 pour 1 », forfait par appareil repris) en plus des champs habituels
+// o.nbPieces, o.installation, o.nbReprises (reprise « 1 pour 1 », forfait par appareil repris), o.adValorem + o.valeurMarchandise
+// (commande spéciale ad valorem : taux de la grille × valeur HT de la marchandise ; taux absent d'une grille ancienne = 4 %) en plus des champs habituels
 function cuiCalculPieces(c, o, F){
   var n = Math.round(+o.nbPieces || 0), lignes = [], manque = null;
   if(!(n >= 1)) return { ok:false, raison:'nombre de pièces (appareils) à saisir' };
@@ -1801,6 +1802,11 @@ function cuiCalculPieces(c, o, F){
     var rp = Math.max(0, Math.round(+o.nbReprises || 0));
     if(rp > 0) lignes.push({ lib:rp+' reprise(s) « 1 pour 1 »', montant:rp * px(c.reprise, 'reprise') });
     if(sem > 0) lignes.push({ lib:'Stockage '+sem+' semaine(s) × '+n+' pièce(s), au-delà de 2 semaines après la semaine de réception', montant:sem * n * px(c.stockPiece, 'stockPiece') });
+  }
+  if(o.adValorem){
+    var vm = cuiNum(o.valeurMarchandise), tx = cuiNum(c.adValoremPct); if(tx === null) tx = 4;
+    if(!(vm > 0)) return { ok:false, raison:'commande spéciale ad valorem : valeur de la marchandise (€ HT) à saisir' };
+    lignes.push({ lib:'CDE spéciale ad valorem : '+String(tx).replace('.', ',')+' % de '+vm.toLocaleString('fr-FR', { minimumFractionDigits:2, maximumFractionDigits:2 })+' € HT', montant:vm * tx / 100 });
   }
   if(manque) return { ok:false, raison:'prix « '+(CUI_LIB[manque]||manque)+' » manquant dans la grille électroménager du client' };
   lignes.forEach(function(x){ x.montant = cuiR2(x.montant); });
@@ -1922,6 +1928,7 @@ function cuiTablePieces(F, inp, th, td){
   h += '<div style="display:flex;flex-wrap:wrap;gap:14px;margin:10px 0;font-size:13.5px;align-items:center;">'+
     '<span>Au-delà de 60 km : zone C + '+inp('kmSup', '80px')+' € / km</span><span>Supplément étage : '+inp('etage', '80px')+' € / étage</span>'+
     '<span>Reprise « 1 pour 1 » : '+inp('reprise', '80px')+' € par appareil repris</span>'+
+    '<span><b>CDE SPÉCIALE AD VALOREM</b> : '+inp('adValoremPct', '80px')+' % de la valeur HT de la marchandise</span>'+
     '<span>Livraison nacelle (≤ '+CUI_NACELLE_ETAGES_MAX+' étages, prévisite obligatoire) : '+inp('nacelle', '90px')+' €</span></div>';
   h += '<div style="font-size:13.5px;margin:6px 0 10px;">Stockage livraison — compris 2 semaines après la semaine de réception, puis à la semaine indivisible : '+inp('stockPiece', '80px')+' € par pièce et par semaine</div>';
   h += tab('Réception et emporté d\'électroménager', '<tr><th style="'+th+'text-align:left;"></th><th style="'+th+'">La 1re pièce</th><th style="'+th+'">Par pièce supplémentaire</th></tr>'+
@@ -1934,7 +1941,8 @@ function cuiSimuler(){
   var gg = cui.sel === '__modele' ? { clients:{ __modele: cui.g.modele } } : cui.g, v = function(id){ return document.getElementById(id); }, F = cuiFam(cui.fam);
   var x = cuiCalcul(gg, cui.sel, { emporte:v('cuiSimEmp').checked, poids:cuiNum(v('cuiSimPoids').value), km:cuiNum(v('cuiSimKm').value), etages:cuiNum(v('cuiSimEtages').value),
     nbAP:cuiNum(v('cuiSimAP').value), nacelle:v('cuiSimNacelle').checked, receptionIso:v('cuiSimRec').value, sortieIso:v('cuiSimSortie').value,
-    nbPieces:cuiNum(v('cuiSimPieces').value), installation:v('cuiSimInstall').checked, nbReprises:cuiNum(v('cuiSimReprises').value) }, cui.fam);
+    nbPieces:cuiNum(v('cuiSimPieces').value), installation:v('cuiSimInstall').checked, nbReprises:cuiNum(v('cuiSimReprises').value),
+    adValorem:v('cuiSimAdv').checked, valeurMarchandise:cuiNum(v('cuiSimValeur').value) }, cui.fam);
   r.innerHTML = x.ok ? '<div style="font-size:15px;">À facturer : <strong>'+cuiFmt(x.montant)+' HT</strong></div>'+x.lignes.map(function(l){ return '<div class="sub">'+escapeHtml(l.lib)+' : '+cuiFmt(l.montant)+'</div>'; }).join('')
     : '<div class="sub" style="color:#c0392b;font-weight:600;">⚠ '+escapeHtml(x.raison)+'</div>';
 }
@@ -2000,10 +2008,12 @@ function augLirePct(id){
   return v;
 }
 // multiplie tous les nombres d'un objet (prix) ; renvoie le nombre de prix modifiés
+var AUG_EXCLUS = ['adValoremPct'];
 function augMultiplier(o, f){
   var n = 0;
   Object.keys(o || {}).forEach(function(k){
     var v = o[k];
+    if(AUG_EXCLUS.indexOf(k) >= 0) return;   // taux (pas un prix) : jamais réévalué
     if(typeof v === 'number' && isFinite(v)){ o[k] = Math.round(v * f * 100 + (v >= 0 ? 1e-9 : -1e-9)) / 100; n++; }
     else if(v && typeof v === 'object') n += augMultiplier(v, f);
   });
