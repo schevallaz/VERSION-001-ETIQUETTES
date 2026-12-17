@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Diagnostic des fiches en ligne — STLS</title>
+<style>body{font-family:system-ui,Arial,sans-serif;max-width:860px;margin:24px auto;padding:0 16px;color:#14213D}button{font-size:16px;padding:10px 18px;border-radius:8px;border:0;background:#1F6F4A;color:#fff;cursor:pointer}table{border-collapse:collapse;width:100%;margin-top:16px;font-size:14px}td,th{border-bottom:1px solid #ddd;padding:6px 8px;text-align:left;vertical-align:top}.ok{color:#1F6F4A;font-weight:700}.ko{color:#c0392b;font-weight:700}pre{background:#f4f4f0;padding:10px;white-space:pre-wrap;font-size:12px}</style>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js"></script>
+</head><body>
+<h1>Diagnostic des fiches en ligne</h1>
+<p>Cette page envoie quelques fiches de test (nom « TEST DIAGNOSTIC ») pour trouver ce que le serveur refuse. Les fiches acceptées apparaîtront dans les fiches reçues de Gestion Dépôt : supprime-les ensuite.</p>
+<p>Agence <input id="ag" value="83" size="4"> · client <input id="cl" value="CL00145" size="10"> <button id="go">Lancer le diagnostic</button></p>
+<div id="out"></div>
+<script>
+var firebaseConfig = { apiKey:"AIzaSyDEOdOoZyWmKZyDDe6c83TBBiMQUF5z1Qk", authDomain:"gestion-depot-de9a4.firebaseapp.com", projectId:"gestion-depot-de9a4", storageBucket:"gestion-depot-de9a4.firebasestorage.app", messagingSenderId:"521206560933", appId:"1:521206560933:web:22bead871abbd50d19354c" };
+firebase.initializeApp(firebaseConfig); var db = firebase.firestore();
+var BASE = {"enseigne":"BALDANO CUISINES","tel1":"0601070630","adresse1":"8 BOULEVARD JEAN JAURES","departement":"83","cp":"83470","ville":"SAINT MAXIMIN LA STE BAUME","etage":"0","joursTous":false,"certifie":true,"certifieMarchandise":true,"statut":"nouvelle","source":"formulaire-en-ligne","nbFournisseurs":1,"modeReception":"depot","colisLongLongueurCm":110,"colisLongLargeurCm":40,"colisLongHauteurCm":40,"colisLourdPoidsKg":43,"clientCode":"CL00145","clientNom":"BALDANO CUISINES","poidsTotalKg":44,"nbColisTotal":2,"tarifHT":24.32,"tarifTTC":29.19,"tarifBaseHT":24.32,"tarifZone":"A","tarifDistanceKm":2,"tarifPersonnes":2,"tarifVersion":"2026-12-17T11:50:09.383Z","tarifCalculeLe":"2026-12-17T13:53:43.409Z","ascenseur":false,"villa":false,"immeuble":false,"bureau":false,"escalier":false,"accesDifficile":false,"accesAutre":true,"optDeballage":false,"optRepriseEmballages":false,"optMontageSimple":false,"optMiseEnPlace":false,"optEvacuation":false,"lundi":true,"mardi":true,"mercredi":true,"jeudi":true,"vendredi":true,"samedi":false,"dimanche":false};
+var MIN = ['tel1','adresse1','departement','cp','ville','certifie','certifieMarchandise','statut','source','nbFournisseurs','modeReception','colisLongLongueurCm','colisLourdPoidsKg'];
+var G = { 'client (clientCode, clientNom)':['clientCode','clientNom'], 'tarif estimatif':['tarifHT','tarifTTC','tarifBaseHT','tarifZone','tarifDistanceKm','tarifPersonnes','tarifVersion','tarifCalculeLe'],
+  'cases accès, options, jours':['ascenseur','villa','immeuble','bureau','escalier','accesDifficile','accesAutre','optDeballage','optRepriseEmballages','optMontageSimple','optMiseEnPlace','optEvacuation','joursTous','lundi','mardi','mercredi','jeudi','vendredi','samedi','dimanche'],
+  'dimensions du colis long':['colisLongLargeurCm','colisLongHauteurCm'], 'poids total et nombre de colis':['poidsTotalKg','nbColisTotal'], 'enseigne et étage':['enseigne','etage'] };
+function esc(s){ return String(s).replace(/[&<>]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c]; }); }
+function rid(){ return Math.random().toString(36).slice(2, 8).toUpperCase(); }
+function docAvec(ag, cl, cles){
+  var n = 'FLDIAG-'+rid(), d = { numero:n, agence:ag, nom:'TEST', prenom:'DIAGNOSTIC', demandeur:'TEST DIAGNOSTIC', createdAt:new Date().toISOString() };
+  MIN.concat(cles).forEach(function(k){ d[k] = BASE[k]; }); if(d.clientCode) d.clientCode = cl; return d;
+}
+async function essai(nom, d){
+  try{ await db.collection('stls_fiches_soumissions').doc(d.numero).set(d); return { nom:nom, ok:true, n:d.numero }; }
+  catch(e){ return { nom:nom, ok:false, n:d.numero, err:(e && e.code) || String(e) }; }
+}
+document.getElementById('go').onclick = async function(){
+  var ag = document.getElementById('ag').value.trim(), cl = document.getElementById('cl').value.trim(), out = document.getElementById('out'), r = [], h = '';
+  this.disabled = true; out.innerHTML = 'Diagnostic en cours…';
+  var etat = [];
+  try{ var p = await db.collection('stls_fiches_public').doc(ag).get(); etat.push('stls_fiches_public/'+ag+' : '+(p.exists ? 'actif = '+JSON.stringify(p.data().actif)+' ('+typeof p.data().actif+')' : 'ABSENT')); }catch(e){ etat.push('stls_fiches_public : lecture impossible ('+e.code+')'); }
+  try{ var c = await db.collection('stls_fiches_clients').doc(ag+'_'+cl).get(); etat.push('stls_fiches_clients/'+ag+'_'+cl+' : '+(c.exists ? 'actif = '+JSON.stringify(c.data().actif)+' ('+typeof c.data().actif+'), taille ≈ '+Math.round(JSON.stringify(c.data()).length/1024)+' Ko, champs : '+Object.keys(c.data()).join(', ') : 'ABSENT')); }catch(e){ etat.push('stls_fiches_clients : lecture impossible ('+e.code+')'); }
+  r.push(await essai('1. fiche minimale, sans client', docAvec(ag, cl, [])));
+  var noms = Object.keys(G);
+  for(var i = 0; i < noms.length; i++) r.push(await essai((i+2)+'. minimale + '+noms[i], docAvec(ag, cl, G[noms[i]])));
+  var tous = []; noms.forEach(function(k){ tous = tous.concat(G[k]); });
+  r.push(await essai((noms.length+2)+'. fiche complète (comme la vraie)', docAvec(ag, cl, tous)));
+  var sansClient = tous.filter(function(k){ return k !== 'clientCode' && k !== 'clientNom'; });
+  r.push(await essai((noms.length+3)+'. fiche complète sans client', docAvec(ag, cl, sansClient)));
+  h += '<pre>'+etat.map(esc).join('\n')+'</pre><table><tr><th>Essai</th><th>Résultat</th><th>N°</th></tr>'+r.map(function(x){ return '<tr><td>'+esc(x.nom)+'</td><td class="'+(x.ok?'ok':'ko')+'">'+(x.ok?'accepté':'REFUSÉ ('+esc(x.err)+')')+'</td><td>'+esc(x.n)+'</td></tr>'; }).join('')+'</table>';
+  h += '<p><b>Copie tout le texte de cette page et colle-le dans la conversation.</b></p>';
+  out.innerHTML = h;
+};
+</script></body></html>
