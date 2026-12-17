@@ -638,7 +638,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0091';
+var APP_VERSION = '2026.0092';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1671,13 +1671,13 @@ function empCalcul(g, clientCode, poids, joursStockage){
 // ==== BLOC PARTAGÉ « grille cuisine » — identique dans tarifs.html et livraisons.html ====
 // Réception + livraison ou emporté de CUISINE (électroménager compris), de SALLE DE BAIN, de DRESSING ou d'ÉLECTROMÉNAGER (à la pièce). Tranches et zones A/B/C
 // identiques pour tous les clients d'une même famille, prix propres à chaque client. Au-delà de la dernière tranche,
-// on cumule les tranches (cuisine 1450 kg = P3 + P1 ; salle de bain 800 kg = P2 + P1).
+// on cumule les tranches (cuisine 1450 kg = P3 + P1 ; salle de bain 501 kg = P2 + P1, 650 kg = P2 + P2).
 var CUI_FAMILLES = {
   cuisine: { nom:'Cuisine', champ:'tarifCuisine', icone:'🍳', supAP:true, ancien:'l\'ancienne cuisine',
     tranches:[{ de:0, a:300, nom:'P1' }, { de:301, a:800, nom:'P2' }, { de:801, a:1200, nom:'P3' }],
     modele:{ liv:[[144,271,398],[175,303,430],[228,366,504]], supAP:[75,96,117], kmSup:1.96, etage:30, stockLiv:[27,48,61], emp:[58,109,159], stockEmp:[33,44,56], nacelle:276 } },
   sdb: { nom:'Salle de bain', champ:'tarifSdb', icone:'🛁', supAP:false, ancien:'l\'ancienne salle de bain',
-    tranches:[{ de:0, a:300, nom:'P1' }, { de:301, a:600, nom:'P2' }],
+    tranches:[{ de:0, a:200, nom:'P1' }, { de:201, a:400, nom:'P2' }],
     modele:{ liv:[[122,197],[144,218],[186,260]], kmSup:1.96, etage:30, stockLiv:[23,34], emp:[49,79], stockEmp:[23,37], nacelle:276 } },
   dressing: { nom:'Dressing', champ:'tarifDressing', icone:'🚪', supAP:false, ancien:'l\'ancien dressing',
     tranches:[{ de:0, a:300, nom:'P1' }, { de:301, a:800, nom:'P2' }, { de:801, a:1200, nom:'P3' }],
@@ -1694,7 +1694,7 @@ function cuiTr(fam){ return cuiFam(fam).tranches; }
 function cuiGrilleDefaut(fam){ return { modele: JSON.parse(JSON.stringify(cuiFam(fam).modele)), clients: {} }; }
 function cuiNum(v){ if(v === null || v === undefined || v === '') return null; var n = parseFloat(String(v).replace(/\s|€/g, '').replace(',', '.')); return isNaN(n) ? null : n; }
 function cuiR2(n){ return Math.round((+n || 0) * 100 + 1e-9) / 100; }
-// découpage du poids en tranches : cuisine 1450 kg → [P3, P1] ; salle de bain 800 kg → [P2, P1]
+// découpage du poids en tranches : cuisine 1450 kg → [P3, P1] ; salle de bain 501 kg → [P2, P1], 650 kg → [P2, P2]
 function cuiParts(poids, fam){
   var tr = cuiTr(fam), der = tr.length - 1, max = tr[der].a, p = [], reste = +poids || 0;
   while(reste > max + 1e-9){ p.push(der); reste -= max; }

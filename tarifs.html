@@ -347,6 +347,7 @@
       <p class="hint" id="cuiIntro" style="margin:0 0 6px;"></p>
       <div class="field"><label for="cuiClient">Client</label><select id="cuiClient"></select></div>
       <p class="hint" id="cuiEtat" style="margin:0 0 10px;font-weight:600;"></p>
+      <div id="impBox" style="padding:10px 12px;border:1px dashed var(--line-strong);border-radius:9px;background:#fafaf7;font-size:13.5px;margin:0 0 10px;"></div>
       <div id="cuiOutils" class="btn-row" style="flex-wrap:wrap;gap:6px;"></div>
       <div id="cuiTable" style="margin-top:8px;"></div>
       <div class="btn-row" style="margin-top:14px;"><button class="btn accent" id="cuiSave" style="width:100%;">Enregistrer la grille</button></div>
@@ -581,7 +582,7 @@ var globalDocRef = null;
 function agencyDocRef(code){ return fsReady() ? db.collection('stls_depot').doc('agency_'+code) : null; }
 var fichesColRef = null;
 
-var APP_VERSION = '2026.0030';
+var APP_VERSION = '2026.0031';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1742,13 +1743,13 @@ document.getElementById('tab-emporte').addEventListener('click', async function(
 // ==== BLOC PARTAGÉ « grille cuisine » — identique dans tarifs.html et livraisons.html ====
 // Réception + livraison ou emporté de CUISINE (électroménager compris), de SALLE DE BAIN, de DRESSING ou d'ÉLECTROMÉNAGER (à la pièce). Tranches et zones A/B/C
 // identiques pour tous les clients d'une même famille, prix propres à chaque client. Au-delà de la dernière tranche,
-// on cumule les tranches (cuisine 1450 kg = P3 + P1 ; salle de bain 800 kg = P2 + P1).
+// on cumule les tranches (cuisine 1450 kg = P3 + P1 ; salle de bain 501 kg = P2 + P1, 650 kg = P2 + P2).
 var CUI_FAMILLES = {
   cuisine: { nom:'Cuisine', champ:'tarifCuisine', icone:'🍳', supAP:true, ancien:'l\'ancienne cuisine',
     tranches:[{ de:0, a:300, nom:'P1' }, { de:301, a:800, nom:'P2' }, { de:801, a:1200, nom:'P3' }],
     modele:{ liv:[[144,271,398],[175,303,430],[228,366,504]], supAP:[75,96,117], kmSup:1.96, etage:30, stockLiv:[27,48,61], emp:[58,109,159], stockEmp:[33,44,56], nacelle:276 } },
   sdb: { nom:'Salle de bain', champ:'tarifSdb', icone:'🛁', supAP:false, ancien:'l\'ancienne salle de bain',
-    tranches:[{ de:0, a:300, nom:'P1' }, { de:301, a:600, nom:'P2' }],
+    tranches:[{ de:0, a:200, nom:'P1' }, { de:201, a:400, nom:'P2' }],
     modele:{ liv:[[122,197],[144,218],[186,260]], kmSup:1.96, etage:30, stockLiv:[23,34], emp:[49,79], stockEmp:[23,37], nacelle:276 } },
   dressing: { nom:'Dressing', champ:'tarifDressing', icone:'🚪', supAP:false, ancien:'l\'ancien dressing',
     tranches:[{ de:0, a:300, nom:'P1' }, { de:301, a:800, nom:'P2' }, { de:801, a:1200, nom:'P3' }],
@@ -1765,7 +1766,7 @@ function cuiTr(fam){ return cuiFam(fam).tranches; }
 function cuiGrilleDefaut(fam){ return { modele: JSON.parse(JSON.stringify(cuiFam(fam).modele)), clients: {} }; }
 function cuiNum(v){ if(v === null || v === undefined || v === '') return null; var n = parseFloat(String(v).replace(/\s|€/g, '').replace(',', '.')); return isNaN(n) ? null : n; }
 function cuiR2(n){ return Math.round((+n || 0) * 100 + 1e-9) / 100; }
-// découpage du poids en tranches : cuisine 1450 kg → [P3, P1] ; salle de bain 800 kg → [P2, P1]
+// découpage du poids en tranches : cuisine 1450 kg → [P3, P1] ; salle de bain 501 kg → [P2, P1], 650 kg → [P2, P2]
 function cuiParts(poids, fam){
   var tr = cuiTr(fam), der = tr.length - 1, max = tr[der].a, p = [], reste = +poids || 0;
   while(reste > max + 1e-9){ p.push(der); reste -= max; }
@@ -1879,6 +1880,7 @@ function cuiEcrire(path, val){
 }
 function cuiRendre(){
   cui.g = cui.grilles[cui.fam]; cui.enregistree = cui.enr[cui.fam];
+  impRendre();
   var g = cui.g, F = cuiFam(cui.fam), TR = F.tranches, nomG = 'grille '+F.nom.toLowerCase(), sel = document.getElementById('cuiClient'); if(!sel) return;
   Object.keys(CUI_FAMILLES).forEach(function(f){ var bt = document.getElementById('cuiFam'+f); if(bt) bt.className = 'btn '+(f === cui.fam ? 'accent' : 'ghost'); });
   document.getElementById('cuiIntro').textContent = F.pieces ? 'Tarif à la pièce (1re pièce + pièces supplémentaires), sans ou avec installation, zones A (0–20 km), B (21–40 km), C (41–60 km) identiques pour tous les clients ; seuls les prix (€ HT) varient. S\'applique aux BL dont la commande est de nature « '+F.nom+' » (Gestion Livraisons › Préparation facturation). Distance : magasin du client → client final, arrondie au km supérieur.' : 'Tranches '+TR.map(function(t){ return t.nom+' ('+t.de+'–'+t.a+' kg)'; }).join(', ')+' et zones A (0–20 km), B (21–40 km), C (41–60 km) identiques pour tous les clients ; seuls les prix (€ HT) varient. Au-delà de '+TR[TR.length-1].a+' kg, les tranches se cumulent, y compris pour le stockage et l\'emporté. S\'applique aux BL dont la commande est de nature « '+F.nom+' » (Gestion Livraisons › Préparation facturation). Distance : magasin du client → client final, arrondie au km supérieur.';
@@ -1951,9 +1953,17 @@ document.getElementById('tab-cuisine').addEventListener('input', function(ev){
   if(t.classList.contains('cui-p')){ cuiEcrire(t.getAttribute('data-path'), cuiNum(t.value)); cuiSimuler(); return; }
   if(t.closest('#cuiSim')) cuiSimuler();
 });
-document.getElementById('tab-cuisine').addEventListener('change', function(ev){
+document.getElementById('tab-cuisine').addEventListener('change', async function(ev){
   var t = ev.target;
   if(t.id === 'cuiClient'){ cui.sel = t.value; cuiRendre(); return; }
+  if(t.id === 'impFichier'){
+    var fi = t.files && t.files[0]; if(!fi) return; var ctl = document.getElementById('impControle');
+    try{ var wb = XLSX.read(await fi.arrayBuffer(), { type:'array' }), r = lireGrilleExcel(XLSX, wb);
+      if(!r.ok){ ctl.innerHTML = '<div style="margin-top:8px;color:#7a1f1a;"><b>Fichier non reconnu : rien n\'est enregistré.</b><br>'+r.erreurs.map(escapeHtml).join('<br>')+'</div>'; return; }
+      impControler(r.grille, 'le fichier « '+fi.name+' »'); }
+    catch(e){ console.error('import excel', e); ctl.innerHTML = '<div style="margin-top:8px;color:#7a1f1a;"><b>Ce fichier ne peut pas être lu.</b> Choisis un fichier Excel (.xlsx).</div>'; }
+    t.value = ''; return;
+  }
   if(t.id === 'cuiCopierDe' && t.value){
     if(cuiCourante() && !confirm('Remplacer les prix de ce client par ceux de la grille choisie ?')){ t.value = ''; return; }
     cui.g.clients[cui.sel] = JSON.parse(JSON.stringify(cui.g.clients[t.value])); cuiRendre(); return; }
@@ -1961,6 +1971,9 @@ document.getElementById('tab-cuisine').addEventListener('change', function(ev){
 });
 document.getElementById('tab-cuisine').addEventListener('click', async function(ev){
   var t = ev.target, msg = document.getElementById('cuiMsg'), g = cui.g;
+  if(t.id === 'impFiche'){ var clf = cui.clients.find(function(c){ return c.code === cui.sel; }); if(clf && clf.grilleTarif && clf.grilleTarif.grille) impControler(clf.grilleTarif.grille, 'l\'Excel importé dans la fiche client ('+(clf.grilleTarif.fichier || '')+')'); return; }
+  if(t.id === 'impEnregistrer'){ await impEnregistrer(); return; }
+  if(t.id === 'impAnnuler'){ impPret = null; document.getElementById('impControle').innerHTML = ''; return; }
   var bf = t.closest('[data-cui-fam]');
   if(bf){ cui.fam = bf.getAttribute('data-cui-fam'); if(cui.sel !== '__modele' && !cui.clients.some(function(c){ return c.code === cui.sel; })) cui.sel = '__modele'; document.getElementById('cuiMsg').textContent = ''; cuiRendre(); return; }
   if(t.getAttribute('data-aug') === 'cuiAug'){
@@ -2021,6 +2034,141 @@ function augMultiplier(o, f){
 }
 function augJournal(g, pct, cible){ g.augmentations = (g.augmentations || []).concat([{ pct: pct, cible: cible, le: new Date().toISOString() }]).slice(-50); }
 function augMsg(el, pct, n, cible){ if(!el) return; el.textContent = (pct > 0 ? '+' : '')+String(pct).replace('.', ',')+' % appliqué à '+n+' prix ('+cible+'). Vérifie, corrige si besoin, puis enregistre — ou recharge la page pour annuler.'; el.style.color = ''; }
+
+// ==== copie identique de index.html (lecture de la feuille « TARIF EN COURS ») ====
+// Lecture de la feuille « TARIF EN COURS » (matrice commune à tous les clients logistiques : seuls les montants changent) et calcul du prix
+// avec cumul des tranches de poids. Règles validées : salle de bain 400 kg ; cumul au-delà de la dernière tranche (dernière tranche autant de fois
+// que nécessaire, plus la tranche du reste) ; au-delà de 60 km : zone C + prix du km ; dépôt au magasin limité à 10 km puis prix du km ;
+// table SAV / expo arrondie à l'euro supérieur ; « sur devis » pour tout ce qui n'a pas de ligne dans la grille. Le tarif reste estimatif.
+var GRILLE_FEUILLE = 'TARIF EN COURS';
+var GRILLE_FAMILLES = [['cuisine','Cuisine'],['salle_de_bain','Salle de bain'],['dressing','Dressing'],['electromenager','Électroménager'],['sav','SAV / expo']];
+function grilleNum(ws, a){ var c = ws[a]; return (c && typeof c.v === 'number' && isFinite(c.v)) ? c.v : null; }
+function grilleTxt(ws, a){ var c = ws[a]; return (c && c.v != null) ? String(c.v) : ''; }
+function lireGrilleExcel(XLSX, wb){
+  var ws = wb.Sheets[GRILLE_FEUILLE], err = [], avert = [];
+  if(!ws) return { ok:false, erreurs:['La feuille « '+GRILLE_FEUILLE+' » est introuvable dans ce fichier.'] };
+  var need = function(a, lib){ var v = grilleNum(ws, a); if(v == null || v < 0){ err.push(lib+' (cellule '+a+') : montant absent ou illisible.'); return 0; } return v; };
+  var zones = [['A', 6], ['B', 8], ['C', 10]];
+  var g = { version:1, feuille:GRILLE_FEUILLE, zones:[{ code:'A', de:0, a:20 }, { code:'B', de:21, a:40 }, { code:'C', de:41, a:60 }], kmSupp:need('AP13', 'Prix du km supplémentaire'), familles:{}, sav:{ tranches:[], maxKmMagasin:10 } };
+  function bloc(cle, nom, cols, maxs, empCols, stockLivCols, stockEmpCols, kmCell, nacelleCell, gros){
+    var f = { nom:nom, tranches:cols.map(function(c, i){ return { code:'P'+(i+1), de:(i ? maxs[i-1]+1 : 0), a:maxs[i] }; }), livraison:{}, emporte:[], stockageLivraison:[], stockageEmporte:[], etage:0, nacelle:need(nacelleCell, nom+' : nacelle jusqu\'à 3 étages') };
+    zones.forEach(function(z){ f.livraison[z[0]] = cols.map(function(c, i){ return need(c+z[1], nom+' livraison zone '+z[0]+' tranche P'+(i+1)); }); });
+    f.emporte = empCols.map(function(c, i){ return need(c+'26', nom+' emporté P'+(i+1)); });
+    f.stockageLivraison = stockLivCols.map(function(c, i){ return need(c+'19', nom+' stockage livraison P'+(i+1)); });
+    f.stockageEmporte = stockEmpCols.map(function(c, i){ return need(c+'28', nom+' stockage emporté P'+(i+1)); });
+    if(gros){ f.suppGros = {}; zones.forEach(function(z){ f.suppGros[z[0]] = need(gros+z[1], nom+' supplément réfrigérateur américain / piano zone '+z[0]); }); }
+    var m = /(\d+)\s*€\s*par\s*étage/i.exec(grilleTxt(ws, kmCell.etageCell)); if(m) f.etage = parseInt(m[1], 10); else err.push(nom+' : supplément par étage illisible (cellule '+kmCell.etageCell+').');
+    var km = grilleNum(ws, kmCell.km); if(km != null && Math.abs(km - g.kmSupp) > 1e-9) avert.push(nom+' : le prix du km supplémentaire ('+km+') diffère de celui de la cuisine ('+g.kmSupp+').');
+    g.familles[cle] = f;
+  }
+  bloc('cuisine', 'Cuisine', ['AK', 'AQ', 'AW'], [300, 800, 1200], ['AN', 'AU', 'BB'], ['AE', 'AO', 'AY'], ['AN', 'AU', 'BB'], { etageCell:'AE14', km:'AP13' }, 'AY36', 'BC');
+  bloc('salle_de_bain', 'Salle de bain', ['BS', 'CC'], [200, 400], ['BS', 'CC'], ['BI', 'BX'], ['BS', 'CC'], { etageCell:'BI14', km:'BS13' }, 'CE36', null);
+  bloc('dressing', 'Dressing', ['CV', 'DC', 'DJ'], [300, 800, 1200], ['CV', 'DC', 'DJ'], ['CM', 'CW', 'DG'], ['CV', 'DC', 'DJ'], { etageCell:'CM14', km:'CV13' }, 'DG36', null);
+  // électroménager : par pièce, sans / avec installation
+  var e = { nom:'Électroménager', sansInstallation:{}, avecInstallation:{}, etage:0, reprise:0, nacelle:need('EG39', 'Électroménager : nacelle jusqu\'à 3 étages'), emporte:{ premiere:need('EA35', 'Électroménager emporté 1ère pièce'), supp:need('EK35', 'Électroménager emporté pièce supplémentaire') }, stockageEmporte:{ premiere:need('EA37', 'Électroménager stockage emporté 1ère pièce'), supp:need('EK37', 'Électroménager stockage emporté pièce supplémentaire') }, stockageLivraison:need('EA28', 'Électroménager stockage par pièce') };
+  [['A', 6, 15], ['B', 8, 17], ['C', 10, 19]].forEach(function(z){
+    e.sansInstallation[z[0]] = { premiere:need('DZ'+z[1], 'Électroménager sans installation zone '+z[0]+' 1ère pièce'), supp:need('EG'+z[1], 'Électroménager sans installation zone '+z[0]+' pièce suppl.'), gros:need('EN'+z[1], 'Électroménager sans installation zone '+z[0]+' réfrigérateur américain / piano') };
+    e.avecInstallation[z[0]] = { premiere:need('DZ'+z[2], 'Électroménager avec installation zone '+z[0]+' 1ère pièce'), supp:need('EG'+z[2], 'Électroménager avec installation zone '+z[0]+' pièce suppl.'), gros:need('EN'+z[2], 'Électroménager avec installation zone '+z[0]+' réfrigérateur américain / piano') };
+  });
+  var t = grilleTxt(ws, 'DQ23'), m1 = /(\d+)\s*€\s*par\s*étage/i.exec(t), m2 = /forfait\s*(\d+)/i.exec(t);
+  if(m1) e.etage = parseInt(m1[1], 10); else err.push('Électroménager : supplément par étage illisible (cellule DQ23).');
+  if(m2) e.reprise = parseInt(m2[1], 10); else err.push('Électroménager : forfait de reprise « 1 pour 1 » illisible (cellule DQ23).');
+  g.familles.electromenager = e;
+  // table SAV / expo : tranches de poids, colonnes dépôt et magasin (arrondies à l'euro supérieur), supplément de stockage par semaine
+  for(var r = 6; r <= 37; r++){
+    var de = grilleNum(ws, 'FY'+r), a = grilleNum(ws, 'GA'+r), dep = grilleNum(ws, 'GB'+r), mag = grilleNum(ws, 'GC'+r), st = grilleNum(ws, 'GD'+r);
+    if(de == null || a == null || dep == null || mag == null){ err.push('Table SAV / expo, ligne '+r+' : tranche ou montant illisible.'); continue; }
+    g.sav.tranches.push({ de:de, a:a, depot:dep, magasin:mag, stockage:(st == null ? 0 : st) });
+  }
+  // enlèvement chez un fournisseur, ramené au dépôt : bloc « Enlèvement de matériel à grouper à une commande réceptionnée »
+  var mk = /de\s*0\s*[àa]\s*(\d+)\s*km/i.exec(grilleTxt(ws, 'EU6')), t1 = /(\d+)\s*[àa]\s*(\d+)/.exec(grilleTxt(ws, 'FD4')), t2 = /(\d+)\s*[àa]\s*(\d+)/.exec(grilleTxt(ws, 'FK4'));
+  if(!mk) err.push('Enlèvement : distance de la zone A illisible (cellule EU6).'); if(!t1 || !t2) err.push('Enlèvement : tranches de poids illisibles (cellules FD4 et FK4).');
+  g.enlevement = { maxKm:(mk ? parseInt(mk[1], 10) : 0), tranches:[{ code:'P1', de:(t1 ? +t1[1] : 0), a:(t1 ? +t1[2] : 0) }, { code:'P2', de:(t2 ? +t2[1] : 0), a:(t2 ? +t2[2] : 0) }], prix:[need('FD6', 'Enlèvement tranche P1'), need('FK6', 'Enlèvement tranche P2')], kmSupp:need('FF13', 'Enlèvement : prix du km supplémentaire'), stockage:[need('FE19', 'Enlèvement : stockage P1'), need('FO19', 'Enlèvement : stockage P2')], attenteQuart:need('FT26', 'Enlèvement : attente par quart d\'heure') };
+  if(Math.abs(g.enlevement.kmSupp - g.kmSupp) > 1e-9) avert.push('Enlèvement : le prix du km supplémentaire ('+g.enlevement.kmSupp+') diffère de celui des livraisons ('+g.kmSupp+').');
+  // contrôles de cohérence
+  Object.keys(g.familles).forEach(function(k){ var f = g.familles[k]; if(!f.livraison) return; ['A', 'B', 'C'].forEach(function(z){ var p = f.livraison[z]; for(var i = 1; i < p.length; i++) if(p[i] < p[i-1]) avert.push(f.nom+' zone '+z+' : le prix de la tranche P'+(i+1)+' est inférieur à celui de la tranche précédente.'); }); ['A', 'B'].forEach(function(z, i){ var s = ['B', 'C'][i]; f.livraison[z].forEach(function(v, j){ if(f.livraison[s][j] < v) avert.push(f.nom+' tranche P'+(j+1)+' : la zone '+s+' est moins chère que la zone '+z+'.'); }); }); });
+  for(var j = 1; j < g.sav.tranches.length; j++) if(g.sav.tranches[j].de !== g.sav.tranches[j-1].a + 1 && g.sav.tranches[j].de !== g.sav.tranches[j-1].a) avert.push('Table SAV / expo : les tranches '+g.sav.tranches[j-1].a+' kg et '+g.sav.tranches[j].de+' kg ne se suivent pas.');
+  if(g.sav.tranches.length !== 32) avert.push('Table SAV / expo : '+g.sav.tranches.length+' tranches lues (32 attendues, de 0 à 800 kg).');
+  return { ok:err.length === 0, erreurs:err, avertissements:avert, grille:g };
+}
+// ==== fin de la copie de index.html ====
+// ---------- import de l'Excel du client (feuille « TARIF EN COURS ») vers ses grilles de Tarifs ----------
+// Source unique des tarifs client = les grilles de Tarifs (emporté / SAV-expo, cuisine, salle de bain, dressing, électroménager).
+// L'Excel du client n'est plus qu'un moyen rapide de les remplir ; les corrections et augmentations se font ensuite ici.
+function impVersGrilles(x){
+  var r = { grilles:{}, avert:[] }, fam = x.familles || {}, Z = ['A','B','C'];
+  var nat = function(k, cle){
+    var f = fam[k]; if(!f) { r.avert.push('Famille '+cle+' absente de l\'Excel'); return; }
+    var tr = cuiTr(cle);
+    (f.tranches || []).forEach(function(t, i){ if(!tr[i] || +t.de !== tr[i].de || +t.a !== tr[i].a) r.avert.push(f.nom+' : tranche '+t.code+' '+t.de+'–'+t.a+' kg de l\'Excel ≠ tranche de la grille ('+(tr[i] ? tr[i].de+'–'+tr[i].a : 'absente')+')'); });
+    var g = { liv: Z.map(function(z){ return (f.livraison[z] || []).slice(); }), kmSup: x.kmSupp, etage: f.etage, stockLiv: (f.stockageLivraison || []).slice(), emp: (f.emporte || []).slice(), stockEmp: (f.stockageEmporte || []).slice(), nacelle: f.nacelle };
+    if(cuiFam(cle).supAP) g.supAP = Z.map(function(z){ return f.suppGros ? f.suppGros[z] : null; });
+    r.grilles[cle] = g;
+  };
+  nat('cuisine', 'cuisine'); nat('salle_de_bain', 'sdb'); nat('dressing', 'dressing');
+  var e = fam.electromenager;
+  if(e){
+    var ligne = function(o){ return Z.map(function(z){ var v = o[z] || {}; return [v.premiere, v.supp, v.gros]; }); };
+    r.grilles.electro = { livSans: ligne(e.sansInstallation || {}), livAvec: ligne(e.avecInstallation || {}), kmSup: x.kmSupp, etage: e.etage, reprise: e.reprise, stockPiece: e.stockageLivraison,
+      emp: [e.emporte && e.emporte.premiere, e.emporte && e.emporte.supp], stockEmp: [e.stockageEmporte && e.stockageEmporte.premiere, e.stockageEmporte && e.stockageEmporte.supp], nacelle: e.nacelle, adValoremPct: 4 };
+  } else r.avert.push('Famille électroménager absente de l\'Excel');
+  if(x.sav && x.sav.tranches && x.sav.tranches.length){
+    var te = (emp.g && emp.g.tranches) || [], ge = { depot: te.map(function(){ return null; }), magasin: te.map(function(){ return null; }), stockage: te.map(function(){ return null; }), kmSup: x.kmSupp }, horsGrille = [];
+    x.sav.tranches.forEach(function(t){
+      var i = te.findIndex(function(u){ return empNum(u.de) === +t.de && empNum(u.a) === +t.a; });
+      if(i < 0){ horsGrille.push(t.de+'–'+t.a); return; }
+      ge.depot[i] = t.depot; ge.magasin[i] = t.magasin; ge.stockage[i] = t.stockage;
+    });
+    if(horsGrille.length) r.avert.push('Emporté / SAV-expo : tranches de l\'Excel absentes de la grille emporté : '+horsGrille.join(', ')+' kg');
+    r.grilles.emporte = ge;
+  } else r.avert.push('Table SAV / expo absente de l\'Excel');
+  return r;
+}
+var impPret = null;   // { code, nom, grilles, source }
+function impRendre(){
+  var box = document.getElementById('impBox'); if(!box || !cui.g) return;
+  if(cui.sel === '__modele'){ box.innerHTML = '<div class="hint" style="margin:0;">📥 Pour importer l\'Excel « TARIF EN COURS » d\'un client, choisis d\'abord le client ci-dessus.</div>'; return; }
+  var cl = cui.clients.find(function(c){ return c.code === cui.sel; }) || {}, gt = cl.grilleTarif;
+  box.innerHTML = '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">'+
+    '<b>📥 Remplir toutes les grilles de '+escapeHtml(cl.nom || cui.sel)+' depuis son Excel</b>'+
+    '<label class="btn ghost" style="width:auto;display:inline-block;padding:6px 12px;cursor:pointer;margin:0;">Choisir le fichier Excel<input type="file" id="impFichier" accept=".xlsx,.xlsm" style="display:none;"></label>'+
+    (gt && gt.grille ? '<button type="button" class="btn ghost" id="impFiche" style="width:auto;padding:6px 12px;">Reprendre l\'Excel déjà importé dans sa fiche client ('+escapeHtml(gt.fichier || '')+(gt.importeLe ? ', '+escapeHtml(gt.importeLe.split('-').reverse().join('/')) : '')+')</button>' : '')+
+    '</div><div class="hint" style="margin:4px 0 0;">Feuille « TARIF EN COURS » : remplit d\'un coup ses grilles emporté / SAV-expo, cuisine, salle de bain, dressing et électroménager. Tu contrôles avant d\'enregistrer.</div><div id="impControle"></div>';
+}
+function impControler(x, source){
+  var r = impVersGrilles(x), ctl = document.getElementById('impControle'), cl = cui.clients.find(function(c){ return c.code === cui.sel; }) || {};
+  impPret = { code: cui.sel, nom: cl.nom || cui.sel, grilles: r.grilles, source: source };
+  var fmt = function(v){ return v === null || v === undefined || v === '' ? '<span style="color:#c0392b;">?</span>' : String(v).replace('.', ','); };
+  var lig = function(t, v){ return '<div><b>'+t+'</b> : '+v+'</div>'; }, G = r.grilles, h = '';
+  ['cuisine','sdb','dressing'].forEach(function(k){ var g = G[k]; if(!g) return; var F = cuiFam(k);
+    h += lig(F.icone+' '+F.nom, 'zone A '+g.liv[0].map(fmt).join(' / ')+' · B '+g.liv[1].map(fmt).join(' / ')+' · C '+g.liv[2].map(fmt).join(' / ')+' · emporté '+g.emp.map(fmt).join(' / ')+' · étage '+fmt(g.etage)+' · nacelle '+fmt(g.nacelle)); });
+  if(G.electro) h += lig('🔌 Électroménager', 'sans install. A '+G.electro.livSans[0].map(fmt).join(' / ')+' · avec install. A '+G.electro.livAvec[0].map(fmt).join(' / ')+' · étage '+fmt(G.electro.etage)+' · reprise '+fmt(G.electro.reprise)+' · emporté '+G.electro.emp.map(fmt).join(' / '));
+  if(G.emporte) h += lig('📦 Emporté / SAV-expo', G.emporte.depot.filter(function(v){ return v !== null; }).length+' tranches · 0–10 kg dépôt '+fmt(G.emporte.depot[0])+' / magasin '+fmt(G.emporte.magasin[0])+' / stockage '+fmt(G.emporte.stockage[0]));
+  h += lig('km supplémentaire', fmt(x.kmSupp)+' €');
+  ctl.innerHTML = '<div style="margin-top:8px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:#fff;font-size:13px;line-height:1.6;">'+
+    '<div style="font-weight:700;margin-bottom:4px;">Contrôle — lu depuis '+escapeHtml(source)+' : compare avec l\'Excel avant d\'enregistrer.</div>'+h+
+    (r.avert.length ? '<div style="margin-top:6px;color:#8a5a00;">⚠ '+r.avert.map(escapeHtml).join('<br>⚠ ')+'</div>' : '')+
+    '<div class="btn-row" style="margin-top:8px;"><button type="button" class="btn accent" id="impEnregistrer" style="width:auto;">✅ Remplacer et enregistrer les grilles de '+escapeHtml(impPret.nom)+'</button><button type="button" class="btn ghost" id="impAnnuler" style="width:auto;">Annuler</button></div></div>';
+}
+async function impEnregistrer(){
+  var p = impPret, msg = document.getElementById('cuiMsg'); if(!p) return;
+  var existe = ['emporte','cuisine','sdb','dressing','electro'].filter(function(k){ return k === 'emporte' ? emp.g.clients[p.code] : cui.grilles[k].clients[p.code]; });
+  if(existe.length && !confirm(p.nom+' a déjà des grilles ('+existe.join(', ')+') : les remplacer par celles de l\'Excel ?')) return;
+  if(!fsReady()){ msg.textContent = '⚠ Base indisponible'; msg.style.color = 'var(--danger)'; return; }
+  var qui = ''; try{ var u = firebase.auth().currentUser; qui = (u && (u.displayName || u.email)) || ''; }catch(e){}
+  var maj = {}, le = new Date().toISOString();
+  Object.keys(p.grilles).forEach(function(k){
+    var g = k === 'emporte' ? emp.g : cui.grilles[k];
+    g.clients[p.code] = JSON.parse(JSON.stringify(p.grilles[k])); g.majLe = le; g.majPar = qui;
+    g.imports = (g.imports || []).concat([{ client: p.code, source: p.source, le: le, par: qui }]).slice(-50);
+    maj[k === 'emporte' ? 'tarifEmporte' : cuiFam(k).champ] = JSON.parse(JSON.stringify(g));
+  });
+  try{ await agencyDocRef(state.currentAgencyCode).update(maj); }
+  catch(e){ console.error('import grilles', e); msg.textContent = '⚠ Enregistrement refusé ('+((e && e.code)||'erreur')+')'; msg.style.color = 'var(--danger)'; return; }
+  impPret = null; banner('Grilles de '+p.nom+' enregistrées depuis l\'Excel');
+  await empCharger(); await cuiCharger();
+  msg.textContent = '✓ Grilles de '+p.nom+' remplies depuis l\'Excel et enregistrées ('+Object.keys(p.grilles).length+' grilles). Tu peux les corriger ou les augmenter ici.'; msg.style.color = 'var(--accent)';
+}
 
 // ---------- navigation ----------
 Array.prototype.forEach.call(document.querySelectorAll('.tab-btn'), function(btn){
