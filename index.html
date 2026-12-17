@@ -7163,16 +7163,29 @@ function renderTransmissions(){
   }).join('');
   ouverts.forEach(function(id){ var it = el.querySelector('.hist-item[data-id="'+id+'"]'); if(it) ouvrirTransmission(it); });
 }
+// client (donneur d'ordre) d'une commande transmise : par son code d'abord (Suivi clients ≥ 4.9), sinon par son nom ;
+// les anciennes transmissions « Ma Maison Plaisir » sans code retrouvent le client dont le nom contient « maison plaisir »
+function trNorm(s){ return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+function clientDeTransmission(t){
+  var cl = state.base.clients || [], c = null, n = trNorm(t.client);
+  if(t.clientCode) c = cl.find(function(x){ return x.code === t.clientCode; });
+  if(!c && n) c = cl.find(function(x){ return trNorm(x.nom) === n || trNorm(x.nomEntreprise) === n; });
+  if(!c && /maison plaisir/.test(n)) c = cl.find(function(x){ return x.actif !== false && /maison plaisir/.test(trNorm(x.nom)+' '+trNorm(x.nomEntreprise)); });
+  return c || null;
+}
+function clientParNomSaisi(nom){ var n = trNorm(nom); return n ? (state.base.clients || []).find(function(x){ return trNorm(x.nom) === n; }) || null : null; }
 async function creerCdeDepuisTransmission(t, cm, client, fournisseur, date){
-  await ensureBaseEntry('client', client);
+  var clientMatch = clientParNomSaisi(client);
+  if(!clientMatch){ await ensureBaseEntry('client', client); clientMatch = clientParNomSaisi(client); }
   if(fournisseur) await ensureBaseEntry('fournisseur', fournisseur);
-  var clientMatch = state.base.clients.find(function(x){ return x.nom.toLowerCase()===client.toLowerCase(); });
+  if(clientMatch) client = clientMatch.nom;
   var labelNumber = await nextLabelNumber();
   var id = Date.now().toString(36)+Math.random().toString(36).slice(2,6), c = t.commande || {};
   var d = { labelNumber:labelNumber, date:date||'', weekNumber:date ? String(getISOWeek(new Date(date+'T00:00:00'))) : '', client:client, clientCode:clientMatch ? clientMatch.code : '',
     fournisseur:fournisseur||'', transporteur:'', contremarque:cm.nom||'', contremarqueId:cm.id||'',
     nrecep:'Suivi clients'+(c.numero ? ' · cde '+c.numero : '')+(t.projet ? ' · '+t.projet : ''),
     poids:'0', colis:'0', palettes:'', vrac:'', support:'', emplacement:'', origineTransmission:t.id };
+  if(clientMatch && clientMatch.natureDefaut) d.nature = clientMatch.natureDefaut;
   var record = { id:id, savedAt:new Date().toISOString(), data:d };
   await saveReceptionRecord(id, record);
   state.historyIndex.unshift(recordToIndexEntry(record));
@@ -7181,13 +7194,13 @@ async function creerCdeDepuisTransmission(t, cm, client, fournisseur, date){
 function ouvrirTransmission(item){
   var t = transmissions.find(function(x){ return x.id===item.getAttribute('data-id'); }); if(!t) return;
   var panel = item.querySelector('.tr-panel');
-  var cms = state.base.contremarques || [], pre = transContremarqueIdx(t), c = t.commande || {}, k = t.contremarque || {};
+  var cms = state.base.contremarques || [], pre = transContremarqueIdx(t), c = t.commande || {}, k = t.contremarque || {}, trClient = clientDeTransmission(t);
   panel.style.display = 'block';
   panel.innerHTML = resumeTransmissionHtml(t)+
     '<div class="field" style="margin-top:10px;"><label>Fiche contremarque</label><select class="tr-cible"><option value="">➕ Nouvelle fiche contremarque</option>'+
       cms.map(function(x, i){ return '<option value="'+i+'"'+(i===pre?' selected':'')+'>'+escapeHtml((x.nom||'')+' '+(x.prenom||''))+(x.cp?' — '+escapeHtml(x.cp+' '+(x.ville||'')):'')+'</option>'; }).join('')+'</select></div>'+
     '<div class="tr-diff"></div>'+
-    '<div class="row2"><div class="field"><label>Client (donneur d\'ordre)</label><input type="text" class="tr-client" list="dl-clients" value="'+escapeHtml(t.client||'')+'"></div>'+
+    '<div class="row2"><div class="field"><label>Client (donneur d\'ordre)</label><input type="text" class="tr-client" list="dl-clients" value="'+escapeHtml(trClient ? trClient.nom : (t.client||''))+'"><div class="hint tr-client-info" style="font-size:12px;margin-top:3px;"></div></div>'+
     '<div class="field"><label>Fournisseur</label><input type="text" class="tr-fourn" list="dl-fournisseurs" value="'+escapeHtml(c.fournisseur||'')+'"></div></div>'+
     '<div class="field"><label>Date de réception prévue</label><input type="date" class="tr-date" value="'+escapeHtml(c.dateLivPrevue||'')+'"></div>'+
     '<div class="btn-row"><button class="btn accent tr-creer" style="width:100%;">✅ Créer la CDE en attente</button></div>'+
@@ -7202,6 +7215,13 @@ function ouvrirTransmission(item){
       : '<div class="hint">Aucune différence : la fiche existante contient déjà ces informations.</div>';
   }
   sel.addEventListener('change', majDiff); majDiff();
+  var trCl = panel.querySelector('.tr-client'), trInfo = panel.querySelector('.tr-client-info');
+  function majClientInfo(){
+    var m = clientParNomSaisi(trCl.value);
+    trInfo.innerHTML = m ? 'Code client : <strong>'+escapeHtml(m.code)+'</strong> — ses grilles de Tarifs serviront à la facturation.'
+      : (trCl.value.trim() ? '<span style="color:var(--danger);font-weight:600;">⚠ Client absent de la liste : un nouveau client sera créé, sans tarif.</span>' : '');
+  }
+  trCl.addEventListener('input', majClientInfo); majClientInfo();
   panel.querySelector('.tr-ignorer').addEventListener('click', async function(){
     var motif = prompt('Ignorer cette commande transmise ?\n\nMotif (obligatoire, ex. doublon, commande annulée) :'); if(motif===null) return;
     motif = motif.trim(); if(motif.length<3){ msg.textContent = '⚠️ Motif obligatoire.'; msg.style.color = 'var(--danger)'; return; }
@@ -15788,7 +15808,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0178';
+var APP_VERSION = '2026.0179';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){

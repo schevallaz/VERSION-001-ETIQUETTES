@@ -527,7 +527,7 @@ const firebaseConfig = {
 const COLLECTION = "fichesSuivi";
 const PARAMS_COL = "fichesSuiviParams";
 const CATALOGUE_COL = "fichesSuiviCatalogue";
-const VERSION = "4.8";
+const VERSION = "4.9";
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail }
@@ -2231,6 +2231,7 @@ $("#main").addEventListener("click", e=>{
   const ag=t.closest("[data-fac-agenda]"); if(ag){ const id=ag.dataset.facAgenda; updateDoc(doc(db,FACTURES_COL,id),{agenda:{le:new Date().toISOString(), par:me?.email||""}}).catch(()=>{}); }
 });
 $("#main").addEventListener("change", e=>{
+  if(e.target.id && e.target.id.startsWith("tr-ag-")){ remplirClientsTransmission(e.target.id.slice(6)); return; }
   if(selId!=="__compta" || !e.target.matches("[data-fac-fichier]")) return;
   facImporter(e.target.files, facVue); e.target.value="";
 });
@@ -2710,7 +2711,8 @@ $("#main").addEventListener("click", async e=>{
   if(t.closest("[data-trans-cancel]")){ transOpen=null; rerenderKeep(); return; }
   const ts=t.closest("[data-trans-send]");
   if(ts){ const key=ts.dataset.transSend, [pid,i]=key.split("|"); ts.disabled=true;
-    await transmettreCommande(c,c.projets[pid],+i,document.getElementById(`tr-ag-${key}`)?.value,document.getElementById(`tr-cl-${key}`)?.value.trim(),document.getElementById(`tr-rq-${key}`)?.value.trim());
+    const cs=document.getElementById(`tr-cl-${key}`), co=cs?.selectedOptions?.[0];
+    await transmettreCommande(c,c.projets[pid],+i,document.getElementById(`tr-ag-${key}`)?.value,{code:cs?.value||"",nom:co?.dataset.nom||""},document.getElementById(`tr-rq-${key}`)?.value.trim());
     ts.disabled=false; return; }
   const dr=t.closest("[data-depot-refresh]");
   if(dr){ const [pid,i]=dr.dataset.depotRefresh.split("|"); fetchDepot(c,c.projets[pid],+i); return; }
@@ -2960,6 +2962,30 @@ async function bonsCommandePdf(c,p,indices){
 // (fiche contremarque + CDE en attente). On relit ensuite l'état côté dépôt pour l'afficher ici.
 let agences=null, agencesErr="", transOpen=null;
 const depotCache={};
+// Le donneur d'ordre est un client de la liste « Clients » de Gestion Dépôt (même code que pour les tarifs et la facturation) :
+// Ma Maison Plaisir by STLS est proposée par défaut.
+const MMP_CLIENT_CODE="CL00175";
+const clientsAgence={};
+async function loadClientsAgence(code){
+  if(clientsAgence[code]) return clientsAgence[code];
+  try{ const sn=await getDoc(doc(db,"stls_depot",`agency_${code}`));
+    const l=((sn.exists()&&sn.data().clients)||[]).filter(x=>x&&x.code&&x.actif!==false).map(x=>({code:x.code,nom:x.nom||x.nomEntreprise||x.code}));
+    l.sort((a,b)=>a.nom.localeCompare(b.nom,"fr")); clientsAgence[code]={liste:l}; }
+  catch(e){ console.error(e); clientsAgence[code]={liste:[],err:e?.code==="permission-denied"?"liste des clients de cette agence inaccessible avec ce compte":"liste des clients inaccessible"}; }
+  return clientsAgence[code];
+}
+async function remplirClientsTransmission(key){
+  const ag=document.getElementById(`tr-ag-${key}`)?.value, sel=document.getElementById(`tr-cl-${key}`), info=document.getElementById(`tr-cl-info-${key}`);
+  if(!sel) return;
+  if(!ag){ sel.innerHTML=`<option value="">Choisissez d’abord l’agence</option>`; sel.disabled=true; info.textContent=""; return; }
+  sel.disabled=true; sel.innerHTML=`<option value="">Chargement…</option>`;
+  const r=await loadClientsAgence(ag);
+  if(r.err||!r.liste.length){ sel.innerHTML=`<option value="">—</option>`; info.innerHTML=`<span class="bad">${esc(r.err||"Aucun client dans cette agence")}</span>`; return; }
+  const mmp=r.liste.find(x=>x.code===MMP_CLIENT_CODE);
+  sel.innerHTML=(mmp?"":`<option value="">Choisir…</option>`)+r.liste.map(x=>`<option value="${esc(x.code)}" data-nom="${esc(x.nom)}"${x.code===MMP_CLIENT_CODE?" selected":""}>${esc(x.nom)} (${esc(x.code)})</option>`).join("");
+  sel.disabled=false;
+  info.innerHTML=mmp?"":`<span class="bad">Le client ${MMP_CLIENT_CODE} (Ma Maison Plaisir by STLS) n’existe pas dans cette agence.</span>`;
+}
 async function loadAgences(){
   if(agences) return agences;
   try{ const sn=await getDoc(doc(db,"stls_depot","global")); agences=(sn.exists()&&sn.data().agenciesList)||[]; agencesErr=agences.length?"":"Aucune agence trouvée dans Gestion Dépôt."; }
@@ -2980,9 +3006,10 @@ async function transmettreCommande(c,p,i,agence,client,remarque){
   const x=p.commandes[i]; if(!x) return;
   if(!x.fournisseur){ toast("Indiquez d’abord le fournisseur de la commande."); return; }
   if(!agence){ toast("Choisissez l’agence destinataire."); return; }
+  if(!client||!client.code){ toast("Choisissez le client STLS (donneur d’ordre)."); return; }
   const id=uid();
   const data={ id, statut:"nouvelle", source:"suivi-clients", createdAt:new Date().toISOString(), createdBy:me?.email||"", createdByUid:me?.uid||"",
-    ficheId:c.id, projetId:p.id, projet:projLabel(c,p), typeProjet:p.type, commandeId:x.id||"", client:client||"Ma Maison Plaisir",
+    ficheId:c.id, projetId:p.id, projet:projLabel(c,p), typeProjet:p.type, commandeId:x.id||"", client:client.nom||client.code, clientCode:client.code,
     contremarque:contremarqueDepuisFiche(c,p),
     commande:{ fournisseur:x.fournisseur||"", numero:x.numero||"", dateCommande:x.dateCommande||"", dateLivPrevue:x.dateLivPrevue||"" },
     installationPrevue: sansPose(p) ? "" : (p.installation.prevue||""), remarque:remarque||"" };
@@ -3042,7 +3069,8 @@ function depotBlock(c,p,i){
       <div class="field"><label for="tr-ag-${key}">Agence destinataire</label>
         <select id="tr-ag-${key}">${agences.length?`<option value="">Choisir…</option>`:""}${agences.map(a=>`<option value="${esc(a.code)}">${esc(a.code)}${a.name?` – ${esc(a.name)}`:""}</option>`).join("")}</select>
         ${agencesErr?`<div class="bad">${esc(agencesErr)}</div>`:""}</div>
-      <div class="field"><label for="tr-cl-${key}">Client (donneur d’ordre)</label><input id="tr-cl-${key}" value="Ma Maison Plaisir"></div>
+      <div class="field"><label for="tr-cl-${key}">Client STLS (donneur d’ordre)</label><select id="tr-cl-${key}" disabled><option value="">Choisissez d’abord l’agence</option></select>
+        <div class="muted" id="tr-cl-info-${key}" style="font-size:12px"></div></div>
       <div class="field span-2"><label for="tr-rq-${key}">Remarque pour le dépôt</label><input id="tr-rq-${key}" placeholder="Facultatif"></div>
     </div>
     <div class="muted" style="margin:6px 0">Contremarque envoyée : ${esc([contremarqueDepuisFiche(c,p).nom, contremarqueDepuisFiche(c,p).prenom].filter(Boolean).join(" ")||"(nom du client à renseigner)")}, ${esc(addrText(c.install)||"adresse à compléter")}.</div>
