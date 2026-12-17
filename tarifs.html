@@ -174,7 +174,7 @@
     <button class="tab-btn" data-tab="fiche">Fiche de préparation</button>
     <button class="tab-btn" data-tab="lapeyre">Grille Lapeyre</button>
     <button class="tab-btn" data-tab="emporte">Grille emporté</button>
-    <button class="tab-btn" data-tab="cuisine">Grilles cuisine / SDB</button>
+    <button class="tab-btn" data-tab="cuisine">Grilles cuisine / SDB / dressing</button>
     <button class="tab-btn" data-tab="frais">Tickets de frais</button>
   </nav>
 
@@ -342,8 +342,8 @@
   <!-- ===== TAB: GRILLE CUISINE ===== -->
   <section id="tab-cuisine" style="display:none;">
     <div class="card">
-      <h2>Grilles cuisine et salle de bain</h2>
-      <div class="btn-row" style="gap:6px;margin:0 0 8px;"><button class="btn accent" id="cuiFamcuisine" data-cui-fam="cuisine" style="width:auto;">🍳 Cuisine (électroménager compris)</button><button class="btn ghost" id="cuiFamsdb" data-cui-fam="sdb" style="width:auto;">🛁 Salle de bain</button></div>
+      <h2>Grilles cuisine, salle de bain et dressing</h2>
+      <div class="btn-row" style="gap:6px;margin:0 0 8px;"><button class="btn accent" id="cuiFamcuisine" data-cui-fam="cuisine" style="width:auto;">🍳 Cuisine (électroménager compris)</button><button class="btn ghost" id="cuiFamsdb" data-cui-fam="sdb" style="width:auto;">🛁 Salle de bain</button><button class="btn ghost" id="cuiFamdressing" data-cui-fam="dressing" style="width:auto;">🚪 Dressing</button></div>
       <p class="hint" id="cuiIntro" style="margin:0 0 6px;"></p>
       <div class="field"><label for="cuiClient">Client</label><select id="cuiClient"></select></div>
       <p class="hint" id="cuiEtat" style="margin:0 0 10px;font-weight:600;"></p>
@@ -581,7 +581,7 @@ var globalDocRef = null;
 function agencyDocRef(code){ return fsReady() ? db.collection('stls_depot').doc('agency_'+code) : null; }
 var fichesColRef = null;
 
-var APP_VERSION = '2026.0026';
+var APP_VERSION = '2026.0027';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1727,16 +1727,19 @@ document.getElementById('tab-emporte').addEventListener('click', async function(
 });
 
 // ==== BLOC PARTAGÉ « grille cuisine » — identique dans tarifs.html et livraisons.html ====
-// Réception + livraison ou emporté de CUISINE (électroménager compris) ou de SALLE DE BAIN. Tranches et zones A/B/C
+// Réception + livraison ou emporté de CUISINE (électroménager compris), de SALLE DE BAIN ou de DRESSING. Tranches et zones A/B/C
 // identiques pour tous les clients d'une même famille, prix propres à chaque client. Au-delà de la dernière tranche,
 // on cumule les tranches (cuisine 1450 kg = P3 + P1 ; salle de bain 800 kg = P2 + P1).
 var CUI_FAMILLES = {
-  cuisine: { nom:'Cuisine', champ:'tarifCuisine', icone:'🍳', supAP:true,
+  cuisine: { nom:'Cuisine', champ:'tarifCuisine', icone:'🍳', supAP:true, ancien:'l\'ancienne cuisine',
     tranches:[{ de:0, a:300, nom:'P1' }, { de:301, a:800, nom:'P2' }, { de:801, a:1200, nom:'P3' }],
     modele:{ liv:[[144,271,398],[175,303,430],[228,366,504]], supAP:[75,96,117], kmSup:1.96, etage:30, stockLiv:[27,48,61], emp:[58,109,159], stockEmp:[33,44,56], nacelle:276 } },
-  sdb: { nom:'Salle de bain', champ:'tarifSdb', icone:'🛁', supAP:false,
+  sdb: { nom:'Salle de bain', champ:'tarifSdb', icone:'🛁', supAP:false, ancien:'l\'ancienne salle de bain',
     tranches:[{ de:0, a:300, nom:'P1' }, { de:301, a:600, nom:'P2' }],
-    modele:{ liv:[[122,197],[144,218],[186,260]], kmSup:1.96, etage:30, stockLiv:[23,34], emp:[49,79], stockEmp:[23,37], nacelle:276 } }
+    modele:{ liv:[[122,197],[144,218],[186,260]], kmSup:1.96, etage:30, stockLiv:[23,34], emp:[49,79], stockEmp:[23,37], nacelle:276 } },
+  dressing: { nom:'Dressing', champ:'tarifDressing', icone:'🚪', supAP:false, ancien:'l\'ancien dressing',
+    tranches:[{ de:0, a:300, nom:'P1' }, { de:301, a:800, nom:'P2' }, { de:801, a:1200, nom:'P3' }],
+    modele:{ liv:[[133,250,377],[165,281,409],[218,345,483]], kmSup:1.96, etage:30, stockLiv:[27,48,61], emp:[53,100,151], stockEmp:[33,44,56], nacelle:276 } }
 };
 var CUI_TRANCHES = CUI_FAMILLES.cuisine.tranches;   // compatibilité
 var CUI_ZONES = [{ de:0, a:20, nom:'A' }, { de:21, a:40, nom:'B' }, { de:41, a:60, nom:'C' }];
@@ -1760,9 +1763,9 @@ function cuiSemaine(iso){ var t = Date.parse(String(iso || '').slice(0, 10)); re
 // → { ok, montant, lignes:[{ lib, montant }], semaines, libelle } ou { ok:false, raison }
 function cuiCalcul(g, clientCode, o, fam){
   var F = cuiFam(fam), nomG = 'grille '+F.nom.toLowerCase(), tr = F.tranches;
-  if(!g || !g.clients) return { ok:false, raison:nomG+' non enregistrée (Tarifs › Grilles cuisine / SDB)' };
+  if(!g || !g.clients) return { ok:false, raison:nomG+' non enregistrée (Tarifs › Grilles cuisine / SDB / dressing)' };
   var c = clientCode && g.clients[clientCode];
-  if(!c) return { ok:false, raison:'pas de '+nomG+' pour ce client (Tarifs › Grilles cuisine / SDB)' };
+  if(!c) return { ok:false, raison:'pas de '+nomG+' pour ce client (Tarifs › Grilles cuisine / SDB / dressing)' };
   var poids = +o.poids || 0; if(!(poids > 0)) return { ok:false, raison:'poids du BL à 0 kg' };
   var parts = cuiParts(poids, fam), noms = parts.map(function(i){ return tr[i].nom; }).join(' + '), lignes = [], manque = null;
   var somme = function(col, idx){ return parts.reduce(function(s, i){ var v = cuiNum(idx === undefined ? (c[col]||[])[i] : ((c[col]||[])[idx]||[])[i]); if(v === null && !manque) manque = col; return s + (v || 0); }, 0); };
@@ -1854,7 +1857,7 @@ function cuiRendre(){
   h += tab('Réception et emporté de '+F.nom.toLowerCase()+(F.supAP ? ' par le client ou le poseur' : ''), tete+'</tr>'+
     '<tr><td style="'+td+'font-weight:600;">Enlèvement au plus tard à la fin de la semaine suivant la réception</td>'+TR.map(function(t, ti){ return '<td style="'+td+'">'+inp('emp.'+ti)+'</td>'; }).join('')+'</tr>'+
     '<tr><td style="'+td+'font-weight:600;">Stockage au-delà, à la semaine indivisible</td>'+TR.map(function(t, ti){ return '<td style="'+td+'">'+inp('stockEmp.'+ti)+'</td>'; }).join('')+'</tr>');
-  h += '<p class="hint" style="margin-top:8px;">Supplément étage appliqué par étage quand le BL n\'indique pas d\'ascenseur ; remplacé par le forfait nacelle quand la nacelle est cochée sur le BL. Nacelle au-delà de '+CUI_NACELLE_ETAGES_MAX+' étages et débarras de l\'ancienne '+F.nom.toLowerCase()+' : sur devis (CA forcé ou supplément sur le BL).</p>';
+  h += '<p class="hint" style="margin-top:8px;">Supplément étage appliqué par étage quand le BL n\'indique pas d\'ascenseur ; remplacé par le forfait nacelle quand la nacelle est cochée sur le BL. Nacelle au-delà de '+CUI_NACELLE_ETAGES_MAX+' étages et débarras de '+F.ancien+' : sur devis (CA forcé ou supplément sur le BL).</p>';
   box.innerHTML = h;
   cuiSimuler();
 }

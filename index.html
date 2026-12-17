@@ -412,7 +412,7 @@
       </div>
       <div class="field">
         <label for="f-nature">Nature de la marchandise</label>
-        <select id="f-nature"><option value="">Standard</option><option value="cuisine">Cuisine (électroménager compris) — grille cuisine</option><option value="sdb">Salle de bain — grille salle de bain</option></select>
+        <select id="f-nature"><option value="">Standard</option><option value="cuisine">Cuisine (électroménager compris) — grille cuisine</option><option value="sdb">Salle de bain — grille salle de bain</option><option value="dressing">Dressing — grille dressing</option></select>
       </div>
       <div class="hint" id="qtyLabelsHint" style="margin-top:-4px;margin-bottom:12px;"></div>
 
@@ -13396,7 +13396,7 @@ function fillForm(d){
   document.getElementById('f-vrac').value = d.vrac || '';
   document.getElementById('f-support').value = d.support || '';
   document.getElementById('f-emplacement').value = d.emplacement || '';
-  document.getElementById('f-nature').value = (d.nature === 'cuisine' || d.nature === 'sdb') ? d.nature : '';
+  document.getElementById('f-nature').value = (['cuisine','sdb','dressing'].indexOf(d.nature) >= 0) ? d.nature : '';
   updatePreview();
 }
 
@@ -15410,7 +15410,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0173';
+var APP_VERSION = '2026.0174';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
