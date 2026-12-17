@@ -410,6 +410,10 @@
           <input type="number" step="1" min="0" id="f-vrac" placeholder="0">
         </div>
       </div>
+      <div class="field">
+        <label for="f-nature">Nature de la marchandise</label>
+        <select id="f-nature"><option value="">Standard</option><option value="cuisine">Cuisine (électroménager compris) — grille cuisine</option></select>
+      </div>
       <div class="hint" id="qtyLabelsHint" style="margin-top:-4px;margin-bottom:12px;"></div>
 
       <div class="field">
@@ -4303,7 +4307,7 @@ function ajouterEvenements(data, evs){
   data.journal = (data.journal||[]).concat(evs);
   if(data.journal.length > JOURNAL_MAX) data.journal = data.journal.slice(-JOURNAL_MAX);
 }
-var CHAMPS_SUIVIS = [['client','client'],['fournisseur','fournisseur'],['transporteur','transporteur'],['poids','poids'],['colis','colis'],['palettes','palettes'],['vrac','colis vrac'],['support','support'],['nrecep','n° de réception'],['date','date de réception prévue'],['weekNumber','semaine']];
+var CHAMPS_SUIVIS = [['client','client'],['fournisseur','fournisseur'],['transporteur','transporteur'],['poids','poids'],['colis','colis'],['palettes','palettes'],['vrac','colis vrac'],['support','support'],['nrecep','n° de réception'],['nature','nature de la marchandise'],['date','date de réception prévue'],['weekNumber','semaine']];
 function diffReception(prev, cur){
   var ev = [];
   if(!prev){
@@ -8532,7 +8536,8 @@ function getForm(){
     palettes: document.getElementById('f-palettes').value.trim(),
     vrac: document.getElementById('f-vrac').value.trim(),
     support: document.getElementById('f-support').value.trim(),
-    emplacement: document.getElementById('f-emplacement').value.trim()
+    emplacement: document.getElementById('f-emplacement').value.trim(),
+    nature: document.getElementById('f-nature').value   // « cuisine » : facturée avec la grille cuisine du client
   };
 }
 
@@ -8762,6 +8767,7 @@ function resetForm(){
     document.getElementById(id).value = '';
     document.getElementById(id).classList.remove('invalid');
   });
+  document.getElementById('f-nature').value = '';
   document.getElementById('err-client').classList.remove('show');
   updatePreview();
 }
@@ -13390,6 +13396,7 @@ function fillForm(d){
   document.getElementById('f-vrac').value = d.vrac || '';
   document.getElementById('f-support').value = d.support || '';
   document.getElementById('f-emplacement').value = d.emplacement || '';
+  document.getElementById('f-nature').value = d.nature === 'cuisine' ? 'cuisine' : '';
   updatePreview();
 }
 
@@ -15403,7 +15410,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0171';
+var APP_VERSION = '2026.0172';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
