@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>Suivi clients – STLS</title>
+<title>MMP-83 – Ma Maison Plaisir by STLS</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📋</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -442,7 +442,7 @@ b.neg{color:var(--danger)}
 <body>
 <section class="login" id="login" hidden>
   <div class="login-card">
-    <h1>Suivi clients</h1>
+    <h1>MMP-83 — Ma Maison Plaisir by STLS</h1>
     <p>Connectez-vous avec votre compte STLS.</p>
     <div class="field"><label for="lg-email">Email</label><input id="lg-email" type="email" autocomplete="username"></div>
     <div class="field"><label for="lg-pass">Mot de passe</label><input id="lg-pass" type="password" autocomplete="current-password"></div>
@@ -455,7 +455,7 @@ b.neg{color:var(--danger)}
 <div class="app" id="app">
   <aside class="side">
     <div class="side-head">
-      <div class="brand"><h1>Suivi clients <span class="app-ver" id="appVer"></span></h1><small id="count"></small></div>
+      <div class="brand"><h1>MMP-83 <span class="app-ver" id="appVer"></span></h1><small id="count"></small></div>
       <input class="search" id="search" type="search" placeholder="Rechercher un nom, un téléphone…" aria-label="Rechercher un client">
       <button class="btn primary new" id="newBtn">Nouvelle fiche</button>
     </div>
@@ -527,7 +527,7 @@ const firebaseConfig = {
 const COLLECTION = "fichesSuivi";
 const PARAMS_COL = "fichesSuiviParams";
 const CATALOGUE_COL = "fichesSuiviCatalogue";
-const VERSION = "4.9";
+const VERSION = "5.0";
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail }

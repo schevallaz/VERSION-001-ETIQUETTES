@@ -325,9 +325,9 @@
           </div>
         </div>
         <pre id="ocrTexteBrut" style="display:none;white-space:pre-wrap;background:#f7f6f1;border:1px solid var(--line);border-radius:8px;padding:10px;font-size:12px;max-height:160px;overflow:auto;margin-bottom:12px;"></pre>
-        <div class="field"><label for="ocr-client">Client (deviné)</label><input type="text" id="ocr-client"></div>
+        <div class="field"><label for="ocr-client">Client — donneur d'ordre (deviné)</label><input type="text" id="ocr-client"></div>
         <div class="row2">
-          <div class="field"><label for="ocr-contremarque">Contremarque (devinée)</label><input type="text" id="ocr-contremarque"></div>
+          <div class="field"><label for="ocr-contremarque">Contremarque — client final (devinée)</label><input type="text" id="ocr-contremarque"></div>
           <div class="field"><label for="ocr-fournisseur">Fournisseur (deviné)</label><input type="text" id="ocr-fournisseur"></div>
         </div>
         <div class="row2">
@@ -359,8 +359,8 @@
       </div>
 
       <div class="field">
-        <label for="f-client">Client</label>
-        <input list="dl-clients" id="f-client" placeholder="Nom du client">
+        <label for="f-client">Client (donneur d'ordre)</label>
+        <input list="dl-clients" id="f-client" placeholder="Magasin / enseigne cliente de STLS">
         <datalist id="dl-clients"></datalist>
         <div class="hint" id="f-client-code"></div>
         <div class="err" id="err-client">Sélectionne ou saisis un client.</div>
@@ -380,8 +380,8 @@
       </div>
 
       <div class="field">
-        <label for="f-contremarque">Contremarque</label>
-        <input type="text" id="f-contremarque" placeholder="Ex. CORTI">
+        <label for="f-contremarque">Contremarque (client final)</label>
+        <input type="text" id="f-contremarque" placeholder="Client du magasin, ex. CORTI">
       </div>
 
       <div class="field">
@@ -532,8 +532,8 @@
       </div>
     </div>
     <div class="card" id="transCard" style="display:none;">
-      <h2>📨 Commandes transmises par Suivi clients (<span id="cnt-trans">0</span>)</h2>
-      <p class="hint" style="margin:0 0 10px;">Commandes fournisseurs validées dans Suivi clients (Ma Maison Plaisir). Vérifie la fiche contremarque, puis crée la CDE en attente.</p>
+      <h2>📨 Commandes transmises par MMP-83 (<span id="cnt-trans">0</span>)</h2>
+      <p class="hint" style="margin:0 0 10px;">Commandes fournisseurs validées dans MMP-83 (Ma Maison Plaisir by STLS, client CL00175). Le client final du projet devient la contremarque : vérifie sa fiche, puis crée la CDE en attente.</p>
       <div id="transList"></div>
     </div>
     <div class="card">
@@ -921,6 +921,7 @@
     <div class="submodule-content" id="sub-clients-list" style="display:none;">
     <div class="card">
       <h2>🏢 Clients (<span id="cnt-clients">0000</span>)</h2>
+      <p class="hint" style="margin:0 0 10px;">Clients de STLS = <strong>donneurs d'ordre</strong> (magasins, enseignes, dont <strong>Ma Maison Plaisir by STLS</strong>) : ils ont un tarif et sont facturés. Leurs propres clients, chez qui on livre, sont des <strong>contremarques</strong>.</p>
       <div class="base-list" id="listClients"></div>
       <div class="addrow">
         <input type="text" id="add-client-nom" placeholder="Nouveau client">
@@ -1152,6 +1153,7 @@
     </div>
     <div class="card">
       <h2>🏠 Fiches Contremarque (<span id="cnt-contremarques">0000</span>)</h2>
+      <p class="hint" style="margin:0 0 10px;">Contremarque = <strong>client final</strong> d'un client de STLS (le particulier ou le chantier livré). Une contremarque n'a pas de tarif : c'est le client donneur d'ordre qui est facturé.</p>
       <p class="hint" style="margin:0 0 12px;">Le client final — celui à qui la marchandise est livrée. À compléter dès que les informations de livraison sont connues.</p>
       <div id="listContremarques" style="margin-bottom:12px;"></div>
 
@@ -7137,7 +7139,7 @@ function watchTransmissions(){
     sn.forEach(function(d){ var t = d.data(); t.id = t.id || d.id; transmissions.push(t); });
     transmissions.sort(function(a, b){ return String(b.createdAt||'').localeCompare(String(a.createdAt||'')); });
     renderTransmissions();
-    if(premier && transmissions.length) banner('📨 '+transmissions.length+' commande(s) transmise(s) par Suivi clients — onglet CDE en attente');
+    if(premier && transmissions.length) banner('📨 '+transmissions.length+' commande(s) transmise(s) par MMP-83 — onglet CDE en attente');
     premier = false;
   }, function(err){ console.error('transmissions', err); });
 }
@@ -7208,7 +7210,7 @@ async function creerCdeDepuisTransmission(t, cm, client, fournisseur, date){
   var id = Date.now().toString(36)+Math.random().toString(36).slice(2,6), c = t.commande || {};
   var d = { labelNumber:labelNumber, date:date||'', weekNumber:date ? String(getISOWeek(new Date(date+'T00:00:00'))) : '', client:client, clientCode:clientMatch ? clientMatch.code : '',
     fournisseur:fournisseur||'', transporteur:'', contremarque:cm.nom||'', contremarqueId:cm.id||'',
-    nrecep:'Suivi clients'+(c.numero ? ' · cde '+c.numero : '')+(t.projet ? ' · '+t.projet : ''),
+    nrecep:'MMP-83'+(c.numero ? ' · cde '+c.numero : '')+(t.projet ? ' · '+t.projet : ''),
     poids:'0', colis:'0', palettes:'', vrac:'', support:'', emplacement:'', origineTransmission:t.id };
   if(clientMatch && clientMatch.natureDefaut) d.nature = clientMatch.natureDefaut;
   var record = { id:id, savedAt:new Date().toISOString(), data:d };
@@ -15157,7 +15159,7 @@ function migrerMenusVersTuiles(){
   var aquai = P('aquai', 'Visuel CDE à Quai', '🚧');
   var activite = T('activite', 'Activité dépôt', '🏭', C);
   L(activite, [aprep, enprep, retour, aquai, ranger]);
-  var suivi = T('suiviclients', 'Suivi clients', '🗂️', U('suivi-clients.html'), { roles: NAV_ROLES.slice() });
+  var suivi = T('suiviclients', 'MMP-83 — Ma Maison Plaisir', '🗂️', U('suivi-clients.html'), { roles: NAV_ROLES.slice() });
 
   // Dépôt
   var depot = T('depot', 'Dépôt', '📦', C, { roles: ['agent_depot', 'exploitant'], module: 'depot' });
@@ -15833,7 +15835,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0180';
+var APP_VERSION = '2026.0181';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
