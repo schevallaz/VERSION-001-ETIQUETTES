@@ -581,7 +581,7 @@ var globalDocRef = null;
 function agencyDocRef(code){ return fsReady() ? db.collection('stls_depot').doc('agency_'+code) : null; }
 var fichesColRef = null;
 
-var APP_VERSION = '2026.0028';
+var APP_VERSION = '2026.0029';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1473,7 +1473,7 @@ function lapRendreGrille(){
   var g = state.lapGrille, el = document.getElementById('lapGrilleForm'); if(!el || !g) return;
   var champ = function(id, lib, v, extra){ return '<div class="field"><label for="'+id+'">'+lib+'</label><input type="number" step="0.01" id="'+id+'" class="lap-s" value="'+(v===null||v===undefined?'':v)+'" '+(extra||'')+'></div>'; };
   var sel = function(id, lib, v, opts){ return '<div class="field"><label for="'+id+'">'+lib+'</label><select id="'+id+'" class="lap-s" style="width:100%;padding:10px 11px;border:1px solid var(--line-strong);border-radius:9px;font-size:15px;background:#fff;">'+opts.map(function(o){ return '<option value="'+o[0]+'"'+(o[0]===v?' selected':'')+'>'+o[1]+'</option>'; }).join('')+'</select></div>'; };
-  el.innerHTML =
+  el.innerHTML = augHtml('lapAug')+
     '<div class="row2">'+champ('lap-tauxTva', 'Taux de TVA (%)', g.tauxTva)+champ('lap-margeMagasinPct', 'Marge du magasin (% du HT)', g.margeMagasinPct)+'</div>'+
     '<p class="hint" style="margin:0 0 6px;">Les prix de la grille sont TTC (prix payé par le client au magasin). STLS facture : TTC ÷ (1 + TVA), moins la marge du magasin.</p>'+
     lapTableHtml('forfaits')+
@@ -1528,6 +1528,13 @@ document.getElementById('tab-lapeyre').addEventListener('change', function(ev){
 });
 document.getElementById('tab-lapeyre').addEventListener('click', async function(ev){
   var t = ev.target, msg = document.getElementById('lapGrilleMsg');
+  if(t.getAttribute('data-aug') === 'lapAug'){
+    var pa = augLirePct('lapAug'); if(pa === null) return;
+    if(!confirm('Réévaluer de '+pa+' % tous les prix de la grille Lapeyre (forfaits, km, étage, carrelage, petit camion) ? Taux de TVA, marge et franchise ne changent pas.')) return;
+    lapLireChamps(); var gl = state.lapGrille, f = 1 + pa / 100, na = 0;
+    ['forfaits','kmTranches','carrelage'].forEach(function(k){ (gl[k] || []).forEach(function(r){ if(typeof r.ttc === 'number'){ r.ttc = Math.round(r.ttc * f * 100 + 1e-9) / 100; na++; } }); });
+    ['etageTtc','petitCamionNetHt'].forEach(function(k){ var v = lapNum(gl[k]); if(v !== null){ gl[k] = Math.round(v * f * 100 + 1e-9) / 100; na++; } });
+    augJournal(gl, pa, 'Lapeyre'); lapRendreGrille(); augMsg(msg, pa, na, 'grille Lapeyre'); return; }
   if(t.classList.contains('lap-ajout')){ lapLireChamps(); var rows = state.lapGrille[t.getAttribute('data-t')], der = rows[rows.length-1]; rows.push({ de:der && lapNum(der.a)!==null ? lapNum(der.a)+1 : null, a:null, ttc:null }); lapRendreGrille(); return; }
   if(t.classList.contains('lap-suppr')){ lapLireChamps(); state.lapGrille[t.getAttribute('data-t')].splice(parseInt(t.getAttribute('data-i'),10), 1); lapRendreGrille(); return; }
   if(t.id==='btnLapDefaut'){ if(!confirm('Revenir à la grille 2026 d\'origine (tableau Excel) ? Les modifications non enregistrées seront perdues.')) return; state.lapGrille = lapGrilleDefaut(); lapRendreGrille(); msg.textContent = 'Grille d\'origine rechargée : enregistre pour l\'appliquer.'; msg.style.color = ''; return; }
@@ -1625,6 +1632,7 @@ function empRendre(){
   if(!modele && autres.length) o += '<select id="empCopierDe" style="padding:7px 9px;border:1px solid var(--line-strong);border-radius:8px;font-size:13.5px;"><option value="">Copier la grille d\'un autre client…</option>'+
     autres.map(function(k){ var cl = emp.clients.find(function(x){ return x.code === k; }); return '<option value="'+escapeHtml(k)+'">'+escapeHtml(cl ? cl.nom : k)+'</option>'; }).join('')+'</select>';
   if(modele || c) o += '<button class="btn ghost" id="empColle" style="width:auto;">📋 Coller depuis Excel</button><button class="btn ghost" id="empDerive" style="width:auto;" title="Magasin = Dépôt × 1,40 ; Stockage = 25 % du Dépôt">Recalculer Magasin (×1,40) et Stockage (25 %) depuis Dépôt</button>';
+  if(modele || c) o += augHtml('empAug');
   if(!modele && c) o += '<button class="btn ghost" id="empRetirer" style="width:auto;color:var(--danger);">Retirer la grille de ce client</button>';
   document.getElementById('empOutils').innerHTML = o;
   var box = document.getElementById('empTable');
@@ -1669,6 +1677,11 @@ document.getElementById('tab-emporte').addEventListener('change', function(ev){
 });
 document.getElementById('tab-emporte').addEventListener('click', async function(ev){
   var t = ev.target, msg = document.getElementById('empMsg'), g = emp.g;
+  if(t.getAttribute('data-aug') === 'empAug'){
+    var ca = empGrilleCourante(), pa = ca ? augLirePct('empAug') : null; if(pa === null) return;
+    var nom = emp.sel === '__modele' ? 'modèle' : ((emp.clients.find(function(x){ return x.code === emp.sel; }) || {}).nom || emp.sel);
+    if(!confirm('Réévaluer de '+pa+' % tous les prix de la grille emporté « '+nom+' » ?')) return;
+    var na = augMultiplier(ca, 1 + pa / 100); augJournal(g, pa, nom); empRendre(); augMsg(msg, pa, na, 'grille emporté « '+nom+' »'); return; }
   if(t.id === 'empDepuisModele'){ g.clients[emp.sel] = JSON.parse(JSON.stringify(g.modele)); empRendre(); msg.textContent = 'Grille créée à partir du modèle : ajuste les prix puis enregistre.'; msg.style.color = ''; return; }
   if(t.id === 'empRetirer'){ if(!confirm('Retirer la grille emporté de ce client ? Ses BL Emporté seront bloqués « CA manquant » jusqu\'à une nouvelle grille.')) return; delete g.clients[emp.sel]; empRendre(); msg.textContent = 'Grille retirée : clique sur « Enregistrer » pour valider.'; return; }
   if(t.id === 'empDerive'){
@@ -1877,6 +1890,7 @@ function cuiRendre(){
   if(!modele && !c) o += '<button class="btn accent" id="cuiDepuisModele" style="width:auto;">Créer sa grille à partir du modèle</button>';
   if(!modele && autres.length) o += '<select id="cuiCopierDe" style="padding:7px 9px;border:1px solid var(--line-strong);border-radius:8px;font-size:13.5px;"><option value="">Copier la grille d\'un autre client…</option>'+
     autres.map(function(k){ var cl = cui.clients.find(function(x){ return x.code === k; }); return '<option value="'+escapeHtml(k)+'">'+escapeHtml(cl ? cl.nom : k)+'</option>'; }).join('')+'</select>';
+  if(c) o += augHtml('cuiAug');
   if(!modele && c) o += '<button class="btn ghost" id="cuiRetirer" style="width:auto;color:var(--danger);">Retirer la grille de ce client</button>';
   document.getElementById('cuiOutils').innerHTML = o;
   var box = document.getElementById('cuiTable');
@@ -1941,6 +1955,11 @@ document.getElementById('tab-cuisine').addEventListener('click', async function(
   var t = ev.target, msg = document.getElementById('cuiMsg'), g = cui.g;
   var bf = t.closest('[data-cui-fam]');
   if(bf){ cui.fam = bf.getAttribute('data-cui-fam'); if(cui.sel !== '__modele' && !cui.clients.some(function(c){ return c.code === cui.sel; })) cui.sel = '__modele'; document.getElementById('cuiMsg').textContent = ''; cuiRendre(); return; }
+  if(t.getAttribute('data-aug') === 'cuiAug'){
+    var ca = cuiCourante(), pa = ca ? augLirePct('cuiAug') : null; if(pa === null) return;
+    var nom = (cui.sel === '__modele' ? 'modèle' : ((cui.clients.find(function(x){ return x.code === cui.sel; }) || {}).nom || cui.sel)), fn = cuiFam(cui.fam).nom.toLowerCase();
+    if(!confirm('Réévaluer de '+pa+' % tous les prix de la grille '+fn+' « '+nom+' » ?')) return;
+    var na = augMultiplier(ca, 1 + pa / 100); augJournal(g, pa, nom); cuiRendre(); augMsg(msg, pa, na, 'grille '+fn+' « '+nom+' »'); return; }
   if(t.id === 'cuiDepuisModele'){ g.clients[cui.sel] = JSON.parse(JSON.stringify(g.modele)); cuiRendre(); msg.textContent = 'Grille créée à partir du modèle : ajuste les prix puis enregistre.'; msg.style.color = ''; return; }
   if(t.id === 'cuiRetirer'){ if(!confirm('Retirer la grille cuisine de ce client ? Ses BL cuisine seront bloqués « CA manquant » jusqu\'à une nouvelle grille.')) return; delete g.clients[cui.sel]; cuiRendre(); msg.textContent = 'Grille retirée : clique sur « Enregistrer » pour valider.'; return; }
   if(t.id === 'cuiSave'){
@@ -1966,6 +1985,32 @@ document.getElementById('tab-cuisine').addEventListener('click', async function(
     banner('Grille '+cuiFam(cui.fam).nom.toLowerCase()+' enregistrée'); await cuiCharger();
   }
 });
+
+// ---------- augmentation générale d'une grille (réévaluation de tous les prix affichés, avant enregistrement) ----------
+function augHtml(id){
+  return '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;width:100%;padding:8px 10px;border:1px dashed var(--line-strong);border-radius:9px;background:#fafaf7;font-size:13.5px;margin:4px 0;">'+
+    '<b>📈 Augmentation générale</b><input type="number" step="0.1" id="'+id+'" placeholder="ex. 3,5" style="width:90px;padding:6px 8px;border:1px solid var(--line-strong);border-radius:7px;font-size:13.5px;"> %'+
+    '<button type="button" class="btn ghost" data-aug="'+id+'" style="width:auto;padding:6px 12px;">Appliquer à la grille affichée</button>'+
+    '<span class="hint" style="margin:0;flex-basis:100%;">Tous les prix de la grille affichée sont réévalués du pourcentage (arrondis au centime), rien n\'est enregistré : tu peux corriger un prix à la main, puis cliquer sur « Enregistrer ». Un pourcentage négatif baisse les prix.</span></div>';
+}
+function augLirePct(id){
+  var el = document.getElementById(id), v = el ? parseFloat(String(el.value).replace(',', '.')) : NaN;
+  if(isNaN(v) || v === 0){ alert('Saisis un pourcentage d\'augmentation (ex. 3,5).'); return null; }
+  if(v < -50 || v > 100){ alert('Pourcentage hors limites (entre -50 % et +100 %).'); return null; }
+  return v;
+}
+// multiplie tous les nombres d'un objet (prix) ; renvoie le nombre de prix modifiés
+function augMultiplier(o, f){
+  var n = 0;
+  Object.keys(o || {}).forEach(function(k){
+    var v = o[k];
+    if(typeof v === 'number' && isFinite(v)){ o[k] = Math.round(v * f * 100 + (v >= 0 ? 1e-9 : -1e-9)) / 100; n++; }
+    else if(v && typeof v === 'object') n += augMultiplier(v, f);
+  });
+  return n;
+}
+function augJournal(g, pct, cible){ g.augmentations = (g.augmentations || []).concat([{ pct: pct, cible: cible, le: new Date().toISOString() }]).slice(-50); }
+function augMsg(el, pct, n, cible){ if(!el) return; el.textContent = (pct > 0 ? '+' : '')+String(pct).replace('.', ',')+' % appliqué à '+n+' prix ('+cible+'). Vérifie, corrige si besoin, puis enregistre — ou recharge la page pour annuler.'; el.style.color = ''; }
 
 // ---------- navigation ----------
 Array.prototype.forEach.call(document.querySelectorAll('.tab-btn'), function(btn){
