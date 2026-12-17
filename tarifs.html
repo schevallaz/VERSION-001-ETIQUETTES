@@ -174,7 +174,7 @@
     <button class="tab-btn" data-tab="fiche">Fiche de préparation</button>
     <button class="tab-btn" data-tab="lapeyre">Grille Lapeyre</button>
     <button class="tab-btn" data-tab="emporte">Grille emporté</button>
-    <button class="tab-btn" data-tab="cuisine">Grilles cuisine / SDB / dressing</button>
+    <button class="tab-btn" data-tab="cuisine">Grilles par nature</button>
     <button class="tab-btn" data-tab="frais">Tickets de frais</button>
   </nav>
 
@@ -342,8 +342,8 @@
   <!-- ===== TAB: GRILLE CUISINE ===== -->
   <section id="tab-cuisine" style="display:none;">
     <div class="card">
-      <h2>Grilles cuisine, salle de bain et dressing</h2>
-      <div class="btn-row" style="gap:6px;margin:0 0 8px;"><button class="btn accent" id="cuiFamcuisine" data-cui-fam="cuisine" style="width:auto;">🍳 Cuisine (électroménager compris)</button><button class="btn ghost" id="cuiFamsdb" data-cui-fam="sdb" style="width:auto;">🛁 Salle de bain</button><button class="btn ghost" id="cuiFamdressing" data-cui-fam="dressing" style="width:auto;">🚪 Dressing</button></div>
+      <h2>Grilles par nature de marchandise</h2>
+      <div class="btn-row" style="gap:6px;margin:0 0 8px;"><button class="btn accent" id="cuiFamcuisine" data-cui-fam="cuisine" style="width:auto;">🍳 Cuisine (électroménager compris)</button><button class="btn ghost" id="cuiFamsdb" data-cui-fam="sdb" style="width:auto;">🛁 Salle de bain</button><button class="btn ghost" id="cuiFamdressing" data-cui-fam="dressing" style="width:auto;">🚪 Dressing</button><button class="btn ghost" id="cuiFamelectro" data-cui-fam="electro" style="width:auto;">🔌 Électroménager</button></div>
       <p class="hint" id="cuiIntro" style="margin:0 0 6px;"></p>
       <div class="field"><label for="cuiClient">Client</label><select id="cuiClient"></select></div>
       <p class="hint" id="cuiEtat" style="margin:0 0 10px;font-weight:600;"></p>
@@ -356,7 +356,7 @@
       <h2 id="cuiSimTitre">Simulateur</h2>
       <label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:0 0 10px;"><input type="checkbox" id="cuiSimEmp" style="width:18px;height:18px;"> Emporté (par le client ou le poseur)</label>
       <div class="row2">
-        <div class="field"><label for="cuiSimPoids">Poids (kg)</label><input type="number" id="cuiSimPoids" min="0" step="1" value="650"></div>
+        <div class="field" id="cuiSimPoidsBox"><label for="cuiSimPoids">Poids (kg)</label><input type="number" id="cuiSimPoids" min="0" step="1" value="650"></div><div class="field" id="cuiSimPiecesBox" style="display:none;"><label for="cuiSimPieces">Nombre de pièces (appareils)</label><input type="number" id="cuiSimPieces" min="1" step="1" value="2"></div>
         <div class="field"><label for="cuiSimKm">Distance magasin → client (km)</label><input type="number" id="cuiSimKm" min="0" step="0.1" value="25"></div>
       </div>
       <div class="row2">
@@ -367,7 +367,7 @@
         <div class="field"><label for="cuiSimRec">Réception le</label><input type="date" id="cuiSimRec"></div>
         <div class="field"><label for="cuiSimSortie">Livraison / enlèvement le</label><input type="date" id="cuiSimSortie"></div>
       </div>
-      <label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:0 0 10px;"><input type="checkbox" id="cuiSimNacelle" style="width:18px;height:18px;"> Livraison nacelle</label>
+      <label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:0 0 10px;"><input type="checkbox" id="cuiSimNacelle" style="width:18px;height:18px;"> Livraison nacelle</label><div id="cuiSimElectroBox" style="display:none;"><label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:0 0 10px;"><input type="checkbox" id="cuiSimInstall" style="width:18px;height:18px;"> Avec installation</label><div class="field"><label for="cuiSimReprises">Reprises « 1 pour 1 »</label><input type="number" id="cuiSimReprises" min="0" step="1" value="0"></div></div>
       <div id="cuiSimResult"></div>
     </div>
   </section>
@@ -581,7 +581,7 @@ var globalDocRef = null;
 function agencyDocRef(code){ return fsReady() ? db.collection('stls_depot').doc('agency_'+code) : null; }
 var fichesColRef = null;
 
-var APP_VERSION = '2026.0027';
+var APP_VERSION = '2026.0028';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1727,7 +1727,7 @@ document.getElementById('tab-emporte').addEventListener('click', async function(
 });
 
 // ==== BLOC PARTAGÉ « grille cuisine » — identique dans tarifs.html et livraisons.html ====
-// Réception + livraison ou emporté de CUISINE (électroménager compris), de SALLE DE BAIN ou de DRESSING. Tranches et zones A/B/C
+// Réception + livraison ou emporté de CUISINE (électroménager compris), de SALLE DE BAIN, de DRESSING ou d'ÉLECTROMÉNAGER (à la pièce). Tranches et zones A/B/C
 // identiques pour tous les clients d'une même famille, prix propres à chaque client. Au-delà de la dernière tranche,
 // on cumule les tranches (cuisine 1450 kg = P3 + P1 ; salle de bain 800 kg = P2 + P1).
 var CUI_FAMILLES = {
@@ -1739,12 +1739,14 @@ var CUI_FAMILLES = {
     modele:{ liv:[[122,197],[144,218],[186,260]], kmSup:1.96, etage:30, stockLiv:[23,34], emp:[49,79], stockEmp:[23,37], nacelle:276 } },
   dressing: { nom:'Dressing', champ:'tarifDressing', icone:'🚪', supAP:false, ancien:'l\'ancien dressing',
     tranches:[{ de:0, a:300, nom:'P1' }, { de:301, a:800, nom:'P2' }, { de:801, a:1200, nom:'P3' }],
-    modele:{ liv:[[133,250,377],[165,281,409],[218,345,483]], kmSup:1.96, etage:30, stockLiv:[27,48,61], emp:[53,100,151], stockEmp:[33,44,56], nacelle:276 } }
+    modele:{ liv:[[133,250,377],[165,281,409],[218,345,483]], kmSup:1.96, etage:30, stockLiv:[27,48,61], emp:[53,100,151], stockEmp:[33,44,56], nacelle:276 } },
+  electro: { nom:'Électroménager', champ:'tarifElectro', icone:'🔌', supAP:true, pieces:true, ancien:'l\'ancien appareil', tranches:[],
+    modele:{ livSans:[[41,21,75],[51,26,96],[62,31,117]], livAvec:[[53,32,96],[64,43,117],[75,53,138]], kmSup:1.96, etage:10, reprise:20, stockPiece:6, emp:[20,9], stockEmp:[10,5], nacelle:276 } }
 };
 var CUI_TRANCHES = CUI_FAMILLES.cuisine.tranches;   // compatibilité
 var CUI_ZONES = [{ de:0, a:20, nom:'A' }, { de:21, a:40, nom:'B' }, { de:41, a:60, nom:'C' }];
 var CUI_FRANCHISE_LIV = 2, CUI_FRANCHISE_EMP = 1, CUI_NACELLE_ETAGES_MAX = 3;   // semaines gratuites après la semaine de réception
-var CUI_LIB = { liv:'Livraison', supAP:'Supplément américain / piano', kmSup:'km supplémentaire', etage:'Supplément étage', stockLiv:'Stockage livraison', emp:'Emporté', stockEmp:'Stockage emporté', nacelle:'Nacelle' };
+var CUI_LIB = { liv:'Livraison', supAP:'Supplément américain / piano', kmSup:'km supplémentaire', etage:'Supplément étage', stockLiv:'Stockage livraison', emp:'Emporté', stockEmp:'Stockage emporté', nacelle:'Nacelle', livSans:'Livraison sans installation', livAvec:'Livraison avec installation', reprise:'Reprise 1 pour 1', stockPiece:'Stockage par pièce' };
 function cuiFam(fam){ return CUI_FAMILLES[fam] || CUI_FAMILLES.cuisine; }
 function cuiTr(fam){ return cuiFam(fam).tranches; }
 function cuiGrilleDefaut(fam){ return { modele: JSON.parse(JSON.stringify(cuiFam(fam).modele)), clients: {} }; }
@@ -1759,13 +1761,47 @@ function cuiParts(poids, fam){
 }
 // n° de semaine civile (lundi → dimanche), continu d'une année à l'autre
 function cuiSemaine(iso){ var t = Date.parse(String(iso || '').slice(0, 10)); return isNaN(t) ? null : Math.floor((Math.round(t / 86400000) + 3) / 7); }
+// électroménager : tarif à la pièce (1re pièce + pièces supplémentaires), sans ou avec installation
+// o.nbPieces, o.installation, o.nbReprises (reprise « 1 pour 1 », forfait par appareil repris) en plus des champs habituels
+function cuiCalculPieces(c, o, F){
+  var n = Math.round(+o.nbPieces || 0), lignes = [], manque = null;
+  if(!(n >= 1)) return { ok:false, raison:'nombre de pièces (appareils) à saisir' };
+  var px = function(v, nom){ var x = cuiNum(v); if(x === null && !manque) manque = nom; return x || 0; };
+  var deux = function(arr, nom){ return px((arr||[])[0], nom) + (n - 1) * px((arr||[])[1], nom); };
+  var sem = 0, wr = cuiSemaine(o.receptionIso), ws = cuiSemaine(o.sortieIso);
+  if(wr !== null && ws !== null) sem = Math.max(0, ws - wr - (o.emporte ? CUI_FRANCHISE_EMP : CUI_FRANCHISE_LIV));
+  if(o.emporte){
+    lignes.push({ lib:'Emporté électroménager : '+n+' pièce(s)', montant:deux(c.emp, 'emp') });
+    if(sem > 0) lignes.push({ lib:'Stockage '+sem+' semaine(s) au-delà de la période prévue', montant:sem * deux(c.stockEmp, 'stockEmp') });
+  } else {
+    if(o.km === null || o.km === undefined || o.km === '' || isNaN(+o.km)) return { ok:false, raison:'distance magasin → client à calculer' };
+    var km = Math.ceil(+o.km - 1e-9), z = km <= 20 ? 0 : (km <= 40 ? 1 : 2), zn = CUI_ZONES[z].nom, col = o.installation ? 'livAvec' : 'livSans', l = (c[col]||[])[z] || [];
+    lignes.push({ lib:'Livraison électroménager '+(o.installation ? 'avec' : 'sans')+' installation : '+n+' pièce(s) · zone '+zn+' ('+km+' km)', montant:deux(l, col) });
+    var ap = Math.max(0, Math.round(+o.nbAP || 0));
+    if(ap > 0) lignes.push({ lib:ap+' réfrigérateur(s) américain(s) / piano(s) de cuisson', montant:ap * px(l[2], 'supAP') });
+    if(km > 60) lignes.push({ lib:(km - 60)+' km au-delà de 60 km', montant:(km - 60) * px(c.kmSup, 'kmSup') });
+    var et = Math.max(0, +o.etages || 0);
+    if(o.nacelle){
+      if(et > CUI_NACELLE_ETAGES_MAX) return { ok:false, raison:'livraison nacelle au-delà de '+CUI_NACELLE_ETAGES_MAX+' étages : sur devis' };
+      lignes.push({ lib:'Livraison nacelle (≤ '+CUI_NACELLE_ETAGES_MAX+' étages)', montant:px(c.nacelle, 'nacelle') });
+    } else if(et > 0 && !o.ascenseur) lignes.push({ lib:'Étages : '+et+' × supplément', montant:et * px(c.etage, 'etage') });
+    var rp = Math.max(0, Math.round(+o.nbReprises || 0));
+    if(rp > 0) lignes.push({ lib:rp+' reprise(s) « 1 pour 1 »', montant:rp * px(c.reprise, 'reprise') });
+    if(sem > 0) lignes.push({ lib:'Stockage '+sem+' semaine(s) × '+n+' pièce(s), au-delà de 2 semaines après la semaine de réception', montant:sem * n * px(c.stockPiece, 'stockPiece') });
+  }
+  if(manque) return { ok:false, raison:'prix « '+(CUI_LIB[manque]||manque)+' » manquant dans la grille électroménager du client' };
+  lignes.forEach(function(x){ x.montant = cuiR2(x.montant); });
+  var tot = cuiR2(lignes.reduce(function(s, x){ return s + x.montant; }, 0));
+  return { ok:true, montant:tot, lignes:lignes, semaines:sem, libelle:'Grille électroménager '+(o.emporte ? 'emporté ' : '')+n+' pièce(s)'+(sem > 0 ? ' + stockage '+sem+' sem.' : '') };
+}
 // o = { emporte, poids, km, etages, ascenseur, nbAP, nacelle, receptionIso, sortieIso } ; fam = 'cuisine' | 'sdb'
 // → { ok, montant, lignes:[{ lib, montant }], semaines, libelle } ou { ok:false, raison }
 function cuiCalcul(g, clientCode, o, fam){
   var F = cuiFam(fam), nomG = 'grille '+F.nom.toLowerCase(), tr = F.tranches;
-  if(!g || !g.clients) return { ok:false, raison:nomG+' non enregistrée (Tarifs › Grilles cuisine / SDB / dressing)' };
+  if(!g || !g.clients) return { ok:false, raison:nomG+' non enregistrée (Tarifs › Grilles par nature)' };
   var c = clientCode && g.clients[clientCode];
-  if(!c) return { ok:false, raison:'pas de '+nomG+' pour ce client (Tarifs › Grilles cuisine / SDB / dressing)' };
+  if(!c) return { ok:false, raison:'pas de '+nomG+' pour ce client (Tarifs › Grilles par nature)' };
+  if(F.pieces) return cuiCalculPieces(c, o, F);
   var poids = +o.poids || 0; if(!(poids > 0)) return { ok:false, raison:'poids du BL à 0 kg' };
   var parts = cuiParts(poids, fam), noms = parts.map(function(i){ return tr[i].nom; }).join(' + '), lignes = [], manque = null;
   var somme = function(col, idx){ return parts.reduce(function(s, i){ var v = cuiNum(idx === undefined ? (c[col]||[])[i] : ((c[col]||[])[idx]||[])[i]); if(v === null && !manque) manque = col; return s + (v || 0); }, 0); };
@@ -1826,9 +1862,10 @@ function cuiRendre(){
   cui.g = cui.grilles[cui.fam]; cui.enregistree = cui.enr[cui.fam];
   var g = cui.g, F = cuiFam(cui.fam), TR = F.tranches, nomG = 'grille '+F.nom.toLowerCase(), sel = document.getElementById('cuiClient'); if(!sel) return;
   Object.keys(CUI_FAMILLES).forEach(function(f){ var bt = document.getElementById('cuiFam'+f); if(bt) bt.className = 'btn '+(f === cui.fam ? 'accent' : 'ghost'); });
-  document.getElementById('cuiIntro').textContent = 'Tranches '+TR.map(function(t){ return t.nom+' ('+t.de+'–'+t.a+' kg)'; }).join(', ')+' et zones A (0–20 km), B (21–40 km), C (41–60 km) identiques pour tous les clients ; seuls les prix (€ HT) varient. Au-delà de '+TR[TR.length-1].a+' kg, les tranches se cumulent, y compris pour le stockage et l\'emporté. S\'applique aux BL dont la commande est de nature « '+F.nom+' » (Gestion Livraisons › Préparation facturation). Distance : magasin du client → client final, arrondie au km supérieur.';
+  document.getElementById('cuiIntro').textContent = F.pieces ? 'Tarif à la pièce (1re pièce + pièces supplémentaires), sans ou avec installation, zones A (0–20 km), B (21–40 km), C (41–60 km) identiques pour tous les clients ; seuls les prix (€ HT) varient. S\'applique aux BL dont la commande est de nature « '+F.nom+' » (Gestion Livraisons › Préparation facturation). Distance : magasin du client → client final, arrondie au km supérieur.' : 'Tranches '+TR.map(function(t){ return t.nom+' ('+t.de+'–'+t.a+' kg)'; }).join(', ')+' et zones A (0–20 km), B (21–40 km), C (41–60 km) identiques pour tous les clients ; seuls les prix (€ HT) varient. Au-delà de '+TR[TR.length-1].a+' kg, les tranches se cumulent, y compris pour le stockage et l\'emporté. S\'applique aux BL dont la commande est de nature « '+F.nom+' » (Gestion Livraisons › Préparation facturation). Distance : magasin du client → client final, arrondie au km supérieur.';
   document.getElementById('cuiSimTitre').textContent = 'Simulateur '+F.nom.toLowerCase();
   document.getElementById('cuiSimAPBox').style.visibility = F.supAP ? '' : 'hidden';
+  document.getElementById('cuiSimPoidsBox').style.display = F.pieces ? 'none' : ''; document.getElementById('cuiSimPiecesBox').style.display = F.pieces ? '' : 'none'; document.getElementById('cuiSimElectroBox').style.display = F.pieces ? '' : 'none';
   document.getElementById('cuiSave').textContent = 'Enregistrer la '+nomG;
   sel.innerHTML = '<option value="__modele">— Modèle ('+nomG+' standard) —</option>'+cui.clients.map(function(c){
     return '<option value="'+escapeHtml(c.code)+'">'+escapeHtml((c.nom||c.code)+(g.clients[c.code] ? ' ✓' : ''))+'</option>'; }).join('');
@@ -1846,6 +1883,7 @@ function cuiRendre(){
   if(!c){ box.innerHTML = ''; cuiSimuler(); return; }
   var inp = function(path, w){ var v = cuiLire(path); return '<input type="number" min="0" step="0.01" class="cui-p" data-path="'+path+'" value="'+(v === null || v === undefined ? '' : v)+'" style="width:'+(w||'100%')+';padding:5px 6px;border:1px solid var(--line-strong);border-radius:6px;font-size:13px;">'; };
   var th = 'padding:7px 8px;background:#fafaf7;font-weight:600;', td = 'padding:4px 6px;border-top:1px solid var(--line);';
+  if(F.pieces){ box.innerHTML = cuiTablePieces(F, inp, th, td); cuiSimuler(); return; }
   var tete = '<tr><th style="'+th+'text-align:left;"></th>'+TR.map(function(t){ return '<th style="'+th+'">'+t.nom+' · '+t.de+' à '+t.a+' kg</th>'; }).join('');
   var tab = function(titre, corps){ return '<h3 style="font-size:14px;margin:14px 0 6px;">'+titre+'</h3><div style="overflow:auto;border:1px solid var(--line);border-radius:9px;"><table style="border-collapse:collapse;width:100%;font-size:13px;">'+corps+'</table></div>'; };
   var h = tab('Réception et livraison de '+F.nom.toLowerCase(), tete+(F.supAP ? '<th style="'+th+'">Supplément par article réfrigérateur américain / piano de cuisson</th>' : '')+'</tr>'+
@@ -1861,11 +1899,28 @@ function cuiRendre(){
   box.innerHTML = h;
   cuiSimuler();
 }
+// tableau de la grille électroménager (à la pièce)
+function cuiTablePieces(F, inp, th, td){
+  var tab = function(titre, corps){ return '<h3 style="font-size:14px;margin:14px 0 6px;">'+titre+'</h3><div style="overflow:auto;border:1px solid var(--line);border-radius:9px;"><table style="border-collapse:collapse;width:100%;font-size:13px;">'+corps+'</table></div>'; };
+  var tete = '<tr><th style="'+th+'text-align:left;"></th><th style="'+th+'">La 1re pièce</th><th style="'+th+'">Par pièce supplémentaire</th><th style="'+th+'">Supplément par article réfrigérateur américain / piano de cuisson</th></tr>';
+  var zones = function(col){ return CUI_ZONES.map(function(z, zi){ return '<tr><td style="'+td+'font-weight:600;white-space:nowrap;">Zone '+z.nom+' · '+z.de+' à '+z.a+' km</td>'+[0,1,2].map(function(k){ return '<td style="'+td+'">'+inp(col+'.'+zi+'.'+k)+'</td>'; }).join('')+'</tr>'; }).join(''); };
+  var h = tab('Livraison sans installation', tete+zones('livSans'))+tab('Livraison avec installation (hors appareils intégrables)', tete+zones('livAvec'));
+  h += '<div style="display:flex;flex-wrap:wrap;gap:14px;margin:10px 0;font-size:13.5px;align-items:center;">'+
+    '<span>Au-delà de 60 km : zone C + '+inp('kmSup', '80px')+' € / km</span><span>Supplément étage : '+inp('etage', '80px')+' € / étage</span>'+
+    '<span>Reprise « 1 pour 1 » : '+inp('reprise', '80px')+' € par appareil repris</span>'+
+    '<span>Livraison nacelle (≤ '+CUI_NACELLE_ETAGES_MAX+' étages, prévisite obligatoire) : '+inp('nacelle', '90px')+' €</span></div>';
+  h += '<div style="font-size:13.5px;margin:6px 0 10px;">Stockage livraison — compris 2 semaines après la semaine de réception, puis à la semaine indivisible : '+inp('stockPiece', '80px')+' € par pièce et par semaine</div>';
+  h += tab('Réception et emporté d\'électroménager', '<tr><th style="'+th+'text-align:left;"></th><th style="'+th+'">La 1re pièce</th><th style="'+th+'">Par pièce supplémentaire</th></tr>'+
+    '<tr><td style="'+td+'font-weight:600;">Enlèvement au plus tard à la fin de la semaine suivant la réception</td><td style="'+td+'">'+inp('emp.0')+'</td><td style="'+td+'">'+inp('emp.1')+'</td></tr>'+
+    '<tr><td style="'+td+'font-weight:600;">Stockage au-delà, à la semaine indivisible</td><td style="'+td+'">'+inp('stockEmp.0')+'</td><td style="'+td+'">'+inp('stockEmp.1')+'</td></tr>');
+  return h+'<p class="hint" style="margin-top:8px;">Nombre de pièces saisi sur le BL (proposé d\'après le nombre de colis). Supplément étage appliqué par étage quand le BL n\'indique pas d\'ascenseur ; remplacé par le forfait nacelle quand la nacelle est cochée. Nacelle au-delà de '+CUI_NACELLE_ETAGES_MAX+' étages : sur devis.</p>';
+}
 function cuiSimuler(){
   var r = document.getElementById('cuiSimResult'); if(!r || !cui.g) return;
   var gg = cui.sel === '__modele' ? { clients:{ __modele: cui.g.modele } } : cui.g, v = function(id){ return document.getElementById(id); }, F = cuiFam(cui.fam);
   var x = cuiCalcul(gg, cui.sel, { emporte:v('cuiSimEmp').checked, poids:cuiNum(v('cuiSimPoids').value), km:cuiNum(v('cuiSimKm').value), etages:cuiNum(v('cuiSimEtages').value),
-    nbAP:cuiNum(v('cuiSimAP').value), nacelle:v('cuiSimNacelle').checked, receptionIso:v('cuiSimRec').value, sortieIso:v('cuiSimSortie').value }, cui.fam);
+    nbAP:cuiNum(v('cuiSimAP').value), nacelle:v('cuiSimNacelle').checked, receptionIso:v('cuiSimRec').value, sortieIso:v('cuiSimSortie').value,
+    nbPieces:cuiNum(v('cuiSimPieces').value), installation:v('cuiSimInstall').checked, nbReprises:cuiNum(v('cuiSimReprises').value) }, cui.fam);
   r.innerHTML = x.ok ? '<div style="font-size:15px;">À facturer : <strong>'+cuiFmt(x.montant)+' HT</strong></div>'+x.lignes.map(function(l){ return '<div class="sub">'+escapeHtml(l.lib)+' : '+cuiFmt(l.montant)+'</div>'; }).join('')
     : '<div class="sub" style="color:#c0392b;font-weight:600;">⚠ '+escapeHtml(x.raison)+'</div>';
 }
@@ -1891,6 +1946,11 @@ document.getElementById('tab-cuisine').addEventListener('click', async function(
   if(t.id === 'cuiSave'){
     var err = [];
     Object.keys(g.clients).forEach(function(k){ var c = g.clients[k], cl = cui.clients.find(function(x){ return x.code === k; }), vides = 0;
+      if(cuiFam(cui.fam).pieces){
+        ['livSans','livAvec'].forEach(function(col){ [0,1,2].forEach(function(z){ [0,1].forEach(function(p){ if(cuiNum(((c[col]||[])[z]||[])[p]) === null) vides++; }); }); });
+        [0,1].forEach(function(p){ if(cuiNum((c.emp||[])[p]) === null) vides++; });
+        if(vides) err.push((cl ? cl.nom : k)+' : '+vides+' prix de livraison / emporté manquant(s)'); return;
+      }
       var np = cuiTr(cui.fam).length;
       [0,1,2].forEach(function(z){ for(var p = 0; p < np; p++){ if(cuiNum(((c.liv||[])[z]||[])[p]) === null) vides++; } });
       for(var p = 0; p < np; p++){ if(cuiNum((c.emp||[])[p]) === null) vides++; }

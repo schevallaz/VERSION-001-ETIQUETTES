@@ -638,7 +638,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0089';
+var APP_VERSION = '2026.0090';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1585,7 +1585,7 @@ async function factChargerReceptions(bls, apres){
   if(apres) apres();
 }
 function factIdsCommandes(b){ return (b.commandeIds || []).concat((b.commandes || []).map(function(c){ return c.id; })).filter(function(v, i, a){ return v && a.indexOf(v) === i; }); }
-// famille de grille du BL : 'cuisine' | 'sdb' | 'dressing' | '' (standard) — choix forcé sur le BL, sinon nature des commandes
+// famille de grille du BL : 'cuisine' | 'sdb' | 'dressing' | 'electro' | '' (standard) — choix forcé sur le BL, sinon nature des commandes
 function factFamille(b){
   var g = (b.facturation || {}).grille;
   if(CUI_FAMILLES[g]) return g; if(g === 'standard') return '';
@@ -1593,9 +1593,11 @@ function factFamille(b){
   if(nat.indexOf('cuisine') >= 0) return 'cuisine';
   if(nat.indexOf('sdb') >= 0) return 'sdb';
   if(nat.indexOf('dressing') >= 0) return 'dressing';
+  if(nat.indexOf('electro') >= 0) return 'electro';
   if(/cuisine/i.test(b.natureMarchandise || '')) return 'cuisine';
   if(/salle de bain|\bsdb\b/i.test(b.natureMarchandise || '')) return 'sdb';
   if(/dressing/i.test(b.natureMarchandise || '')) return 'dressing';
+  if(/[ée]lectrom[ée]nager/i.test(b.natureMarchandise || '')) return 'electro';
   return '';
 }
 function factEstCuisine(b){ return !!factFamille(b); }
@@ -1607,11 +1609,12 @@ function factSortieIso(b){ return (b.livraison && b.livraison.le) || b.dateLivra
 function factCuisineCalcul(b){
   var f = b.facturation || {}, cl = factClientDuBL(b), c = b.contraintes || {}, fam = factFamille(b) || 'cuisine';
   return cuiCalcul(state.base[cuiFam(fam).champ], cl ? cl.code : '', { emporte: b.type === 'emporte', poids: +b.poidsTotal || 0, km: f.distanceKm, etages: etageNombre(c.etage), ascenseur: !!c.ascenseur,
-    nbAP: f.nbAP, nacelle: !!f.nacelle, receptionIso: factReceptionIso(b), sortieIso: factSortieIso(b) }, fam);
+    nbAP: f.nbAP, nacelle: !!f.nacelle, receptionIso: factReceptionIso(b), sortieIso: factSortieIso(b),
+    nbPieces: f.nbPieces != null ? f.nbPieces : Math.round(+b.nbColisTotal || 0), installation: !!f.installation, nbReprises: f.nbReprises }, fam);
 }
 function factTarifAuto(b){
   var t = b.tarifLapeyre;
-  if(!t && factFamille(b)){   // commande de nature « Cuisine » ou « Salle de bain » : grille du client (Tarifs › Grilles cuisine / SDB / dressing)
+  if(!t && factFamille(b)){   // commande de nature « Cuisine » ou « Salle de bain » : grille du client (Tarifs › Grilles par nature)
     var xc = factCuisineCalcul(b), rec = factReceptionIso(b);
     if(!xc.ok) return { source: 'Grille '+cuiFam(factFamille(b)).nom.toLowerCase(), montant: null, aCompleter: true, raison: xc.raison, cuisine: true };
     return { source: xc.libelle+(rec ? '' : ' (date de réception inconnue : stockage non compté)'), montant: xc.montant, aCompleter: false, cuisine: true, lignes: xc.lignes };
@@ -1665,7 +1668,7 @@ function empCalcul(g, clientCode, poids, joursStockage){
 }
 // ==== fin du bloc partagé « tarif emporté » ====
 // ==== BLOC PARTAGÉ « grille cuisine » — identique dans tarifs.html et livraisons.html ====
-// Réception + livraison ou emporté de CUISINE (électroménager compris), de SALLE DE BAIN ou de DRESSING. Tranches et zones A/B/C
+// Réception + livraison ou emporté de CUISINE (électroménager compris), de SALLE DE BAIN, de DRESSING ou d'ÉLECTROMÉNAGER (à la pièce). Tranches et zones A/B/C
 // identiques pour tous les clients d'une même famille, prix propres à chaque client. Au-delà de la dernière tranche,
 // on cumule les tranches (cuisine 1450 kg = P3 + P1 ; salle de bain 800 kg = P2 + P1).
 var CUI_FAMILLES = {
@@ -1677,12 +1680,14 @@ var CUI_FAMILLES = {
     modele:{ liv:[[122,197],[144,218],[186,260]], kmSup:1.96, etage:30, stockLiv:[23,34], emp:[49,79], stockEmp:[23,37], nacelle:276 } },
   dressing: { nom:'Dressing', champ:'tarifDressing', icone:'🚪', supAP:false, ancien:'l\'ancien dressing',
     tranches:[{ de:0, a:300, nom:'P1' }, { de:301, a:800, nom:'P2' }, { de:801, a:1200, nom:'P3' }],
-    modele:{ liv:[[133,250,377],[165,281,409],[218,345,483]], kmSup:1.96, etage:30, stockLiv:[27,48,61], emp:[53,100,151], stockEmp:[33,44,56], nacelle:276 } }
+    modele:{ liv:[[133,250,377],[165,281,409],[218,345,483]], kmSup:1.96, etage:30, stockLiv:[27,48,61], emp:[53,100,151], stockEmp:[33,44,56], nacelle:276 } },
+  electro: { nom:'Électroménager', champ:'tarifElectro', icone:'🔌', supAP:true, pieces:true, ancien:'l\'ancien appareil', tranches:[],
+    modele:{ livSans:[[41,21,75],[51,26,96],[62,31,117]], livAvec:[[53,32,96],[64,43,117],[75,53,138]], kmSup:1.96, etage:10, reprise:20, stockPiece:6, emp:[20,9], stockEmp:[10,5], nacelle:276 } }
 };
 var CUI_TRANCHES = CUI_FAMILLES.cuisine.tranches;   // compatibilité
 var CUI_ZONES = [{ de:0, a:20, nom:'A' }, { de:21, a:40, nom:'B' }, { de:41, a:60, nom:'C' }];
 var CUI_FRANCHISE_LIV = 2, CUI_FRANCHISE_EMP = 1, CUI_NACELLE_ETAGES_MAX = 3;   // semaines gratuites après la semaine de réception
-var CUI_LIB = { liv:'Livraison', supAP:'Supplément américain / piano', kmSup:'km supplémentaire', etage:'Supplément étage', stockLiv:'Stockage livraison', emp:'Emporté', stockEmp:'Stockage emporté', nacelle:'Nacelle' };
+var CUI_LIB = { liv:'Livraison', supAP:'Supplément américain / piano', kmSup:'km supplémentaire', etage:'Supplément étage', stockLiv:'Stockage livraison', emp:'Emporté', stockEmp:'Stockage emporté', nacelle:'Nacelle', livSans:'Livraison sans installation', livAvec:'Livraison avec installation', reprise:'Reprise 1 pour 1', stockPiece:'Stockage par pièce' };
 function cuiFam(fam){ return CUI_FAMILLES[fam] || CUI_FAMILLES.cuisine; }
 function cuiTr(fam){ return cuiFam(fam).tranches; }
 function cuiGrilleDefaut(fam){ return { modele: JSON.parse(JSON.stringify(cuiFam(fam).modele)), clients: {} }; }
@@ -1697,13 +1702,47 @@ function cuiParts(poids, fam){
 }
 // n° de semaine civile (lundi → dimanche), continu d'une année à l'autre
 function cuiSemaine(iso){ var t = Date.parse(String(iso || '').slice(0, 10)); return isNaN(t) ? null : Math.floor((Math.round(t / 86400000) + 3) / 7); }
+// électroménager : tarif à la pièce (1re pièce + pièces supplémentaires), sans ou avec installation
+// o.nbPieces, o.installation, o.nbReprises (reprise « 1 pour 1 », forfait par appareil repris) en plus des champs habituels
+function cuiCalculPieces(c, o, F){
+  var n = Math.round(+o.nbPieces || 0), lignes = [], manque = null;
+  if(!(n >= 1)) return { ok:false, raison:'nombre de pièces (appareils) à saisir' };
+  var px = function(v, nom){ var x = cuiNum(v); if(x === null && !manque) manque = nom; return x || 0; };
+  var deux = function(arr, nom){ return px((arr||[])[0], nom) + (n - 1) * px((arr||[])[1], nom); };
+  var sem = 0, wr = cuiSemaine(o.receptionIso), ws = cuiSemaine(o.sortieIso);
+  if(wr !== null && ws !== null) sem = Math.max(0, ws - wr - (o.emporte ? CUI_FRANCHISE_EMP : CUI_FRANCHISE_LIV));
+  if(o.emporte){
+    lignes.push({ lib:'Emporté électroménager : '+n+' pièce(s)', montant:deux(c.emp, 'emp') });
+    if(sem > 0) lignes.push({ lib:'Stockage '+sem+' semaine(s) au-delà de la période prévue', montant:sem * deux(c.stockEmp, 'stockEmp') });
+  } else {
+    if(o.km === null || o.km === undefined || o.km === '' || isNaN(+o.km)) return { ok:false, raison:'distance magasin → client à calculer' };
+    var km = Math.ceil(+o.km - 1e-9), z = km <= 20 ? 0 : (km <= 40 ? 1 : 2), zn = CUI_ZONES[z].nom, col = o.installation ? 'livAvec' : 'livSans', l = (c[col]||[])[z] || [];
+    lignes.push({ lib:'Livraison électroménager '+(o.installation ? 'avec' : 'sans')+' installation : '+n+' pièce(s) · zone '+zn+' ('+km+' km)', montant:deux(l, col) });
+    var ap = Math.max(0, Math.round(+o.nbAP || 0));
+    if(ap > 0) lignes.push({ lib:ap+' réfrigérateur(s) américain(s) / piano(s) de cuisson', montant:ap * px(l[2], 'supAP') });
+    if(km > 60) lignes.push({ lib:(km - 60)+' km au-delà de 60 km', montant:(km - 60) * px(c.kmSup, 'kmSup') });
+    var et = Math.max(0, +o.etages || 0);
+    if(o.nacelle){
+      if(et > CUI_NACELLE_ETAGES_MAX) return { ok:false, raison:'livraison nacelle au-delà de '+CUI_NACELLE_ETAGES_MAX+' étages : sur devis' };
+      lignes.push({ lib:'Livraison nacelle (≤ '+CUI_NACELLE_ETAGES_MAX+' étages)', montant:px(c.nacelle, 'nacelle') });
+    } else if(et > 0 && !o.ascenseur) lignes.push({ lib:'Étages : '+et+' × supplément', montant:et * px(c.etage, 'etage') });
+    var rp = Math.max(0, Math.round(+o.nbReprises || 0));
+    if(rp > 0) lignes.push({ lib:rp+' reprise(s) « 1 pour 1 »', montant:rp * px(c.reprise, 'reprise') });
+    if(sem > 0) lignes.push({ lib:'Stockage '+sem+' semaine(s) × '+n+' pièce(s), au-delà de 2 semaines après la semaine de réception', montant:sem * n * px(c.stockPiece, 'stockPiece') });
+  }
+  if(manque) return { ok:false, raison:'prix « '+(CUI_LIB[manque]||manque)+' » manquant dans la grille électroménager du client' };
+  lignes.forEach(function(x){ x.montant = cuiR2(x.montant); });
+  var tot = cuiR2(lignes.reduce(function(s, x){ return s + x.montant; }, 0));
+  return { ok:true, montant:tot, lignes:lignes, semaines:sem, libelle:'Grille électroménager '+(o.emporte ? 'emporté ' : '')+n+' pièce(s)'+(sem > 0 ? ' + stockage '+sem+' sem.' : '') };
+}
 // o = { emporte, poids, km, etages, ascenseur, nbAP, nacelle, receptionIso, sortieIso } ; fam = 'cuisine' | 'sdb'
 // → { ok, montant, lignes:[{ lib, montant }], semaines, libelle } ou { ok:false, raison }
 function cuiCalcul(g, clientCode, o, fam){
   var F = cuiFam(fam), nomG = 'grille '+F.nom.toLowerCase(), tr = F.tranches;
-  if(!g || !g.clients) return { ok:false, raison:nomG+' non enregistrée (Tarifs › Grilles cuisine / SDB / dressing)' };
+  if(!g || !g.clients) return { ok:false, raison:nomG+' non enregistrée (Tarifs › Grilles par nature)' };
   var c = clientCode && g.clients[clientCode];
-  if(!c) return { ok:false, raison:'pas de '+nomG+' pour ce client (Tarifs › Grilles cuisine / SDB / dressing)' };
+  if(!c) return { ok:false, raison:'pas de '+nomG+' pour ce client (Tarifs › Grilles par nature)' };
+  if(F.pieces) return cuiCalculPieces(c, o, F);
   var poids = +o.poids || 0; if(!(poids > 0)) return { ok:false, raison:'poids du BL à 0 kg' };
   var parts = cuiParts(poids, fam), noms = parts.map(function(i){ return tr[i].nom; }).join(' + '), lignes = [], manque = null;
   var somme = function(col, idx){ return parts.reduce(function(s, i){ var v = cuiNum(idx === undefined ? (c[col]||[])[i] : ((c[col]||[])[idx]||[])[i]); if(v === null && !manque) manque = col; return s + (v || 0); }, 0); };
@@ -1786,9 +1825,14 @@ function factCuisineHtml(numero, b, f, apercu, auto, champ){
   var fam = factFamille(apercu), emp = b.type === 'emporte', c = b.contraintes || {}, F = fam ? cuiFam(fam) : null;
   var opt = function(v, lib){ return '<option value="'+v+'"'+((f.grille || '') === v ? ' selected' : '')+'>'+lib+'</option>'; };
   var h = '<div class="field"><label>Grille tarifaire</label><select data-fact="grille" data-numero="'+numero+'" style="'+champ+'">'+
-    opt('', 'Automatique (d\'après la nature des commandes)'+(!f.grille ? ' : '+(F ? F.nom.toLowerCase() : 'standard') : ''))+opt('cuisine', 'Grille cuisine')+opt('sdb', 'Grille salle de bain')+opt('dressing', 'Grille dressing')+opt('standard', 'Ni cuisine, ni salle de bain, ni dressing')+'</select></div>';
+    opt('', 'Automatique (d\'après la nature des commandes)'+(!f.grille ? ' : '+(F ? F.nom.toLowerCase() : 'standard') : ''))+opt('cuisine', 'Grille cuisine')+opt('sdb', 'Grille salle de bain')+opt('dressing', 'Grille dressing')+opt('electro', 'Grille électroménager')+opt('standard', 'Aucune grille par nature')+'</select></div>';
   if(!fam) return h;
   h += '<div style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 10px;background:#fafaf7;"><div style="font-weight:600;font-size:13.5px;margin-bottom:6px;">'+F.icone+' '+F.nom+(emp ? ' — emporté' : ' — livraison')+'</div>';
+  if(F.pieces){
+    h += '<div class="row2"><div class="field"><label>Nombre de pièces (appareils)</label><input type="number" min="1" step="1" data-fact="nbPieces" data-numero="'+numero+'" value="'+(f.nbPieces != null ? f.nbPieces : Math.round(+b.nbColisTotal || 0) || '')+'" style="'+champ+'"></div>'+
+      (emp ? '' : '<div class="field"><label>Reprises « 1 pour 1 »</label><input type="number" min="0" step="1" data-fact="nbReprises" data-numero="'+numero+'" value="'+(f.nbReprises != null ? f.nbReprises : '')+'" placeholder="0" style="'+champ+'"></div>')+'</div>';
+    if(!emp) h += '<label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:0 0 8px;"><input type="checkbox" data-fact="installation" data-numero="'+numero+'"'+(f.installation ? ' checked' : '')+' style="width:18px;height:18px;"> Avec installation (hors appareils intégrables)</label>';
+  }
   if(!emp){
     h += '<div class="field"><label>Distance magasin du client → client final (km, arrondie au km supérieur)</label><div style="display:flex;gap:8px;"><input type="number" min="0" step="0.1" inputmode="decimal" data-fact="distanceKm" data-numero="'+numero+'" value="'+(f.distanceKm != null ? f.distanceKm : '')+'" style="'+champ+'">'+
       '<button type="button" class="btn ghost" data-fact-dist data-numero="'+numero+'" style="width:auto;padding:6px 12px;white-space:nowrap;">🧭 Calculer</button></div><div class="hint" id="fact-dist-info-'+numero+'">'+escapeHtml(f.distanceInfo || '')+'</div></div>';
@@ -1868,10 +1912,10 @@ function renderBLFacturation(numero){
 }
 document.addEventListener('input', function(ev){
   var k = ev.target.getAttribute && ev.target.getAttribute('data-fact'), numero = k && ev.target.getAttribute('data-numero');
-  if(!k || !numero || ['caForceHt', 'suppMontant', 'tiersPayeur', 'articleRepris', 'motif', 'distanceKm', 'nbAP'].indexOf(k) < 0) return;
+  if(!k || !numero || ['caForceHt', 'suppMontant', 'tiersPayeur', 'articleRepris', 'motif', 'distanceKm', 'nbAP', 'nbPieces', 'nbReprises'].indexOf(k) < 0) return;
   var f = factBrouillon(numero), v = ev.target.value;
   if(k === 'distanceKm'){ f.distanceKm = v === '' ? null : Math.round(parseFloat(v)*10)/10; f.distanceInfo = 'saisie à la main'; }
-  else if(k === 'nbAP') f.nbAP = v === '' ? null : Math.max(0, parseInt(v, 10) || 0);
+  else if(k === 'nbAP' || k === 'nbPieces' || k === 'nbReprises') f[k] = v === '' ? null : Math.max(0, parseInt(v, 10) || 0);
   else if(k === 'caForceHt') f.caForceHt = v === '' ? null : Math.round(parseFloat(v)*100)/100;
   else if(k === 'suppMontant'){ var s = f.supplements[+ev.target.getAttribute('data-i')]; if(s) s.montantHt = v === '' ? null : Math.round(parseFloat(v)*100)/100; }
   else f[k] = v.trim();
@@ -1882,8 +1926,8 @@ document.addEventListener('input', function(ev){
 });
 document.addEventListener('change', function(ev){
   var k = ev.target.getAttribute && ev.target.getAttribute('data-fact'), numero = k && ev.target.getAttribute('data-numero');
-  if(numero && (k === 'distanceKm' || k === 'nbAP')){ renderBLFacturation(numero); return; }   // détail du calcul cuisine mis à jour en quittant le champ
-  if(!k || !numero || ['mode', 'clientCode', 'reglement', 'payeur', 'grille', 'nacelle'].indexOf(k) < 0) return;
+  if(numero && (k === 'distanceKm' || k === 'nbAP' || k === 'nbPieces' || k === 'nbReprises')){ renderBLFacturation(numero); return; }   // détail du calcul cuisine mis à jour en quittant le champ
+  if(!k || !numero || ['mode', 'clientCode', 'reglement', 'payeur', 'grille', 'nacelle', 'installation'].indexOf(k) < 0) return;
   var f = factBrouillon(numero);
   f[k] = ev.target.type === 'checkbox' ? ev.target.checked : ev.target.value;
   if(k === 'grille' && !f.grille) delete f.grille;
@@ -6409,6 +6453,7 @@ async function loadBaseForCollecte(){
       state.base.tarifCuisine = d.tarifCuisine || null;                // Tarifs › Grilles cuisine / SDB (commandes de nature « Cuisine »)
       state.base.tarifSdb = d.tarifSdb || null;                        // idem, commandes de nature « Salle de bain »
       state.base.tarifDressing = d.tarifDressing || null;              // idem, commandes de nature « Dressing »
+      state.base.tarifElectro = d.tarifElectro || null;                // idem, commandes de nature « Électroménager » (à la pièce)
       state.base.derogationTypes = d.derogationTypes || [];
       state.base.itineraires = d.itineraires || {};
       state.base.seuilRetardDemarrage = (d.demarrageTournee && typeof d.demarrageTournee.seuilRetardMin === 'number') ? d.demarrageTournee.seuilRetardMin : 0;   // Gestion Dépôt › Paramètres › Tournées de livraisons
