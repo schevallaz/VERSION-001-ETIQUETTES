@@ -173,6 +173,7 @@
     <button class="tab-btn" data-tab="zones">Zones kilométriques</button>
     <button class="tab-btn" data-tab="fiche">Fiche de préparation</button>
     <button class="tab-btn" data-tab="lapeyre">Grille Lapeyre</button>
+    <button class="tab-btn" data-tab="emporte">Grille emporté</button>
     <button class="tab-btn" data-tab="frais">Tickets de frais</button>
   </nav>
 
@@ -305,6 +306,35 @@
       </div>
       <div class="btn-row"><button class="btn" id="fraisAfficher" style="width:auto;">Afficher les dossiers</button></div>
       <div id="fraisListe" style="margin-top:12px;"></div>
+    </div>
+  </section>
+
+  <!-- ===== TAB: GRILLE EMPORTÉ ===== -->
+  <section id="tab-emporte" style="display:none;">
+    <div class="card">
+      <h2>Grille emporté dépôt / réception SAV-expo / dépôt au magasin</h2>
+      <p class="hint" style="margin:0 0 6px;">Mêmes tranches de poids pour tous les clients, prix propres à chaque client (€ HT). La colonne <b>Dépôt</b> sert à facturer automatiquement les <b>BL Emporté</b> (Gestion Livraisons › Préparation facturation), d'après le poids total du BL. Valable pour le dépôt actif.</p>
+      <div class="row2">
+        <div class="field"><label for="empClient">Client</label><select id="empClient"></select></div>
+        <div class="field"><label for="empFranchise">Stockage compris (jours après la réception)</label><input type="number" id="empFranchise" min="0" step="1"></div>
+      </div>
+      <p class="hint" id="empEtat" style="margin:0 0 10px;font-weight:600;"></p>
+      <div id="empOutils" class="btn-row" style="flex-wrap:wrap;gap:6px;"></div>
+      <div id="empColler" hidden style="margin:8px 0;">
+        <div class="field"><label for="empCollerTxt">Colle ici les lignes du tableau Excel du client (tranche, Dépôt, Magasin, Stockage)</label><textarea id="empCollerTxt" rows="6" placeholder="0	à	10	 5,30 € 	 7,42 € 	 1,33 €"></textarea></div>
+        <div class="btn-row"><button class="btn accent" id="empCollerOk" style="width:auto;">Reprendre ces prix</button><button class="btn ghost" id="empCollerAnnuler" style="width:auto;">Annuler</button></div>
+      </div>
+      <div id="empTable" style="margin-top:8px;"></div>
+      <div class="btn-row" style="margin-top:14px;"><button class="btn accent" id="empSave" style="width:100%;">Enregistrer la grille emporté</button></div>
+      <div id="empMsg" style="margin-top:8px;font-size:12.5px;"></div>
+    </div>
+    <div class="card" id="empSim">
+      <h2>Simulateur BL Emporté</h2>
+      <div class="row2">
+        <div class="field"><label for="empSimPoids">Poids total du BL (kg)</label><input type="number" id="empSimPoids" min="0" step="0.1" value="45"></div>
+        <div class="field"><label for="empSimJours">Jours entre réception et sortie</label><input type="number" id="empSimJours" min="0" step="1" value="10"></div>
+      </div>
+      <div id="empSimResult"></div>
     </div>
   </section>
 
@@ -517,7 +547,7 @@ var globalDocRef = null;
 function agencyDocRef(code){ return fsReady() ? db.collection('stls_depot').doc('agency_'+code) : null; }
 var fichesColRef = null;
 
-var APP_VERSION = '2026.0023';
+var APP_VERSION = '2026.0024';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1160,6 +1190,7 @@ async function startForAgency(code){
   renderComplementsList();
   renderZonesList();
   await lapChargerGrilleTarifs();   // grille de facturation Lapeyre
+  await empCharger();               // grille emporté dépôt / réception SAV-expo (par client)
   fichesColRef = agencyDocRef(code).collection('fiches');
   await loadFiches();
   renderFichesList();
@@ -1487,11 +1518,184 @@ document.getElementById('tab-lapeyre').addEventListener('click', async function(
   }
 });
 
+// ==== BLOC PARTAGÉ « tarif emporté / réception SAV-expo » — identique dans tarifs.html et livraisons.html ====
+// Grille par tranche de poids, mêmes tranches pour tous les clients, prix propres à chaque client.
+// Colonnes : Dépôt (emporté dépôt), Magasin ≤ 10 km (+ km supplémentaire), Stockage à la semaine.
+// Stockage compris pendant franchiseJours après la réception ; au-delà, semaine indivisible au prix de la colonne Stockage.
+var EMP_TRANCHES_DEFAUT = [[0,10],[11,20],[21,30],[31,40],[41,50],[51,60],[61,70],[71,80],[81,90],[91,100],[101,110],[111,120],[121,130],[131,140],[141,150],[151,160],[161,170],[171,180],[181,190],[191,200],[201,250],[251,300],[301,350],[351,400],[401,450],[451,500],[501,550],[551,600],[601,650],[651,700],[701,750],[751,800]];
+var EMP_MODELE_DEFAUT = { depot:[5.3,6.63,8.28,10.35,12.94,16.17,20.22,25.27,31.59,36.89,42.19,47.49,52.79,58.09,63.39,68.69,73.99,79.29,84.59,89.89,103.14,116.39,129.64,142.89,156.14,169.39,182.64,195.89,209.14,222.39,235.64,248.89], magasin:[7.42,9.28,11.59,14.49,18.12,22.64,28.31,35.38,44.23,51.65,59.07,66.49,73.91,81.33,88.75,96.17,103.59,111.01,118.43,125.85,144.4,162.95,181.5,200.05,218.6,237.15,255.7,274.25,292.8,311.35,329.9,348.45], stockage:[1.33,1.66,2.07,2.59,3.23,4.04,5.05,6.32,7.9,9.22,10.55,11.87,13.2,14.52,15.85,17.17,18.5,19.82,21.15,22.47,25.79,29.1,32.41,35.72,39.04,42.35,45.66,48.97,52.29,55.6,58.91,62.22], kmSup:1.96 };
+function empGrilleDefaut(){ return { tranches: EMP_TRANCHES_DEFAUT.map(function(t){ return { de:t[0], a:t[1] }; }), modele: JSON.parse(JSON.stringify(EMP_MODELE_DEFAUT)), clients: {}, franchiseJours: 7 }; }
+function empNum(v){ if(v === null || v === undefined || v === '') return null; var n = parseFloat(String(v).replace(/\s|€/g, '').replace(',', '.')); return isNaN(n) ? null : n; }
+function empR2(n){ return Math.round((+n || 0) * 100 + 1e-9) / 100; }
+function empTrancheIndex(g, poids){
+  var t = (g && g.tranches) || [];
+  for(var i = 0; i < t.length; i++){ var a = empNum(t[i].a); if(a === null || poids <= a + 1e-9) return i; }
+  return -1;
+}
+function empJoursEntre(deIso, aIso){
+  var d = Date.parse(String(deIso || '').slice(0, 10)), a = Date.parse(String(aIso || '').slice(0, 10));
+  return (isNaN(d) || isNaN(a)) ? null : Math.max(0, Math.round((a - d) / 86400000));
+}
+// → { ok, montant, base, tranche, semaines, stockageUnit, stockage, libelle } ou { ok:false, raison }
+function empCalcul(g, clientCode, poids, joursStockage){
+  if(!g || !g.tranches) return { ok:false, raison:'grille emporté non enregistrée (Tarifs › Grille emporté)' };
+  var c = clientCode && g.clients && g.clients[clientCode];
+  if(!c) return { ok:false, raison:'pas de grille emporté pour ce client (Tarifs › Grille emporté)' };
+  poids = +poids || 0;
+  if(!(poids > 0)) return { ok:false, raison:'poids du BL à 0 kg' };
+  var i = empTrancheIndex(g, poids);
+  if(i < 0) return { ok:false, raison:'poids '+poids+' kg au-delà de la grille (sur devis)' };
+  var base = empNum((c.depot || [])[i]);
+  if(base === null) return { ok:false, raison:'prix Dépôt manquant pour la tranche '+g.tranches[i].de+'–'+g.tranches[i].a+' kg' };
+  var fr = empNum(g.franchiseJours); if(fr === null) fr = 7;
+  var sem = (joursStockage !== null && joursStockage !== undefined && joursStockage > fr) ? Math.ceil((joursStockage - fr) / 7 - 1e-9) : 0;
+  var su = empNum((c.stockage || [])[i]);
+  if(sem > 0 && su === null) return { ok:false, raison:'prix Stockage manquant pour la tranche '+g.tranches[i].de+'–'+g.tranches[i].a+' kg' };
+  var st = sem > 0 ? empR2(sem * su) : 0, tr = g.tranches[i].de+'–'+(empNum(g.tranches[i].a) === null ? '…' : g.tranches[i].a)+' kg';
+  return { ok:true, base:base, tranche:tr, semaines:sem, stockageUnit:su, stockage:st, montant:empR2(base + st),
+    libelle:'Grille emporté '+tr+(sem > 0 ? ' + stockage '+sem+' sem.' : '') };
+}
+// ==== fin du bloc partagé « tarif emporté » ====
+
+// ---------- onglet « Grille emporté » ----------
+var emp = { g:null, clients:[], sel:'', enregistree:false };
+function empFmt(n){ return (+n).toLocaleString('fr-FR', { minimumFractionDigits:2, maximumFractionDigits:2 })+' €'; }
+function empGrilleCourante(){ return emp.sel === '__modele' ? emp.g.modele : (emp.g.clients[emp.sel] || null); }
+async function empCharger(){
+  emp.g = empGrilleDefaut(); emp.enregistree = false; emp.clients = [];
+  if(fsReady()){
+    try{
+      var sn = await agencyDocRef(state.currentAgencyCode).get(), d = sn.exists ? sn.data() : {};
+      if(d.tarifEmporte){ emp.g = Object.assign(empGrilleDefaut(), JSON.parse(JSON.stringify(d.tarifEmporte))); emp.enregistree = true; }
+      emp.clients = (d.clients || []).filter(function(c){ return c.actif !== false || (emp.g.clients && emp.g.clients[c.code]); })
+        .slice().sort(function(a, b){ return String(a.nom||'').localeCompare(String(b.nom||''), 'fr'); });
+    }catch(e){ console.error('grille emporté', e); }
+  }
+  if(!emp.sel || (emp.sel !== '__modele' && !emp.clients.some(function(c){ return c.code === emp.sel; }))) emp.sel = '__modele';
+  empRendre();
+}
+function empRendre(){
+  var g = emp.g, sel = document.getElementById('empClient'); if(!sel) return;
+  sel.innerHTML = '<option value="__modele">— Modèle (grille de base) —</option>'+emp.clients.map(function(c){
+    return '<option value="'+escapeHtml(c.code)+'">'+escapeHtml((c.nom||c.code)+(g.clients[c.code] ? ' ✓' : ''))+'</option>'; }).join('');
+  sel.value = emp.sel;
+  document.getElementById('empFranchise').value = empNum(g.franchiseJours) === null ? 7 : g.franchiseJours;
+  var c = empGrilleCourante(), modele = emp.sel === '__modele', etat = document.getElementById('empEtat');
+  var nb = Object.keys(g.clients).length;
+  etat.textContent = (emp.enregistree ? 'Grille enregistrée pour ce dépôt'+(g.majLe ? ' — modifiée le '+new Date(g.majLe).toLocaleString('fr-FR')+(g.majPar ? ' par '+g.majPar : '') : '') : 'Pas encore enregistrée pour ce dépôt')+
+    ' · '+nb+' client(s) avec une grille. '+(modele ? 'Modèle : point de départ des grilles client, jamais utilisé pour facturer.' : (c ? 'Ce client a sa propre grille.' : '⚠ Ce client n\'a pas de grille : ses BL Emporté restent bloqués « CA manquant ».'));
+  var autres = Object.keys(g.clients).filter(function(k){ return k !== emp.sel; });
+  var o = '';
+  if(!modele && !c) o += '<button class="btn accent" id="empDepuisModele" style="width:auto;">Créer sa grille à partir du modèle</button>';
+  if(!modele && autres.length) o += '<select id="empCopierDe" style="padding:7px 9px;border:1px solid var(--line-strong);border-radius:8px;font-size:13.5px;"><option value="">Copier la grille d\'un autre client…</option>'+
+    autres.map(function(k){ var cl = emp.clients.find(function(x){ return x.code === k; }); return '<option value="'+escapeHtml(k)+'">'+escapeHtml(cl ? cl.nom : k)+'</option>'; }).join('')+'</select>';
+  if(modele || c) o += '<button class="btn ghost" id="empColle" style="width:auto;">📋 Coller depuis Excel</button><button class="btn ghost" id="empDerive" style="width:auto;" title="Magasin = Dépôt × 1,40 ; Stockage = 25 % du Dépôt">Recalculer Magasin (×1,40) et Stockage (25 %) depuis Dépôt</button>';
+  if(!modele && c) o += '<button class="btn ghost" id="empRetirer" style="width:auto;color:var(--danger);">Retirer la grille de ce client</button>';
+  document.getElementById('empOutils').innerHTML = o;
+  var box = document.getElementById('empTable');
+  if(!c){ box.innerHTML = ''; empSimuler(); return; }
+  var inp = function(col, i, v){ return '<input type="number" min="0" step="0.01" class="emp-p" data-col="'+col+'" data-i="'+i+'" value="'+(v === null || v === undefined ? '' : v)+'" style="width:100%;padding:5px 6px;border:1px solid var(--line-strong);border-radius:6px;font-size:13px;">'; };
+  var bornes = function(i, k, v){ return modele ? '<input type="number" min="0" step="1" class="emp-t" data-k="'+k+'" data-i="'+i+'" value="'+(v === null || v === undefined ? '' : v)+'" style="width:64px;padding:5px 6px;border:1px solid var(--line-strong);border-radius:6px;font-size:13px;">' : escapeHtml(String(v === null || v === undefined ? '…' : v)); };
+  box.innerHTML = '<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;font-size:13.5px;">Magasin : au-delà de 10 km, km supplémentaire à <input type="number" min="0" step="0.01" class="emp-km" value="'+(c.kmSup === null || c.kmSup === undefined ? '' : c.kmSup)+'" style="width:80px;padding:5px 6px;border:1px solid var(--line-strong);border-radius:6px;"> € HT</div>'+
+    '<div style="overflow:auto;border:1px solid var(--line);border-radius:9px;"><table style="border-collapse:collapse;width:100%;font-size:13px;"><thead><tr style="background:#fafaf7;">'+
+    '<th style="padding:7px 8px;text-align:left;">Tranche (kg)</th><th style="padding:7px 8px;">Dépôt</th><th style="padding:7px 8px;">Magasin ≤ 10 km</th><th style="padding:7px 8px;">Stockage / semaine</th>'+(modele ? '<th></th>' : '')+'</tr></thead><tbody>'+
+    g.tranches.map(function(t, i){
+      return '<tr><td style="padding:4px 8px;border-top:1px solid var(--line);white-space:nowrap;">'+bornes(i, 'de', t.de)+' à '+bornes(i, 'a', t.a)+'</td>'+
+        ['depot','magasin','stockage'].map(function(col){ return '<td style="padding:4px 6px;border-top:1px solid var(--line);">'+inp(col, i, (c[col]||[])[i])+'</td>'; }).join('')+
+        (modele ? '<td style="border-top:1px solid var(--line);"><button class="btn ghost emp-suppr" data-i="'+i+'" title="Supprimer la tranche (pour tous les clients)" style="width:34px;padding:4px 0;">🗑</button></td>' : '')+'</tr>';
+    }).join('')+'</tbody></table></div>'+
+    (modele ? '<div class="btn-row"><button class="btn ghost" id="empAjoutTranche" style="width:auto;padding:6px 10px;font-size:12.5px;">+ Ajouter une tranche (pour tous les clients)</button></div><p class="hint">Les tranches se modifient ici et valent pour tous les clients. Au-delà de la dernière tranche : sur devis (CA forcé sur le BL).</p>' : '');
+  empSimuler();
+}
+function empSimuler(){
+  var r = document.getElementById('empSimResult'); if(!r || !emp.g) return;
+  var g = emp.g, code = emp.sel, gg = g;
+  if(code === '__modele'){ gg = Object.assign({}, g, { clients: { __modele: g.modele } }); }
+  var x = empCalcul(gg, code, empNum(document.getElementById('empSimPoids').value), empNum(document.getElementById('empSimJours').value));
+  r.innerHTML = x.ok ? '<div style="font-size:15px;">À facturer : <strong>'+empFmt(x.montant)+' HT</strong></div><div class="sub">Tranche '+escapeHtml(x.tranche)+' : '+empFmt(x.base)+
+      (x.semaines > 0 ? ' + stockage '+x.semaines+' semaine(s) × '+empFmt(x.stockageUnit)+' = '+empFmt(x.stockage) : ' · stockage compris')+'</div>'
+    : '<div class="sub" style="color:#c0392b;font-weight:600;">⚠ '+escapeHtml(x.raison)+'</div>';
+}
+function empColonnes(){ var n = emp.g.tranches.length, a = []; for(var i = 0; i < n; i++) a.push(null); return a; }
+document.getElementById('tab-emporte').addEventListener('input', function(ev){
+  var t = ev.target, c = emp.g && empGrilleCourante();
+  if(t.classList.contains('emp-p') && c){ (c[t.getAttribute('data-col')] = c[t.getAttribute('data-col')] || [])[+t.getAttribute('data-i')] = empNum(t.value); empSimuler(); return; }
+  if(t.classList.contains('emp-km') && c){ c.kmSup = empNum(t.value); return; }
+  if(t.classList.contains('emp-t')){ emp.g.tranches[+t.getAttribute('data-i')][t.getAttribute('data-k')] = empNum(t.value); empSimuler(); return; }
+  if(t.id === 'empFranchise'){ emp.g.franchiseJours = empNum(t.value); empSimuler(); return; }
+  if(t.closest('#empSim')) empSimuler();
+});
+document.getElementById('tab-emporte').addEventListener('change', function(ev){
+  var t = ev.target;
+  if(t.id === 'empClient'){ emp.sel = t.value; document.getElementById('empColler').hidden = true; empRendre(); return; }
+  if(t.id === 'empCopierDe' && t.value){
+    if(empGrilleCourante() && !confirm('Remplacer les prix de ce client par ceux de la grille choisie ?')){ t.value = ''; return; }
+    emp.g.clients[emp.sel] = JSON.parse(JSON.stringify(emp.g.clients[t.value])); empRendre(); return; }
+});
+document.getElementById('tab-emporte').addEventListener('click', async function(ev){
+  var t = ev.target, msg = document.getElementById('empMsg'), g = emp.g;
+  if(t.id === 'empDepuisModele'){ g.clients[emp.sel] = JSON.parse(JSON.stringify(g.modele)); empRendre(); msg.textContent = 'Grille créée à partir du modèle : ajuste les prix puis enregistre.'; msg.style.color = ''; return; }
+  if(t.id === 'empRetirer'){ if(!confirm('Retirer la grille emporté de ce client ? Ses BL Emporté seront bloqués « CA manquant » jusqu\'à une nouvelle grille.')) return; delete g.clients[emp.sel]; empRendre(); msg.textContent = 'Grille retirée : clique sur « Enregistrer » pour valider.'; return; }
+  if(t.id === 'empDerive'){
+    var c = empGrilleCourante(); if(!c) return;
+    if(!confirm('Recalculer les colonnes Magasin (Dépôt × 1,40) et Stockage (25 % du Dépôt) pour toutes les tranches ?')) return;
+    c.magasin = c.magasin || []; c.stockage = c.stockage || [];
+    g.tranches.forEach(function(x, i){ var d = empNum((c.depot||[])[i]); if(d !== null){ c.magasin[i] = empR2(d * 1.4); c.stockage[i] = empR2(d * 0.25); } });
+    empRendre(); return; }
+  if(t.id === 'empColle'){ document.getElementById('empColler').hidden = false; document.getElementById('empCollerTxt').focus(); return; }
+  if(t.id === 'empCollerAnnuler'){ document.getElementById('empColler').hidden = true; return; }
+  if(t.id === 'empCollerOk'){
+    var c2 = empGrilleCourante(); if(!c2) return;
+    var lignes = document.getElementById('empCollerTxt').value.split(/\r?\n/), lus = [], km = null;
+    lignes.forEach(function(l){
+      var n = (l.match(/\d+(?:[.,]\d+)?/g) || []).map(empNum);
+      if(n.length >= 5) lus.push({ de:n[0], a:n[1], v:[n[2], n[3], n[4]] });
+      else if(n.length === 1 && /€/.test(l) && km === null) km = n[0];   // ligne « km supplémentaire 1,96 € »
+    });
+    if(!lus.length){ msg.textContent = '⚠ Aucune ligne reconnue (il faut : de, à, Dépôt, Magasin, Stockage).'; msg.style.color = 'var(--danger)'; return; }
+    var ok = 0, inconnues = [];
+    c2.depot = c2.depot || empColonnes(); c2.magasin = c2.magasin || empColonnes(); c2.stockage = c2.stockage || empColonnes();
+    lus.forEach(function(x){
+      var i = g.tranches.findIndex(function(tr){ return empNum(tr.de) === x.de && empNum(tr.a) === x.a; });
+      if(i < 0){ inconnues.push(x.de+'–'+x.a); return; }
+      c2.depot[i] = x.v[0]; c2.magasin[i] = x.v[1]; c2.stockage[i] = x.v[2]; ok++;
+    });
+    if(km !== null) c2.kmSup = km;
+    document.getElementById('empColler').hidden = true; empRendre();
+    msg.textContent = ok+' tranche(s) reprise(s)'+(km !== null ? ', km supplémentaire '+empFmt(km) : '')+(inconnues.length ? ' — ⚠ tranches absentes de la grille : '+inconnues.join(', ') : '')+'. Vérifie puis enregistre.';
+    msg.style.color = inconnues.length ? 'var(--danger)' : ''; return;
+  }
+  if(t.id === 'empAjoutTranche'){ var der = g.tranches[g.tranches.length-1]; g.tranches.push({ de: der && empNum(der.a) !== null ? empNum(der.a)+1 : null, a:null }); empRendre(); return; }
+  if(t.classList.contains('emp-suppr')){
+    var i = +t.getAttribute('data-i'); if(!confirm('Supprimer la tranche '+g.tranches[i].de+' à '+g.tranches[i].a+' kg pour TOUS les clients ?')) return;
+    g.tranches.splice(i, 1); [g.modele].concat(Object.keys(g.clients).map(function(k){ return g.clients[k]; })).forEach(function(c){ ['depot','magasin','stockage'].forEach(function(col){ if(Array.isArray(c[col])) c[col].splice(i, 1); }); });
+    empRendre(); return; }
+  if(t.id === 'empSave'){
+    var err = [];
+    g.tranches.forEach(function(tr, i){
+      if(empNum(tr.de) === null) err.push('tranche '+(i+1)+' : « de » manquant');
+      if(empNum(tr.a) === null && i < g.tranches.length-1) err.push('tranche '+(i+1)+' : « à » manquant');
+      if(empNum(tr.a) !== null && empNum(tr.a) < empNum(tr.de)) err.push('tranche '+(i+1)+' : « à » inférieur à « de »');
+      var s = g.tranches[i+1]; if(s && empNum(s.de) <= empNum(tr.a)) err.push('tranches '+(i+1)+' et '+(i+2)+' qui se chevauchent');
+    });
+    Object.keys(g.clients).forEach(function(k){ var c = g.clients[k], cl = emp.clients.find(function(x){ return x.code === k; }), vide = g.tranches.filter(function(tr, i){ return empNum((c.depot||[])[i]) === null; }).length;
+      if(vide) err.push((cl ? cl.nom : k)+' : '+vide+' prix Dépôt manquant(s)'); });
+    if(err.length){ msg.textContent = '⚠ '+err.join(' · '); msg.style.color = 'var(--danger)'; return; }
+    if(!fsReady()){ msg.textContent = '⚠ Base indisponible'; msg.style.color = 'var(--danger)'; return; }
+    var qui = ''; try{ var u = firebase.auth().currentUser; qui = (u && (u.displayName || u.email)) || ''; }catch(e){}
+    g.majLe = new Date().toISOString(); g.majPar = qui;
+    try{ await agencyDocRef(state.currentAgencyCode).update({ tarifEmporte: JSON.parse(JSON.stringify(g)) }); }   // update : remplace la grille entière (un client retiré disparaît vraiment)
+    catch(e){ console.error('grille emporté', e); msg.textContent = '⚠ Enregistrement refusé ('+((e && e.code)||'erreur')+')'; msg.style.color = 'var(--danger)'; return; }
+    msg.textContent = '✓ Grille emporté enregistrée : elle s\'applique aux BL Emporté dans la Préparation facturation (Gestion Livraisons).'; msg.style.color = 'var(--accent)';
+    banner('Grille emporté enregistrée'); await empCharger();
+  }
+});
+
 // ---------- navigation ----------
 Array.prototype.forEach.call(document.querySelectorAll('.tab-btn'), function(btn){
   btn.addEventListener('click', function(){
     var name = btn.getAttribute('data-tab');
-    ['calc','params','zones','fiche','lapeyre','frais'].forEach(function(t){
+    ['calc','params','zones','fiche','lapeyre','emporte','frais'].forEach(function(t){
       document.getElementById('tab-'+t).style.display = (t===name)?'block':'none';
     });
     if(name==='frais' && !fraisState.charge) fraisCharger();

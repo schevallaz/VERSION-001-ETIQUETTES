@@ -638,7 +638,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0085';
+var APP_VERSION = '2026.0086';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1576,13 +1576,55 @@ function factClientDuBL(b){
 }
 function factTarifAuto(b){
   var t = b.tarifLapeyre;
-  if(!t && b.type === 'emporte'){   // BL Emporté : forfait « Emporté dépôt » de la grille du client (Paramètres › Suppléments de facturation)
-    var cl = factClientDuBL(b), m = cl ? factMontantGrille(cl.code, 'emporte') : null;
-    return m === null ? null : { source: 'Grille client : emporté dépôt', montant: m, aCompleter: false };
+  if(!t && b.type === 'emporte'){   // BL Emporté : grille emporté du client par tranche de poids (Tarifs › Grille emporté)
+    var cl = factClientDuBL(b), recs = (b.commandes || []).map(function(c){ return c.receivedAt; }).filter(Boolean).sort();
+    var sortie = (b.livraison && b.livraison.le) || b.dateLivraisonPrevue, jours = recs.length ? empJoursEntre(recs[0], sortie) : null;
+    var x = empCalcul(state.base.tarifEmporte, cl ? cl.code : '', +b.poidsTotal || 0, jours);
+    if(!x.ok) return { source: 'Grille emporté', montant: null, aCompleter: true, raison: x.raison };
+    return { source: x.libelle+(jours === null ? ' (date de réception inconnue : stockage non compté)' : ''), montant: x.montant, aCompleter: false };
   }
   if(!t) return null;
   return { source: 'Tarif Lapeyre', montant: t.statut === 'ok' ? (+t.aFacturerHt || 0) : null, aCompleter: t.statut !== 'ok' };
 }
+// ==== BLOC PARTAGÉ « tarif emporté / réception SAV-expo » — identique dans tarifs.html et livraisons.html ====
+// Grille par tranche de poids, mêmes tranches pour tous les clients, prix propres à chaque client.
+// Colonnes : Dépôt (emporté dépôt), Magasin ≤ 10 km (+ km supplémentaire), Stockage à la semaine.
+// Stockage compris pendant franchiseJours après la réception ; au-delà, semaine indivisible au prix de la colonne Stockage.
+var EMP_TRANCHES_DEFAUT = [[0,10],[11,20],[21,30],[31,40],[41,50],[51,60],[61,70],[71,80],[81,90],[91,100],[101,110],[111,120],[121,130],[131,140],[141,150],[151,160],[161,170],[171,180],[181,190],[191,200],[201,250],[251,300],[301,350],[351,400],[401,450],[451,500],[501,550],[551,600],[601,650],[651,700],[701,750],[751,800]];
+var EMP_MODELE_DEFAUT = { depot:[5.3,6.63,8.28,10.35,12.94,16.17,20.22,25.27,31.59,36.89,42.19,47.49,52.79,58.09,63.39,68.69,73.99,79.29,84.59,89.89,103.14,116.39,129.64,142.89,156.14,169.39,182.64,195.89,209.14,222.39,235.64,248.89], magasin:[7.42,9.28,11.59,14.49,18.12,22.64,28.31,35.38,44.23,51.65,59.07,66.49,73.91,81.33,88.75,96.17,103.59,111.01,118.43,125.85,144.4,162.95,181.5,200.05,218.6,237.15,255.7,274.25,292.8,311.35,329.9,348.45], stockage:[1.33,1.66,2.07,2.59,3.23,4.04,5.05,6.32,7.9,9.22,10.55,11.87,13.2,14.52,15.85,17.17,18.5,19.82,21.15,22.47,25.79,29.1,32.41,35.72,39.04,42.35,45.66,48.97,52.29,55.6,58.91,62.22], kmSup:1.96 };
+function empGrilleDefaut(){ return { tranches: EMP_TRANCHES_DEFAUT.map(function(t){ return { de:t[0], a:t[1] }; }), modele: JSON.parse(JSON.stringify(EMP_MODELE_DEFAUT)), clients: {}, franchiseJours: 7 }; }
+function empNum(v){ if(v === null || v === undefined || v === '') return null; var n = parseFloat(String(v).replace(/\s|€/g, '').replace(',', '.')); return isNaN(n) ? null : n; }
+function empR2(n){ return Math.round((+n || 0) * 100 + 1e-9) / 100; }
+function empTrancheIndex(g, poids){
+  var t = (g && g.tranches) || [];
+  for(var i = 0; i < t.length; i++){ var a = empNum(t[i].a); if(a === null || poids <= a + 1e-9) return i; }
+  return -1;
+}
+function empJoursEntre(deIso, aIso){
+  var d = Date.parse(String(deIso || '').slice(0, 10)), a = Date.parse(String(aIso || '').slice(0, 10));
+  return (isNaN(d) || isNaN(a)) ? null : Math.max(0, Math.round((a - d) / 86400000));
+}
+// → { ok, montant, base, tranche, semaines, stockageUnit, stockage, libelle } ou { ok:false, raison }
+function empCalcul(g, clientCode, poids, joursStockage){
+  if(!g || !g.tranches) return { ok:false, raison:'grille emporté non enregistrée (Tarifs › Grille emporté)' };
+  var c = clientCode && g.clients && g.clients[clientCode];
+  if(!c) return { ok:false, raison:'pas de grille emporté pour ce client (Tarifs › Grille emporté)' };
+  poids = +poids || 0;
+  if(!(poids > 0)) return { ok:false, raison:'poids du BL à 0 kg' };
+  var i = empTrancheIndex(g, poids);
+  if(i < 0) return { ok:false, raison:'poids '+poids+' kg au-delà de la grille (sur devis)' };
+  var base = empNum((c.depot || [])[i]);
+  if(base === null) return { ok:false, raison:'prix Dépôt manquant pour la tranche '+g.tranches[i].de+'–'+g.tranches[i].a+' kg' };
+  var fr = empNum(g.franchiseJours); if(fr === null) fr = 7;
+  var sem = (joursStockage !== null && joursStockage !== undefined && joursStockage > fr) ? Math.ceil((joursStockage - fr) / 7 - 1e-9) : 0;
+  var su = empNum((c.stockage || [])[i]);
+  if(sem > 0 && su === null) return { ok:false, raison:'prix Stockage manquant pour la tranche '+g.tranches[i].de+'–'+g.tranches[i].a+' kg' };
+  var st = sem > 0 ? empR2(sem * su) : 0, tr = g.tranches[i].de+'–'+(empNum(g.tranches[i].a) === null ? '…' : g.tranches[i].a)+' kg';
+  return { ok:true, base:base, tranche:tr, semaines:sem, stockageUnit:su, stockage:st, montant:empR2(base + st),
+    libelle:'Grille emporté '+tr+(sem > 0 ? ' + stockage '+sem+' sem.' : '') };
+}
+// ==== fin du bloc partagé « tarif emporté » ====
+
 function factMontantGrille(clientCode, suppCode){
   var g = state.base.facturationGrille || {}, l = clientCode && g[clientCode];
   var v = l ? l[suppCode] : undefined;
@@ -1605,7 +1647,7 @@ function factCalcul(b){
   var base = null, source = '';
   if(ca !== null && ca > 0){ base = ca; source = 'CA forcé'; }
   else if(auto && auto.montant !== null){ base = auto.montant; source = auto.source; }
-  if(base === null) return { statut: 'bloque', raison: auto && auto.aCompleter ? 'Tarif automatique incomplet : CA forcé à saisir' : 'CA manquant' };
+  if(base === null) return { statut: 'bloque', raison: auto && auto.raison ? auto.raison+' : CA forcé à saisir' : auto && auto.aCompleter ? 'Tarif automatique incomplet : CA forcé à saisir' : 'CA manquant' };
   var ts = supps.reduce(function(s, x){ return s + (+x.montantHt || 0); }, 0);
   return { statut: 'ok', base: base, source: source, supplements: ts, totalHt: Math.round((base + ts)*100)/100,
     libelle: source+' '+factEur(base)+(ts ? ' + suppléments '+factEur(ts) : '') };
@@ -6207,6 +6249,7 @@ async function loadBaseForCollecte(){
       state.base.vehicules = d.vehicules || [];
       state.base.supplements = d.facturationSupplements || [];        // réglés dans Gestion Dépôt › Paramètres
       state.base.facturationGrille = d.facturationGrille || {};
+      state.base.tarifEmporte = d.tarifEmporte || null;                // Tarifs › Grille emporté (BL Emporté)
       state.base.derogationTypes = d.derogationTypes || [];
       state.base.itineraires = d.itineraires || {};
       state.base.seuilRetardDemarrage = (d.demarrageTournee && typeof d.demarrageTournee.seuilRetardMin === 'number') ? d.demarrageTournee.seuilRetardMin : 0;   // Gestion Dépôt › Paramètres › Tournées de livraisons

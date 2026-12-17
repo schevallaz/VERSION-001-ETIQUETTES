@@ -7312,7 +7312,7 @@ async function createBonLivraisonEmporteFromBP(numero){
     var l = bp.lignes[i], rec = await getReceptionRecord(l.commandeId), d = rec ? rec.data : {};
     poidsTotal += l.poids||0; nbColisTotal += l.colis||0;
     if(!clientCode && d.clientCode) clientCode = d.clientCode;
-    commandes.push({ id:l.commandeId, labelNumber:l.labelNumber, client:d.client||bp.contremarque, fournisseur:l.fournisseur, poids:l.poids, colis:l.colis, partiel:l.partiel, emplacement:l.emplacement });
+    commandes.push({ id:l.commandeId, labelNumber:l.labelNumber, client:d.client||bp.contremarque, fournisseur:l.fournisseur, poids:l.poids, colis:l.colis, partiel:l.partiel, emplacement:l.emplacement, receivedAt:d.receivedAt||'' });   // date de réception : stockage facturé au-delà de la franchise
     if(rec){ var idx = state.historyIndex.findIndex(function(x){ return x.id===l.commandeId; }); if(idx>=0) state.historyIndex[idx] = recordToIndexEntry(rec); }
   }
   var cmProfile = (state.base.contremarques||[]).find(function(c){ return c.id===bp.contremarqueId; }) || {};
@@ -14309,8 +14309,6 @@ async function renderFactSupplements(){
     var d = {};
     try{ if(fsReady()){ var sn = await configDocRef.get(); d = sn.exists ? sn.data() : {}; } }catch(e){ console.error('suppléments', e); }
     factParam = { supplements: JSON.parse(JSON.stringify(d.facturationSupplements || [])), grille: JSON.parse(JSON.stringify(d.facturationGrille || {})) };
-    // forfait des BL Emporté : montant par client, repris automatiquement par la facturation (enregistré avec le reste)
-    if(!factParam.supplements.some(function(x){ return x.code === 'emporte'; })) factParam.supplements.unshift({ code: 'emporte', libelle: 'Emporté dépôt (forfait du BL Emporté)', actif: true });
   }
   var admin = !!state.isAdmin, dis = admin ? '' : ' disabled';
   var champ = 'width:100%;padding:7px 9px;border:1px solid var(--line-strong);border-radius:8px;font-size:14px;background:#fff;font-family:inherit;';
@@ -15405,7 +15403,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0170';
+var APP_VERSION = '2026.0171';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
