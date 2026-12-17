@@ -1630,7 +1630,7 @@ function factTarifAuto(b){
   if(!t) return null;
   return { source: 'Tarif Lapeyre', montant: t.statut === 'ok' ? (+t.aFacturerHt || 0) : null, aCompleter: t.statut !== 'ok' };
 }
-// ==== BLOC PARTAGÉ « tarif emporté / réception SAV-expo » — identique dans tarifs.html et livraisons.html ====
+// ==== BLOC PARTAGÉ « tarif emporté / réception SAV-expo » — identique dans tarifs.html, livraisons.html et index.html ====
 // Grille par tranche de poids, mêmes tranches pour tous les clients, prix propres à chaque client.
 // Colonnes : Dépôt (emporté dépôt), Magasin ≤ 10 km (+ km supplémentaire), Stockage à la semaine.
 // Stockage compris pendant franchiseJours après la réception ; au-delà, semaine indivisible au prix de la colonne Stockage.
@@ -1668,7 +1668,7 @@ function empCalcul(g, clientCode, poids, joursStockage){
     libelle:'Grille emporté '+tr+(sem > 0 ? ' + stockage '+sem+' sem.' : '') };
 }
 // ==== fin du bloc partagé « tarif emporté » ====
-// ==== BLOC PARTAGÉ « grille cuisine » — identique dans tarifs.html et livraisons.html ====
+// ==== BLOC PARTAGÉ « grille cuisine » — identique dans tarifs.html, livraisons.html et index.html ====
 // Réception + livraison ou emporté de CUISINE (électroménager compris), de SALLE DE BAIN, de DRESSING ou d'ÉLECTROMÉNAGER (à la pièce). Tranches et zones A/B/C
 // identiques pour tous les clients d'une même famille, prix propres à chaque client. Au-delà de la dernière tranche,
 // on cumule les tranches (cuisine 1450 kg = P3 + P1 ; salle de bain 501 kg = P2 + P1, 650 kg = P2 + P2).
