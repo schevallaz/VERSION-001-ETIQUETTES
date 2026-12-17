@@ -175,6 +175,7 @@
     <button class="tab-btn" data-tab="lapeyre">Grille Lapeyre</button>
     <button class="tab-btn" data-tab="emporte">Grille emporté</button>
     <button class="tab-btn" data-tab="cuisine">Grilles par nature</button>
+    <button class="tab-btn" data-tab="fol">Fiche en ligne (client)</button>
     <button class="tab-btn" data-tab="frais">Tickets de frais</button>
   </nav>
 
@@ -370,6 +371,29 @@
       </div>
       <label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:0 0 10px;"><input type="checkbox" id="cuiSimNacelle" style="width:18px;height:18px;"> Livraison nacelle</label><div id="cuiSimElectroBox" style="display:none;"><label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:0 0 10px;"><input type="checkbox" id="cuiSimInstall" style="width:18px;height:18px;"> Avec installation</label><div class="field"><label for="cuiSimReprises">Reprises « 1 pour 1 »</label><input type="number" id="cuiSimReprises" min="0" step="1" value="0"></div><label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:0 0 10px;"><input type="checkbox" id="cuiSimAdv" style="width:18px;height:18px;"> CDE spéciale ad valorem</label><div class="field"><label for="cuiSimValeur">Valeur de la marchandise (€ HT)</label><input type="number" id="cuiSimValeur" min="0" step="0.01" value="1500"></div></div>
       <div id="cuiSimResult"></div>
+    </div>
+  </section>
+
+  <!-- ===== TAB: FICHE EN LIGNE D'UN CLIENT ===== -->
+  <section id="tab-fol" style="display:none;">
+    <div class="card">
+      <h2>Fiche en ligne d'un client</h2>
+      <p class="hint" style="margin:0 0 10px;">Réglages propres à un client pour sa fiche de livraison en ligne (anciennement dans la Fiche client détaillée de Gestion Dépôt). Ils ne changent pas ses grilles de facturation.</p>
+      <div class="field"><label for="folClient">Client</label><select id="folClient"></select></div>
+      <p class="hint" id="folEtat" style="margin:0 0 10px;font-weight:600;"></p>
+      <div id="folForm" style="display:none;">
+        <h3 style="font-size:14px;margin:6px 0;">Tarif standard de la fiche</h3>
+        <div class="field"><label for="folCoef">Coefficient de la grille tarifaire</label><input type="text" id="folCoef" inputmode="decimal" placeholder="1,00">
+          <div class="hint" style="margin-top:3px;">1,00 = aucun effet. 1,20 multiplie la grille standard (livraison, étages, options) par 1,2. Arrondi au centime.</div></div>
+        <div class="hint" style="margin:0 0 6px;">Prix des options propres à ce client : laisse vide pour appliquer le prix de la grille × le coefficient.</div>
+        <div class="row2"><div class="field"><label for="folOpt-optDeballage">Déballage (€ HT)</label><input type="text" id="folOpt-optDeballage" inputmode="decimal"></div><div class="field"><label for="folOpt-optRepriseEmballages">Reprise des emballages (€ HT)</label><input type="text" id="folOpt-optRepriseEmballages" inputmode="decimal"></div><div class="field"><label for="folOpt-optMontageSimple">Montage simple (€ HT)</label><input type="text" id="folOpt-optMontageSimple" inputmode="decimal"></div><div class="field"><label for="folOpt-optMiseEnPlace">Mise en place (€ HT)</label><input type="text" id="folOpt-optMiseEnPlace" inputmode="decimal"></div><div class="field"><label for="folOpt-optEvacuation">Évacuation ancien matériel (€ HT)</label><input type="text" id="folOpt-optEvacuation" inputmode="decimal"></div></div>
+        <h3 style="font-size:14px;margin:12px 0 6px;">Ad valorem de la fiche en ligne (zones A/B/C)</h3>
+        <div class="hint" style="margin:0 0 6px;">Pour les modèles réglés sur « Ad valorem » : pourcentage de la valeur TTC saisie par le client, selon la zone. Les trois zones ou aucune. À ne pas confondre avec la « commande spéciale ad valorem » de la grille électroménager.</div>
+        <div class="row2"><div class="field"><label for="folAdv-A">Zone A, 0 à 19 km (%)</label><input type="text" id="folAdv-A" inputmode="decimal"></div><div class="field"><label for="folAdv-B">Zone B, 20 à 39 km (%)</label><input type="text" id="folAdv-B" inputmode="decimal"></div></div>
+        <div class="field"><label for="folAdv-C">Zone C, 40 à 59 km (%)</label><input type="text" id="folAdv-C" inputmode="decimal"></div>
+        <div class="btn-row" style="margin-top:12px;"><button class="btn accent" id="folSave" style="width:100%;">Enregistrer et publier sur la fiche en ligne</button></div>
+      </div>
+      <div id="folMsg" style="margin-top:8px;font-size:12.5px;"></div>
     </div>
   </section>
 
@@ -582,7 +606,7 @@ var globalDocRef = null;
 function agencyDocRef(code){ return fsReady() ? db.collection('stls_depot').doc('agency_'+code) : null; }
 var fichesColRef = null;
 
-var APP_VERSION = '2026.0033';
+var APP_VERSION = '2026.0034';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1227,6 +1251,8 @@ async function startForAgency(code){
   await lapChargerGrilleTarifs();   // grille de facturation Lapeyre
   await empCharger();               // grille emporté dépôt / réception SAV-expo (par client)
   await cuiCharger();               // grille cuisine (livraison / emporté, par client)
+  await folCharger();               // réglages de fiche en ligne par client
+  ouvertureDepuisLien();            // tarifs.html?client=CODE (depuis la Fiche client détaillée)
   fichesColRef = agencyDocRef(code).collection('fiches');
   await loadFiches();
   renderFichesList();
@@ -2314,11 +2340,103 @@ async function tarifEditer(code){
   w.document.open(); w.document.write(html); w.document.close();
 }
 
+// ---------- Fiche en ligne d'un client : coefficient, prix des options, taux ad valorem (source unique, déplacée de la Fiche client détaillée) ----------
+// Enregistrés sur le client (document de l'agence : coefficientTarif, prixOptions, adValorem), puis publiés sur son lien de fiche en ligne
+// (stls_fiches_clients) avec les mêmes règles que Gestion Dépôt : coefficient ≠ 1, prix ≥ 0, ad valorem seulement si son modèle est réglé sur « Ad valorem ».
+var FOL_OPTIONS = [['optDeballage','Déballage'],['optRepriseEmballages','Reprise des emballages'],['optMontageSimple','Montage simple'],['optMiseEnPlace','Mise en place'],['optEvacuation','Évacuation ancien matériel']];
+var fol = { clients: [], sel: '', lien: null };
+function folNum(t){ var v = String(t == null ? '' : t).trim().replace(',', '.'); return v === '' ? NaN : Number(v); }
+function folFr(n){ return (typeof n === 'number' && isFinite(n)) ? String(n).replace('.', ',') : ''; }
+function folMsg(t, ok){ var e = document.getElementById('folMsg'); e.textContent = t || ''; e.style.color = ok ? 'var(--accent)' : 'var(--danger)'; }
+async function folCharger(){
+  var sel = document.getElementById('folClient'); if(!sel || !fsReady()) return;
+  try{ var sn = await agencyDocRef(state.currentAgencyCode).get(); var d = sn.exists ? sn.data() : {};
+    fol.clients = (d.clients || []).filter(function(c){ return c && c.code && c.actif !== false; }).sort(function(a, b){ return String(a.nom||'').localeCompare(String(b.nom||''), 'fr'); }); }
+  catch(e){ console.error('fiche en ligne', e); fol.clients = []; }
+  sel.innerHTML = '<option value="">— choisir un client —</option>'+fol.clients.map(function(c){ return '<option value="'+escapeHtml(c.code)+'">'+escapeHtml(c.nom||c.code)+' ('+escapeHtml(c.code)+')</option>'; }).join('');
+  if(fol.sel && fol.clients.some(function(c){ return c.code === fol.sel; })) sel.value = fol.sel; else fol.sel = '';
+  await folAfficher();
+}
+async function folAfficher(){
+  var c = fol.clients.find(function(x){ return x.code === fol.sel; }), box = document.getElementById('folForm'), et = document.getElementById('folEtat');
+  folMsg(''); box.style.display = c ? 'block' : 'none'; et.textContent = ''; fol.lien = null;
+  if(!c) return;
+  var admin = lsGet('access-is-admin') === '1';
+  var k = folNum(c.coefficientTarif); document.getElementById('folCoef').value = (k > 0 && isFinite(k)) ? folFr(k) : '';
+  FOL_OPTIONS.forEach(function(o){ var n = folNum(c.prixOptions && c.prixOptions[o[0]]); document.getElementById('folOpt-'+o[0]).value = (n >= 0 && isFinite(n)) ? folFr(n) : ''; });
+  ['A', 'B', 'C'].forEach(function(z){ var v = c.adValorem ? c.adValorem[z] : null; document.getElementById('folAdv-'+z).value = (typeof v === 'number' && v > 0) ? folFr(v) : ''; });
+  Array.prototype.forEach.call(box.querySelectorAll('input'), function(i){ i.disabled = !admin; });
+  document.getElementById('folSave').disabled = !admin;
+  et.textContent = 'Lecture du lien de fiche en ligne…';
+  try{ var ls = await db.collection('stls_fiches_clients').doc(state.currentAgencyCode+'_'+c.code).get(); fol.lien = ls.exists ? (ls.data() || {}) : null; }catch(e){ fol.lien = null; }
+  if(fol.sel !== c.code) return;
+  var mt = fol.lien && fol.lien.modeleParametres ? fol.lien.modeleParametres.modeTarif : '';
+  et.textContent = (fol.lien ? 'Lien de fiche en ligne '+(fol.lien.actif ? 'actif' : 'désactivé')+' · mode de tarif du modèle : '+(mt === 'grille' ? 'grilles du client' : (mt === 'adValorem' ? 'ad valorem' : 'tarif standard (coefficient et options s\'appliquent)')) : 'Ce client n\'a pas encore de lien de fiche en ligne : les réglages seront publiés quand il sera créé (Gestion Dépôt › Fiches en ligne).')+(admin ? '' : ' — modification réservée à l\'administrateur.');
+}
+function folLire(){
+  var t = document.getElementById('folCoef').value.trim(), r = { coef: '', po: {}, adv: null };
+  if(t !== ''){ if(!/^\d+([.,]\d{1,3})?$/.test(t) || folNum(t) < 0.1 || folNum(t) > 5) return { erreur: 'Coefficient invalide : un nombre entre 0,1 et 5 (exemple : 1,2).' }; r.coef = folNum(t); }
+  for(var i = 0; i < FOL_OPTIONS.length; i++){
+    var o = FOL_OPTIONS[i], v = document.getElementById('folOpt-'+o[0]).value.trim(); if(v === '') continue;
+    if(!/^\d+([.,]\d{1,2})?$/.test(v) || folNum(v) > 100000) return { erreur: 'Prix invalide pour « '+o[1]+' » (exemple : 12 ou 12,50).' };
+    r.po[o[0]] = folNum(v);
+  }
+  var av = ['A', 'B', 'C'].map(function(z){ return document.getElementById('folAdv-'+z).value.trim(); });
+  if(av.some(function(v){ return v !== ''; })){
+    var nums = av.map(folNum);
+    if(av.some(function(v){ return !/^\d+([.,]\d{1,3})?$/.test(v); }) || nums.some(function(n){ return !(n > 0 && n <= 100); })) return { erreur: 'Taux ad valorem : renseigne les trois zones avec un pourcentage entre 0,001 et 100, ou aucune.' };
+    r.adv = { A: nums[0], B: nums[1], C: nums[2] };
+  }
+  return r;
+}
+async function folEnregistrer(){
+  var code = fol.sel, r = folLire(); if(!code) return;
+  if(r.erreur){ folMsg('⚠ '+r.erreur); return; }
+  var btn = document.getElementById('folSave'); btn.disabled = true;
+  var ref = agencyDocRef(state.currentAgencyCode), qui = ''; try{ var u = firebase.auth().currentUser; qui = (u && (u.displayName || u.email)) || ''; }catch(e){}
+  try{
+    await db.runTransaction(async function(tx){
+      var sn = await tx.get(ref), d = sn.exists ? sn.data() : {}, cl = (d.clients || []).slice(), i = cl.findIndex(function(c){ return c && c.code === code; });
+      if(i < 0) throw new Error('client introuvable');
+      var c = Object.assign({}, cl[i]);
+      if(r.coef === '' ) delete c.coefficientTarif; else c.coefficientTarif = r.coef;
+      if(Object.keys(r.po).length) c.prixOptions = r.po; else delete c.prixOptions;
+      if(r.adv) c.adValorem = r.adv; else delete c.adValorem;
+      cl[i] = c; tx.update(ref, { clients: cl });
+    });
+  }catch(e){ console.error('fiche en ligne', e); folMsg('⚠ Enregistrement impossible ('+((e && (e.code || e.message)) || 'erreur')+')'); btn.disabled = false; return; }
+  var suite = '';
+  try{
+    var lref = db.collection('stls_fiches_clients').doc(state.currentAgencyCode+'_'+code), ls = await lref.get();
+    if(ls.exists){
+      var l = ls.data() || {}, del = firebase.firestore.FieldValue.delete(), maj = { majLe: new Date().toISOString(), majPar: qui };
+      maj.coefficient = (r.coef !== '' && r.coef !== 1) ? r.coef : del;
+      var po = {}; Object.keys(r.po).forEach(function(k){ po[k] = Math.round(r.po[k]*100)/100; });
+      maj.prixOptions = Object.keys(po).length ? po : del;
+      maj.adValorem = (r.adv && l.modeleParametres && l.modeleParametres.modeTarif === 'adValorem') ? r.adv : del;
+      await lref.update(maj); suite = ' Fiche en ligne du client mise à jour.';
+    }
+  }catch(e){ console.error('lien fiche', e); suite = ' ⚠ Lien de fiche en ligne non mis à jour (droits ou réseau) : réenregistre-le depuis Gestion Dépôt › Fiches en ligne.'; }
+  banner('Réglages de fiche en ligne enregistrés'); await folCharger(); folMsg('✓ Enregistré.'+suite, suite.indexOf('⚠') < 0);
+}
+document.getElementById('folClient').addEventListener('change', function(){ fol.sel = this.value; folAfficher(); });
+document.getElementById('folSave').addEventListener('click', folEnregistrer);
+// lien direct depuis la Fiche client détaillée : tarifs.html?client=CODE ouvre les grilles de ce client
+function ouvertureDepuisLien(){
+  var code = ''; try{ code = new URLSearchParams(location.search).get('client') || ''; }catch(e){}
+  if(!code || ouvertureDepuisLien.fait) return; ouvertureDepuisLien.fait = true;
+  var fs = document.getElementById('folClient');
+  if(fs && Array.prototype.some.call(fs.options, function(o){ return o.value === code; })){ fs.value = code; fol.sel = code; folAfficher(); }
+  var s = document.getElementById('cuiClient');
+  if(s && Array.prototype.some.call(s.options, function(o){ return o.value === code; })){ s.value = code; s.dispatchEvent(new Event('change', { bubbles: true })); }
+  var b = document.querySelector('.tab-btn[data-tab="cuisine"]'); if(b) b.click();
+}
+
 // ---------- navigation ----------
 Array.prototype.forEach.call(document.querySelectorAll('.tab-btn'), function(btn){
   btn.addEventListener('click', function(){
     var name = btn.getAttribute('data-tab');
-    ['calc','params','zones','fiche','lapeyre','emporte','cuisine','frais'].forEach(function(t){
+    ['calc','params','zones','fiche','lapeyre','emporte','cuisine','fol','frais'].forEach(function(t){
       document.getElementById('tab-'+t).style.display = (t===name)?'block':'none';
     });
     if(name==='frais' && !fraisState.charge) fraisCharger();

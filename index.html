@@ -962,6 +962,9 @@
       </div>
       <h2 style="margin-top:16px;font-size:15px;">Adresse et contact du site</h2>
       <div id="cli-profile-fields"></div>
+      <h2 style="margin-top:16px;font-size:15px;">💶 Tarif de ce client</h2>
+      <div id="cli-tarif-resume" style="padding:10px 12px;border:1px solid var(--line-strong);border-radius:9px;background:#fafaf7;font-size:13.5px;"></div>
+      <div id="cliTarifAncien" style="display:none;"><!-- réglages déplacés dans Tarifs › Fiche en ligne : gardés masqués pour compatibilité, plus enregistrés ici -->
       <h2 style="margin-top:16px;font-size:15px;">Fiche de livraison en ligne : tarif de ce client</h2>
       <p class="hint" style="margin:0 0 10px;">Ces réglages s'appliquent dans la fiche en ligne de ce client, sans modifier le module Tarifs. Ses jours d'ouverture se règlent plus haut (« Jours d'ouverture ») : la fiche ne propose que ces jours. Seul un administrateur peut les modifier.</p>
       <div class="field">
@@ -986,9 +989,11 @@
       <p class="hint" style="margin:0 0 10px;">Pour les modèles réglés sur « Ad valorem » : le prix est un pourcentage de la valeur TTC de la marchandise que le client saisit, selon la zone de livraison. Renseigne les trois taux, ou aucun. Au-delà de 59 km : taux de la zone C plus le prix du km fixé dans Paramètres › Tarif ad valorem. Aucun minimum. Seul un administrateur peut les modifier.</p>
       <div class="row2"><div class="field"><label for="cli-adv-A">Zone A, 0 à 19 km (%)</label><input type="text" id="cli-adv-A" inputmode="decimal"></div><div class="field"><label for="cli-adv-B">Zone B, 20 à 39 km (%)</label><input type="text" id="cli-adv-B" inputmode="decimal"></div></div>
       <div class="field"><label for="cli-adv-C">Zone C, 40 à 59 km (%)</label><input type="text" id="cli-adv-C" inputmode="decimal"></div>
+      </div>
       <h2 style="margin-top:16px;font-size:15px;">Produits proposés à ce client dans la fiche</h2>
       <p class="hint" style="margin:0 0 10px;">Affecte une ou plusieurs familles du catalogue (Paramètres › Familles et produits). Dans sa fiche en ligne, le client choisit ses produits avec une quantité : le nombre de colis, le poids total et le colis le plus lourd sont alors calculés. Sans famille affectée, il saisit le poids et les colis à la main. Pour ce client, tu peux désactiver un produit, changer son poids ou ajouter des produits propres. Seul un administrateur peut modifier.</p>
       <div id="cli-catalogue"></div>
+      <div id="cliGrilleAncienne" style="display:none;"><!-- import Excel déplacé dans Tarifs › Grilles par nature -->
       <h2 style="margin-top:16px;font-size:15px;">Grille de tarif du client (client dépôt)</h2>
       <p class="hint" style="margin:0 0 10px;">Importe la feuille « TARIF EN COURS » du fichier Excel du client : l'application la lit, tu contrôles ce qu'elle a compris, puis tu l'enregistres. Elle sert à la fiche en ligne des modèles réglés sur « Grille du client ». <b>Source unique : les grilles de Tarifs.</b> Dès que le client a ses 5 grilles dans Tarifs › Grilles par nature (bouton « Reprendre l'Excel déjà importé »), la fiche en ligne les utilise, avec les corrections et augmentations faites dans Tarifs ; cette grille Excel ne sert plus qu'à les remplir et pour l'enlèvement chez un fournisseur. Seul un administrateur peut enregistrer ou retirer la grille.</p>
       <div id="cli-grille-etat" class="hint" style="font-weight:600;margin:0 0 8px;"></div>
@@ -1003,6 +1008,7 @@
         <div class="row2"><div class="field"><label for="sim-etage">Étages</label><input type="text" id="sim-etage" inputmode="numeric"></div><div class="field"><label for="sim-pieces">Pièces (électroménager)</label><input type="text" id="sim-pieces" inputmode="numeric"></div></div>
         <div class="btn-row"><button type="button" class="btn ghost" id="btnSimuler" style="width:auto;">Calculer</button></div>
         <div id="sim-resultat" style="margin-top:6px;font-size:14px;"></div>
+      </div>
       </div>
       <div class="field" style="margin-top:12px;"><label for="cli-natureDefaut">Nature de marchandise habituelle (proposée à la réception)</label><select id="cli-natureDefaut"><option value="">— aucune —</option><option value="standard">Standard</option><option value="cuisine">Cuisine</option><option value="sdb">Salle de bain</option><option value="dressing">Dressing</option><option value="electro">Électroménager seul</option></select></div>
       <h2 style="margin-top:16px;font-size:15px;">Entreprise</h2>
@@ -1682,7 +1688,7 @@
     <div class="submodule-content" id="sub-parametres-advalorem" style="display:none;">
     <div class="card">
       <h2>％ Tarif ad valorem : réglage de l'agence</h2>
-      <p class="hint" style="margin:0 0 10px;">Pour les modèles réglés sur « Ad valorem » : au-delà de 59 km, le prix est celui de la zone C plus ce prix pour chaque kilomètre au-delà de 59. Les taux de chaque zone se règlent client par client, dans Fiche client détaillée. Sans prix du km, la fiche passe sur devis au-delà de 59 km.</p>
+      <p class="hint" style="margin:0 0 10px;">Pour les modèles réglés sur « Ad valorem » : au-delà de 59 km, le prix est celui de la zone C plus ce prix pour chaque kilomètre au-delà de 59. Les taux de chaque zone se règlent client par client, dans Tarifs › Fiche en ligne. Sans prix du km, la fiche passe sur devis au-delà de 59 km.</p>
       <div class="field"><label for="advKm">Prix du km supplémentaire au-delà de 59 km (€ HT)</label><input type="text" id="advKm" inputmode="decimal" placeholder="Exemple : 0,80"></div>
       <div id="advKmMsg" style="margin:6px 0;font-size:13px;font-weight:600;"></div>
       <div class="btn-row"><button class="btn primary" id="btnAdvKmSave" style="width:auto;">Enregistrer</button></div>
@@ -3663,11 +3669,30 @@ function lireReglagesTarifClient(){
 }
 function afficherReglagesTarifClient(c){
   afficherGrilleClient(c);
+  afficherResumeTarifClient(c);
   afficherCatalogueClient(c);
   var admin = !!state.isAdmin, k = c ? nombreFr(c.coefficientTarif) : NaN, co = document.getElementById('cli-coefficientTarif');
   co.value = (k > 0 && isFinite(k)) ? String(k).replace('.', ',') : ''; co.disabled = !admin;
   OPTIONS_TARIF_CLIENT.forEach(function(o){ var n = c ? nombreFr(c.prixOptions && c.prixOptions[o[0]]) : NaN, e = document.getElementById('cli-prixOpt-'+o[0]); e.value = (n >= 0 && isFinite(n)) ? String(n).replace('.', ',') : ''; e.disabled = !admin; });
   ['A', 'B', 'C'].forEach(function(z){ var e = document.getElementById('cli-adv-'+z), v = c && c.adValorem ? c.adValorem[z] : null; e.value = (typeof v === 'number' && v > 0) ? String(v).replace('.', ',') : ''; e.disabled = !admin; });
+}
+// ---- résumé du tarif d'un client : tout se règle dans le module Tarifs (source unique) ----
+var TARIF_GRILLES_RESUME = [['tarifEmporte','Emporté / SAV'],['tarifCuisine','Cuisine'],['tarifSdb','Salle de bain'],['tarifDressing','Dressing'],['tarifElectro','Électroménager']];
+async function afficherResumeTarifClient(c){
+  var el = document.getElementById('cli-tarif-resume'); if(!el) return;
+  if(!c){ el.innerHTML = '<span class="hint">Choisis un client.</span>'; return; }
+  el.innerHTML = '<span class="hint">Lecture des grilles…</span>';
+  var ad = {}; try{ if(fsReady() && configDocRef){ var sn = await configDocRef.get(); ad = sn.exists ? sn.data() : {}; } }catch(e){ console.error('résumé tarif', e); }
+  if(clientFicheCourant() !== c) return;
+  var gr = TARIF_GRILLES_RESUME.filter(function(x){ return ad[x[0]] && ad[x[0]].clients && ad[x[0]].clients[c.code]; }).map(function(x){ return x[1]; });
+  var k = nombreFr(c.coefficientTarif), np = c.prixOptions ? Object.keys(c.prixOptions).length : 0, fol = [];
+  if(k > 0 && isFinite(k) && k !== 1) fol.push('coefficient '+String(k).replace('.', ','));
+  if(np) fol.push(np+' prix d\'option propre'+(np > 1 ? 's' : ''));
+  if(adValoremValideClient(c)) fol.push('ad valorem A '+String(c.adValorem.A).replace('.', ',')+' % · B '+String(c.adValorem.B).replace('.', ',')+' % · C '+String(c.adValorem.C).replace('.', ',')+' %');
+  el.innerHTML = '<div><strong>Grilles :</strong> '+(gr.length ? escapeHtml(gr.join(' · ')) : '<span style="color:var(--danger);font-weight:600;">aucune grille — ses BL ne seront pas valorisés</span>')+'</div>'+
+    '<div style="margin-top:4px;"><strong>Fiche en ligne :</strong> '+(fol.length ? escapeHtml(fol.join(' ; ')) : 'tarif standard, sans réglage propre')+'</div>'+
+    '<div class="hint" style="margin:6px 0 8px;">Le tarif d\'un client se crée et se modifie uniquement dans le module Tarifs (grilles, import Excel, fiche en ligne, édition du tarif avec les CGV).</div>'+
+    '<a class="btn primary" style="width:auto;display:inline-block;text-decoration:none;" href="tarifs.html?client='+encodeURIComponent(c.code)+'" target="_blank" rel="noopener">💶 Ouvrir son tarif dans Tarifs</a>';
 }
 function reglagesLienHtml(c){
   if(c.code===CODE_LIEN_GENERAL) return '';   // le lien général n'a pas de fiche client : ni coefficient, ni prix, ni jours propres
@@ -3680,7 +3705,7 @@ function reglagesLienHtml(c){
   if(l.coefficient) p.push('coefficient ×'+String(l.coefficient).replace('.', ','));
   var np = l.prixOptions ? Object.keys(l.prixOptions).length : 0; if(np) p.push(np+' prix d\'option propre'+(np > 1 ? 's' : ''));
   if(Array.isArray(l.joursOuverture) && l.joursOuverture.length) p.push('jours : '+l.joursOuverture.join(', '));
-  return '<div class="hint" style="margin:2px 0 8px;">Réglages de la fiche : '+(p.length ? '<strong>'+escapeHtml(p.join(' · '))+'</strong>' : 'aucun (grille de Tarifs, tous les jours)')+'. À régler dans Fiche client détaillée.</div>'+(sansTaux ? '<div class="hint" style="margin:0 0 8px;color:var(--danger);font-weight:600;">⚠ Le mode « ad valorem » est activé sur ce modèle, mais les trois taux de ce client ne sont pas renseignés dans sa fiche client : la fiche reste au tarif du module Tarifs.</div>' : '')+(sansGrille ? '<div class="hint" style="margin:0 0 8px;color:var(--danger);font-weight:600;">⚠ Le mode « grille du client » est activé sur ce modèle, mais aucune grille n’est importée sur la fiche de ce client : la fiche reste au tarif du module Tarifs (et les prestations sans ligne passent sur devis).</div>' : '')+(manque ? '<div class="hint" style="margin:0 0 8px;color:var(--danger);font-weight:600;">⚠ L’enlèvement au magasin du client est activé sur ce modèle, mais l’adresse de ce client est incomplète : à compléter dans Fiche client détaillée (adresse, code postal, ville). En attendant, la fiche reste celle d’un enlèvement classique.</div>' : '');
+  return '<div class="hint" style="margin:2px 0 8px;">Réglages de la fiche : '+(p.length ? '<strong>'+escapeHtml(p.join(' · '))+'</strong>' : 'aucun (grille de Tarifs, tous les jours)')+'. Coefficient, options et ad valorem : Tarifs › Fiche en ligne ; jours d\'ouverture : Fiche client détaillée.</div>'+(sansTaux ? '<div class="hint" style="margin:0 0 8px;color:var(--danger);font-weight:600;">⚠ Le mode « ad valorem » est activé sur ce modèle, mais les trois taux de ce client ne sont pas renseignés dans Tarifs › Fiche en ligne : la fiche reste au tarif du module Tarifs.</div>' : '')+(sansGrille ? '<div class="hint" style="margin:0 0 8px;color:var(--danger);font-weight:600;">⚠ Le mode « grille du client » est activé sur ce modèle, mais ce client n’a pas ses grilles dans Tarifs (ni d’Excel importé) : la fiche reste au tarif du module Tarifs (et les prestations sans ligne passent sur devis).</div>' : '')+(manque ? '<div class="hint" style="margin:0 0 8px;color:var(--danger);font-weight:600;">⚠ L’enlèvement au magasin du client est activé sur ce modèle, mais l’adresse de ce client est incomplète : à compléter dans Fiche client détaillée (adresse, code postal, ville). En attendant, la fiche reste celle d’un enlèvement classique.</div>' : '');
 }
 
 
@@ -5289,7 +5314,7 @@ document.getElementById('btnSaveClientFiche').addEventListener('click', async fu
   var c = state.base.clients[parseInt(sel.value,10)];
   if(!c){ msg.textContent = 'Client introuvable'; msg.style.color='var(--danger)'; return; }
   var rg = null;
-  if(state.isAdmin){ rg = lireReglagesTarifClient(); if(!rg.ok){ msg.textContent = '⚠ '+rg.erreur; msg.style.color='var(--danger)'; return; } }   // validé avant de toucher à la fiche
+  // coefficient, prix d'options et taux ad valorem : gérés dans Tarifs › Fiche en ligne (source unique), plus enregistrés ici
   var cg = null;
   if(state.isAdmin){ cg = lireCatalogueEdition(); if(!cg.ok){ msg.textContent = '⚠ '+cg.erreur; msg.style.color='var(--danger)'; return; } }   // validé avant de toucher à la fiche
   var profile = collectProfileFields('cli');
@@ -15808,7 +15833,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0179';
+var APP_VERSION = '2026.0180';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
