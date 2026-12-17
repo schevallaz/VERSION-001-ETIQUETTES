@@ -582,7 +582,7 @@ var globalDocRef = null;
 function agencyDocRef(code){ return fsReady() ? db.collection('stls_depot').doc('agency_'+code) : null; }
 var fichesColRef = null;
 
-var APP_VERSION = '2026.0032';
+var APP_VERSION = '2026.0033';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1633,6 +1633,7 @@ function empRendre(){
   if(!modele && autres.length) o += '<select id="empCopierDe" style="padding:7px 9px;border:1px solid var(--line-strong);border-radius:8px;font-size:13.5px;"><option value="">Copier la grille d\'un autre client…</option>'+
     autres.map(function(k){ var cl = emp.clients.find(function(x){ return x.code === k; }); return '<option value="'+escapeHtml(k)+'">'+escapeHtml(cl ? cl.nom : k)+'</option>'; }).join('')+'</select>';
   if(modele || c) o += '<button class="btn ghost" id="empColle" style="width:auto;">📋 Coller depuis Excel</button><button class="btn ghost" id="empDerive" style="width:auto;" title="Magasin = Dépôt × 1,40 ; Stockage = 25 % du Dépôt">Recalculer Magasin (×1,40) et Stockage (25 %) depuis Dépôt</button>';
+  if(!modele) o += '<button class="btn accent" id="empEditer" style="width:auto;" title="Document imprimable (PDF) de toutes les grilles du client, CGV en dernière page">🖨️ Éditer le tarif du client</button>';
   if(modele || c) o += augHtml('empAug');
   if(!modele && c) o += '<button class="btn ghost" id="empRetirer" style="width:auto;color:var(--danger);">Retirer la grille de ce client</button>';
   document.getElementById('empOutils').innerHTML = o;
@@ -1678,6 +1679,7 @@ document.getElementById('tab-emporte').addEventListener('change', function(ev){
 });
 document.getElementById('tab-emporte').addEventListener('click', async function(ev){
   var t = ev.target, msg = document.getElementById('empMsg'), g = emp.g;
+  if(t.id === 'empEditer'){ await tarifEditer(emp.sel); return; }
   if(t.getAttribute('data-aug') === 'empAug'){
     var ca = empGrilleCourante(), pa = ca ? augLirePct('empAug') : null; if(pa === null) return;
     var nom = emp.sel === '__modele' ? 'modèle' : ((emp.clients.find(function(x){ return x.code === emp.sel; }) || {}).nom || emp.sel);
@@ -1899,6 +1901,7 @@ function cuiRendre(){
   if(!modele && !c) o += '<button class="btn accent" id="cuiDepuisModele" style="width:auto;">Créer sa grille à partir du modèle</button>';
   if(!modele && autres.length) o += '<select id="cuiCopierDe" style="padding:7px 9px;border:1px solid var(--line-strong);border-radius:8px;font-size:13.5px;"><option value="">Copier la grille d\'un autre client…</option>'+
     autres.map(function(k){ var cl = cui.clients.find(function(x){ return x.code === k; }); return '<option value="'+escapeHtml(k)+'">'+escapeHtml(cl ? cl.nom : k)+'</option>'; }).join('')+'</select>';
+  if(!modele) o += '<button class="btn accent" id="cuiEditer" style="width:auto;" title="Document imprimable (PDF) de toutes les grilles du client, CGV en dernière page">🖨️ Éditer le tarif du client</button>';
   if(c) o += augHtml('cuiAug');
   if(!modele && c) o += '<button class="btn ghost" id="cuiRetirer" style="width:auto;color:var(--danger);">Retirer la grille de ce client</button>';
   document.getElementById('cuiOutils').innerHTML = o;
@@ -1977,6 +1980,7 @@ document.getElementById('tab-cuisine').addEventListener('click', async function(
   if(t.id === 'impAnnuler'){ impPret = null; document.getElementById('impControle').innerHTML = ''; return; }
   var bf = t.closest('[data-cui-fam]');
   if(bf){ cui.fam = bf.getAttribute('data-cui-fam'); if(cui.sel !== '__modele' && !cui.clients.some(function(c){ return c.code === cui.sel; })) cui.sel = '__modele'; document.getElementById('cuiMsg').textContent = ''; cuiRendre(); return; }
+  if(t.id === 'cuiEditer'){ await tarifEditer(cui.sel); return; }
   if(t.getAttribute('data-aug') === 'cuiAug'){
     var ca = cuiCourante(), pa = ca ? augLirePct('cuiAug') : null; if(pa === null) return;
     var nom = (cui.sel === '__modele' ? 'modèle' : ((cui.clients.find(function(x){ return x.code === cui.sel; }) || {}).nom || cui.sel)), fn = cuiFam(cui.fam).nom.toLowerCase();
@@ -2224,6 +2228,91 @@ async function pubRepublier(codes){
   return { n:n, err:err };
 }
 function pubMsgSuite(el, r){ if(!el || !r) return; if(r.n) el.textContent += ' Fiche en ligne mise à jour pour '+r.n+' client(s).'; if(r.err) el.textContent += ' ⚠ '+r.err+' lien(s) client non mis à jour (droits ou réseau) : réenregistre la fiche client dans Gestion Dépôt.'; }
+
+// ==== BLOC PARTAGÉ « CGV » — identique dans index.html et tarifs.html ====
+// Texte par défaut des conditions générales de vente ; le texte en service est celui enregistré dans Paramètres › Réglementation (document de l'agence, champ cgv).
+var CGV_DEFAUT = "CONDITIONS GÉNÉRALES DE VENTE – PROFESSIONNELS\nSOCIETE DE TRANSPORT LIVRAISON ET STOCKAGE – STLS\nEURL au capital de 5 000 €\n938 chemin du Grand Rayol – 83470 SAINT-MAXIMIN-LA-SAINTE-BAUME\nRCS Draguignan : 790 485 247 – SIRET : 790 485 247 00031\nTVA : FR44 790 485 247\nTél : 06 58 30 16 87 – Email : s.chevallaz@stls.fr\n\nARTICLE 1 – OBJET - Les présentes conditions générales régissent les prestations de transport, livraison, manutention, montage de mobilier, transfert de mobilier, réception et stockage de marchandises réalisées par STLS.\nARTICLE 2 – ACCEPTATION - Toute commande, ordre de transport ou remise de marchandises implique l’acceptation des présentes CGV, qui prévalent sur tout document du donneur d’ordre.\nARTICLE 3 – NATURE DES PRESTATIONS - STLS intervient comme transporteur routier léger, prestataire logistique et prestataire de montage mobilier. Les transferts de mobilier incluent manutention, transport et protection par couvertures ou emballages techniques.\nARTICLE 4 – RÉCEPTION DES MARCHANDISES - Les marchandises sont contrôlées visuellement à réception. Toute anomalie apparente est signalée. Sans réserve, elles sont réputées reçues en bon état apparent.\nARTICLE 5 – STOCKAGE - Les marchandises sont stockées dans des conditions normales d’entreposage. Le stockage est facturé selon la grille tarifaire remise au donneur d’ordre.\nARTICLE 6 – COMMANDES - Chaque prestation est réalisée sur la base d’un ordre de transport, d’un planning validé ou d’un bon de livraison.\nARTICLE 7 – OBLIGATIONS DU DONNEUR D’ORDRE - Le donneur d’ordre doit fournir des informations exactes, signaler les objets fragiles et garantir les accès.\nARTICLE 8 – LIVRAISON CLIENT FINAL - En cas d’absence du client final, d’accès impossible ou de refus de livraison, la prestation reste due et un nouveau passage sera facturé.\nARTICLE 9 – MONTAGE - Le montage est limité aux opérations prévues dans la grille tarifaire. Aucun travaux électrique, gaz, plomberie ou structurel n’est réalisé.\nARTICLE 10 – DÉLAIS - Les délais sont indicatifs. Aucune indemnité ne pourra être réclamée pour retard ou perte d’exploitation.\nARTICLE 11 – RESPONSABILITÉ - La responsabilité de STLS est limitée à 33 € par kilogramme, avec un maximum de 1 000 € par colis. Les dommages indirects sont exclus.\nARTICLE 12 – RÉSERVES - Les réserves doivent être inscrites précisément sur le document de livraison et confirmées sous 48 heures.\nARTICLE 13 – ASSURANCE - Sans déclaration de valeur, les plafonds d’indemnisation s’appliquent. Une assurance complémentaire peut être souscrite.\nARTICLE 14 – TARIFS - Les prestations sont facturées selon la grille tarifaire remise au donneur d’ordre ou les devis validés.\nARTICLE 15 – PAIEMENT - Paiement comptant ou sous 30 jours maximum. Retard : pénalités 3x taux légal + indemnité forfaitaire de 40 €.\nARTICLE 16 – DROIT DE RÉTENTION - STLS dispose d’un droit de rétention sur les marchandises en cas d’impayé.\nARTICLE 17 – PARTENARIAT ET RÉSILIATION - En cas de manquement aux règles ou aux présentes conditions, un avertissement écrit sera adressé. Si les manquements persistent, chaque partie pourra mettre fin à la relation à tout moment par simple notification écrite.\nARTICLE 18 – FORCE MAJEURE - Aucune responsabilité en cas d’événement extérieur, imprévisible et irrésistible.\nARTICLE 19 – LITIGES - Tribunaux du ressort du siège social de STLS.";
+// mise en page : les lignes avant le premier « ARTICLE » forment l'en-tête ; chaque ligne « ARTICLE n – TITRE - texte » devient un article
+function cgvVersHtml(texte, esc){
+  var lignes = String(texte || CGV_DEFAUT).split(/\r?\n/).map(function(l){ return l.trim(); }), tete = [], arts = [], cur = null;
+  lignes.forEach(function(l){
+    if(/^ARTICLE\s+\d+/i.test(l)){ var m = /^(ARTICLE\s+\d+\s*[–-]\s*[^-–]*?)\s*[-–]\s*(.*)$/i.exec(l); cur = m ? { t: m[1].trim(), c: m[2].trim() } : { t: l, c: '' }; arts.push(cur); }
+    else if(!l) return; else if(cur) cur.c += (cur.c ? ' ' : '')+l; else tete.push(l);
+  });
+  return '<div class="cgv-tete">'+tete.map(function(l, i){ return i === 0 ? '<h2>'+esc(l)+'</h2>' : '<div>'+esc(l)+'</div>'; }).join('')+'</div>'+
+    '<div class="cgv-arts">'+arts.map(function(a){ return '<p><b>'+esc(a.t)+'</b>'+(a.c ? ' – '+esc(a.c) : '')+'</p>'; }).join('')+'</div>';
+}
+// ==== fin du bloc partagé « CGV » ====
+// ---------- « Éditer le tarif » d'un client : document imprimable (PDF) de toutes ses grilles, CGV en dernière page ----------
+function edEsc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]; }); }
+function edEur(v){ var n = parseFloat(v); return isNaN(n) ? '—' : n.toLocaleString('fr-FR', { minimumFractionDigits:2, maximumFractionDigits:2 })+' €'; }
+async function tarifEditer(code){
+  var cl = (cui.clients || []).find(function(c){ return c.code === code; }) || (emp.clients || []).find(function(c){ return c.code === code; });
+  if(!cl){ alert('Choisis d\'abord un client.'); return; }
+  var w = window.open('', '_blank'); if(!w){ alert('Fenêtre bloquée par le navigateur : autorise les fenêtres pour ce site.'); return; }
+  w.document.write('<p style="font-family:Arial">Préparation du tarif…</p>');
+  var cgv = '';
+  try{ var sn = await agencyDocRef(state.currentAgencyCode).get(); var d = sn.exists ? sn.data() : {}; cgv = (d.cgv && d.cgv.texte) || ''; }catch(e){ console.error('CGV', e); }
+  var tbl = function(tete, lignes){ return '<table><thead><tr>'+tete.map(function(h){ return '<th>'+edEsc(h)+'</th>'; }).join('')+'</tr></thead><tbody>'+lignes.map(function(l){ return '<tr>'+l.map(function(c, i){ return i === 0 ? '<td class="k">'+edEsc(c)+'</td>' : '<td>'+edEsc(c)+'</td>'; }).join('')+'</tr>'; }).join('')+'</tbody></table>'; };
+  var Zt = CUI_ZONES.map(function(z){ return 'Zone '+z.nom+' · '+z.de+' à '+z.a+' km'; });
+  var sections = [], n = 0;
+  // emporté / réception SAV-expo / dépôt au magasin
+  var ge = emp.g, ce = ge && ge.clients && ge.clients[code];
+  if(ce){
+    n++;
+    var fr = empNum(ge.franchiseJours); if(fr === null) fr = 7;
+    sections.push('<h2>'+n+'. Réception pour SAV / expo — emporté dépôt / dépôt au magasin</h2>'+
+      tbl(['Tranche de poids', 'Emporté dépôt', 'Dépôt au magasin (≤ 10 km)', 'Stockage à la semaine'], ge.tranches.map(function(t, i){ return [t.de+' à '+(empNum(t.a) === null ? '…' : t.a)+' kg', edEur((ce.depot||[])[i]), edEur((ce.magasin||[])[i]), edEur((ce.stockage||[])[i])]; }))+
+      '<p class="note">Dépôt au magasin : au-delà de 10 km, '+edEur(ce.kmSup)+' par km supplémentaire. Stockage compris pendant '+fr+' jours après la réception ; au-delà, facturation à la semaine indivisible.</p>');
+  }
+  // familles par poids : cuisine, salle de bain, dressing
+  ['cuisine', 'sdb', 'dressing'].forEach(function(f){
+    var F = cuiFam(f), g = cui.grilles[f], c = g && g.clients && g.clients[code]; if(!c) return;
+    n++; var TR = F.tranches, tt = TR.map(function(t){ return t.nom+' · '+t.de+' à '+t.a+' kg'; });
+    var h = '<h2>'+n+'. Réception et livraison de '+edEsc(F.nom.toLowerCase())+(f === 'cuisine' ? ' (appareils électroménagers compris)' : '')+'</h2>'+
+      tbl(['Livraison'].concat(tt).concat(F.supAP ? ['Supplément par article réfrigérateur américain / piano'] : []),
+        CUI_ZONES.map(function(z, zi){ return [Zt[zi]].concat(TR.map(function(t, ti){ return edEur(((c.liv||[])[zi]||[])[ti]); })).concat(F.supAP ? [edEur((c.supAP||[])[zi])] : []); }))+
+      '<p class="note">Calcul km : itinéraire le plus rapide, arrondi au km supérieur. Au-delà de 60 km : tarif zone C + '+edEur(c.kmSup)+' par km supplémentaire. Supplément étage : '+edEur(c.etage)+' par étage. Livraison nacelle jusqu\'à '+CUI_NACELLE_ETAGES_MAX+' étages (prévisite STLS obligatoire) : '+edEur(c.nacelle)+' ; au-delà : sur devis. Débarras de '+edEsc(F.ancien)+' : sur devis.</p>'+
+      tbl(['Stockage livraison'].concat(tt), [['Par semaine, au-delà de 2 semaines après la semaine de réception'].concat(TR.map(function(t, ti){ return edEur((c.stockLiv||[])[ti]); }))])+
+      '<h3>Réception et emporté de '+edEsc(F.nom.toLowerCase())+(f === 'cuisine' ? ' par le client ou le poseur' : '')+'</h3>'+
+      tbl([''].concat(tt), [['Enlèvement au plus tard à la fin de la semaine suivant la réception'].concat(TR.map(function(t, ti){ return edEur((c.emp||[])[ti]); })), ['Stockage au-delà de la période prévue, à la semaine indivisible'].concat(TR.map(function(t, ti){ return edEur((c.stockEmp||[])[ti]); }))])+
+      '<p class="note">Au-delà de '+TR[TR.length-1].a+' kg, les tranches de poids se cumulent (ex. '+(f === 'sdb' ? '501 kg = P2 + P1 ; 650 kg = P2 + P2' : '1 450 kg = P3 + P1 ; 1 900 kg = P3 + P2')+'), y compris pour le stockage et l\'emporté.</p>';
+    sections.push(h);
+  });
+  // électroménager à la pièce
+  var gl = cui.grilles.electro, cl2 = gl && gl.clients && gl.clients[code];
+  if(cl2){
+    n++; var lig = function(col){ return CUI_ZONES.map(function(z, zi){ var r = (cl2[col]||[])[zi] || []; return [Zt[zi], edEur(r[0]), edEur(r[1]), edEur(r[2])]; }); };
+    var tx = cuiNum(cl2.adValoremPct); if(tx === null) tx = 4;
+    sections.push('<h2>'+n+'. Réception et livraison d\'électroménager</h2>'+
+      '<h3>Sans installation</h3>'+tbl(['', 'La 1re pièce', 'Par pièce supplémentaire', 'Supplément par article réfrigérateur américain / piano'], lig('livSans'))+
+      '<h3>Avec installation (hors appareils intégrables)</h3>'+tbl(['', 'La 1re pièce', 'Par pièce supplémentaire', 'Supplément par article réfrigérateur américain / piano'], lig('livAvec'))+
+      '<p class="note">Calcul km : itinéraire le plus rapide, arrondi au km supérieur. Au-delà de 60 km : tarif zone C + '+edEur(cl2.kmSup)+' par km supplémentaire. Supplément étage : '+edEur(cl2.etage)+' par étage. Reprise « 1 pour 1 » : forfait '+edEur(cl2.reprise)+'. Livraison nacelle jusqu\'à '+CUI_NACELLE_ETAGES_MAX+' étages (prévisite STLS obligatoire) : '+edEur(cl2.nacelle)+' ; au-delà : sur devis. Commande spéciale ad valorem : '+String(tx).replace('.', ',')+' % de la valeur HT de la marchandise.</p>'+
+      tbl(['Stockage livraison', 'Par pièce'], [['Par semaine, au-delà de 2 semaines après la semaine de réception', edEur(cl2.stockPiece)]])+
+      '<h3>Réception et emporté d\'électroménager</h3>'+tbl(['', 'La 1re pièce', 'Par pièce supplémentaire'], [['Enlèvement au plus tard à la fin de la semaine suivant la réception', edEur((cl2.emp||[])[0]), edEur((cl2.emp||[])[1])], ['Stockage au-delà de la période prévue, à la semaine indivisible', edEur((cl2.stockEmp||[])[0]), edEur((cl2.stockEmp||[])[1])]]));
+  }
+  if(!sections.length){ w.document.body.innerHTML = '<p style="font-family:Arial">'+edEsc(cl.nom || code)+' n\'a encore aucune grille dans Tarifs : crée-la depuis le modèle ou importe son Excel, puis réessaie.</p>'; return; }
+  var auj = new Date().toLocaleDateString('fr-FR'), adr = [cl.adresse1, [cl.cp, cl.ville].filter(Boolean).join(' ')].filter(Boolean).join(' — ');
+  var css = '@page{size:A4;margin:14mm 12mm}body{font-family:Arial,Helvetica,sans-serif;color:#14213D;font-size:11.5px;line-height:1.4;margin:0}'+
+    '.ent{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #1F6F4A;padding-bottom:8px;margin-bottom:12px}.ent .soc{font-size:11px;line-height:1.35}.ent .soc b{font-size:14px}'+
+    '.ent .cli{text-align:right}.ent .cli .nom{font-size:15px;font-weight:700}h1{font-size:19px;margin:6px 0 2px}.sous{color:#4A5568;margin:0 0 10px}'+
+    'h2{font-size:13.5px;margin:16px 0 6px;color:#1F6F4A;break-after:avoid}h3{font-size:12px;margin:10px 0 4px;break-after:avoid}'+
+    'table{width:100%;border-collapse:collapse;margin:0 0 6px;break-inside:avoid}th{background:#E9E7DF;text-align:left;font-weight:700;padding:4px 6px;font-size:10.5px}td{padding:3px 6px;border-bottom:1px solid #E2E0D8}td.k{font-weight:600}'+
+    'td:not(.k){text-align:right;white-space:nowrap}.note{font-size:10.5px;color:#4A5568;margin:2px 0 8px}.sec{break-inside:auto}'+
+    '.cgv{break-before:page;font-size:10.5px}.cgv-tete{text-align:center;margin-bottom:10px}.cgv-tete h2{color:#14213D;font-size:14px;margin:0 0 4px}.cgv-arts p{margin:0 0 5px;text-align:justify}'+
+    '.sig{display:flex;gap:16px;margin-top:16px}.sig div{flex:1;border:1px solid #9AA3B2;border-radius:6px;min-height:80px;padding:6px;font-size:10.5px}'+
+    '.barre{position:sticky;top:0;background:#14213D;color:#fff;padding:8px 12px;display:flex;gap:10px;align-items:center;font-size:13px}.barre button{font-size:13px;padding:6px 12px;border-radius:6px;border:0;background:#1F6F4A;color:#fff;cursor:pointer}@media print{.barre{display:none}}.page{padding:0 4px}';
+  var html = '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Tarif STLS — '+edEsc(cl.nom || code)+' — '+edEsc(auj)+'</title><style>'+css+'</style></head><body>'+
+    '<div class="barre">Tarif de '+edEsc(cl.nom || code)+' <button onclick="window.print()">🖨️ Imprimer / enregistrer en PDF</button></div><div class="page">'+
+    '<div class="ent"><div class="soc"><b>STLS</b><br>Société de Transport Livraison et Stockage<br>938 chemin du Grand Rayol — 83470 Saint-Maximin-la-Sainte-Baume<br>06 58 30 16 87 — s.chevallaz@stls.fr</div>'+
+    '<div class="cli"><div class="nom">'+edEsc(cl.nom || code)+'</div>'+(adr ? '<div>'+edEsc(adr)+'</div>' : '')+'<div>Code client : '+edEsc(code)+'</div></div></div>'+
+    '<h1>Grille tarifaire</h1><p class="sous">Tarifs en euros hors taxes, applicables au '+edEsc(auj)+'. Prestations soumises aux conditions générales de vente en dernière page.</p>'+
+    sections.map(function(x){ return '<div class="sec">'+x+'</div>'; }).join('')+
+    '<div class="cgv">'+cgvVersHtml(cgv, edEsc)+
+    '<div class="sig"><div>Pour STLS<br>Date et signature</div><div>Pour '+edEsc(cl.nom || 'le client')+'<br>Date, cachet et signature, précédés de la mention « Bon pour accord »</div></div></div>'+
+    '</div></body></html>';
+  w.document.open(); w.document.write(html); w.document.close();
+}
 
 // ---------- navigation ----------
 Array.prototype.forEach.call(document.querySelectorAll('.tab-btn'), function(btn){

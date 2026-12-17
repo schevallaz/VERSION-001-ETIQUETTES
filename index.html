@@ -1306,6 +1306,20 @@
       <div id="factSuppCorps"></div>
     </div>
     </div>
+    <div class="submodule-content" id="sub-parametres-cgv" style="display:none;">
+    <div class="card">
+      <h2>📜 Conditions générales de vente</h2>
+      <p class="hint" style="margin:0 0 12px;">Texte imprimé en dernière page des tarifs clients (Tarifs › Grilles par nature › « Éditer le tarif »). Une ligne par article, commençant par « ARTICLE n – TITRE - » ; les lignes avant le premier article forment l'en-tête (raison sociale, adresse, RCS…).</p>
+      <p class="hint" id="cgvEtat" style="margin:0 0 8px;font-weight:600;"></p>
+      <textarea id="cgvTexte" rows="22" style="width:100%;font-size:13.5px;line-height:1.45;padding:10px;border:1px solid var(--line-strong);border-radius:8px;"></textarea>
+      <div class="btn-row" style="margin-top:10px;flex-wrap:wrap;gap:8px;">
+        <button class="btn accent" id="cgvSave" style="width:auto;">Enregistrer les CGV</button>
+        <button class="btn ghost" id="cgvApercu" style="width:auto;">👁 Aperçu</button>
+        <button class="btn ghost" id="cgvDefaut" style="width:auto;">Revenir au texte d'origine</button>
+      </div>
+      <div id="cgvMsg" style="margin-top:8px;font-size:12.5px;"></div>
+    </div>
+    </div>
     <div class="submodule-content" id="sub-parametres-derogtypes" style="display:none;">
     <div class="card">
       <h2>🔓 Types de dérogation</h2>
@@ -13995,9 +14009,52 @@ function showSubmoduleGrid(prefix){
   });
 }
 
+// ==== BLOC PARTAGÉ « CGV » — identique dans index.html et tarifs.html ====
+// Texte par défaut des conditions générales de vente ; le texte en service est celui enregistré dans Paramètres › Réglementation (document de l'agence, champ cgv).
+var CGV_DEFAUT = "CONDITIONS GÉNÉRALES DE VENTE – PROFESSIONNELS\nSOCIETE DE TRANSPORT LIVRAISON ET STOCKAGE – STLS\nEURL au capital de 5 000 €\n938 chemin du Grand Rayol – 83470 SAINT-MAXIMIN-LA-SAINTE-BAUME\nRCS Draguignan : 790 485 247 – SIRET : 790 485 247 00031\nTVA : FR44 790 485 247\nTél : 06 58 30 16 87 – Email : s.chevallaz@stls.fr\n\nARTICLE 1 – OBJET - Les présentes conditions générales régissent les prestations de transport, livraison, manutention, montage de mobilier, transfert de mobilier, réception et stockage de marchandises réalisées par STLS.\nARTICLE 2 – ACCEPTATION - Toute commande, ordre de transport ou remise de marchandises implique l’acceptation des présentes CGV, qui prévalent sur tout document du donneur d’ordre.\nARTICLE 3 – NATURE DES PRESTATIONS - STLS intervient comme transporteur routier léger, prestataire logistique et prestataire de montage mobilier. Les transferts de mobilier incluent manutention, transport et protection par couvertures ou emballages techniques.\nARTICLE 4 – RÉCEPTION DES MARCHANDISES - Les marchandises sont contrôlées visuellement à réception. Toute anomalie apparente est signalée. Sans réserve, elles sont réputées reçues en bon état apparent.\nARTICLE 5 – STOCKAGE - Les marchandises sont stockées dans des conditions normales d’entreposage. Le stockage est facturé selon la grille tarifaire remise au donneur d’ordre.\nARTICLE 6 – COMMANDES - Chaque prestation est réalisée sur la base d’un ordre de transport, d’un planning validé ou d’un bon de livraison.\nARTICLE 7 – OBLIGATIONS DU DONNEUR D’ORDRE - Le donneur d’ordre doit fournir des informations exactes, signaler les objets fragiles et garantir les accès.\nARTICLE 8 – LIVRAISON CLIENT FINAL - En cas d’absence du client final, d’accès impossible ou de refus de livraison, la prestation reste due et un nouveau passage sera facturé.\nARTICLE 9 – MONTAGE - Le montage est limité aux opérations prévues dans la grille tarifaire. Aucun travaux électrique, gaz, plomberie ou structurel n’est réalisé.\nARTICLE 10 – DÉLAIS - Les délais sont indicatifs. Aucune indemnité ne pourra être réclamée pour retard ou perte d’exploitation.\nARTICLE 11 – RESPONSABILITÉ - La responsabilité de STLS est limitée à 33 € par kilogramme, avec un maximum de 1 000 € par colis. Les dommages indirects sont exclus.\nARTICLE 12 – RÉSERVES - Les réserves doivent être inscrites précisément sur le document de livraison et confirmées sous 48 heures.\nARTICLE 13 – ASSURANCE - Sans déclaration de valeur, les plafonds d’indemnisation s’appliquent. Une assurance complémentaire peut être souscrite.\nARTICLE 14 – TARIFS - Les prestations sont facturées selon la grille tarifaire remise au donneur d’ordre ou les devis validés.\nARTICLE 15 – PAIEMENT - Paiement comptant ou sous 30 jours maximum. Retard : pénalités 3x taux légal + indemnité forfaitaire de 40 €.\nARTICLE 16 – DROIT DE RÉTENTION - STLS dispose d’un droit de rétention sur les marchandises en cas d’impayé.\nARTICLE 17 – PARTENARIAT ET RÉSILIATION - En cas de manquement aux règles ou aux présentes conditions, un avertissement écrit sera adressé. Si les manquements persistent, chaque partie pourra mettre fin à la relation à tout moment par simple notification écrite.\nARTICLE 18 – FORCE MAJEURE - Aucune responsabilité en cas d’événement extérieur, imprévisible et irrésistible.\nARTICLE 19 – LITIGES - Tribunaux du ressort du siège social de STLS.";
+// mise en page : les lignes avant le premier « ARTICLE » forment l'en-tête ; chaque ligne « ARTICLE n – TITRE - texte » devient un article
+function cgvVersHtml(texte, esc){
+  var lignes = String(texte || CGV_DEFAUT).split(/\r?\n/).map(function(l){ return l.trim(); }), tete = [], arts = [], cur = null;
+  lignes.forEach(function(l){
+    if(/^ARTICLE\s+\d+/i.test(l)){ var m = /^(ARTICLE\s+\d+\s*[–-]\s*[^-–]*?)\s*[-–]\s*(.*)$/i.exec(l); cur = m ? { t: m[1].trim(), c: m[2].trim() } : { t: l, c: '' }; arts.push(cur); }
+    else if(!l) return; else if(cur) cur.c += (cur.c ? ' ' : '')+l; else tete.push(l);
+  });
+  return '<div class="cgv-tete">'+tete.map(function(l, i){ return i === 0 ? '<h2>'+esc(l)+'</h2>' : '<div>'+esc(l)+'</div>'; }).join('')+'</div>'+
+    '<div class="cgv-arts">'+arts.map(function(a){ return '<p><b>'+esc(a.t)+'</b>'+(a.c ? ' – '+esc(a.c) : '')+'</p>'; }).join('')+'</div>';
+}
+// ==== fin du bloc partagé « CGV » ====
+// ---------- Paramètres › Réglementation › Conditions générales de vente ----------
+var cgvLu = null;
+async function cgvOuvrir(){
+  var ta = document.getElementById('cgvTexte'), et = document.getElementById('cgvEtat'); if(!ta) return;
+  document.getElementById('cgvMsg').textContent = ''; ta.value = ''; et.textContent = 'Chargement…';
+  try{ var sn = await configDocRef.get(); cgvLu = (sn.exists && sn.data().cgv) || null; }catch(e){ console.error('CGV', e); cgvLu = null; }
+  ta.value = cgvLu && cgvLu.texte ? cgvLu.texte : CGV_DEFAUT;
+  et.textContent = cgvLu && cgvLu.texte ? 'Texte enregistré'+(cgvLu.majLe ? ' le '+new Date(cgvLu.majLe).toLocaleString('fr-FR') : '')+(cgvLu.majPar ? ' par '+cgvLu.majPar : '')+(cgvLu.version ? ' · version '+cgvLu.version : '') : 'Texte d\'origine (pas encore enregistré pour ce dépôt)';
+}
+document.getElementById('sub-parametres-cgv').addEventListener('click', async function(ev){
+  var t = ev.target, ta = document.getElementById('cgvTexte'), msg = document.getElementById('cgvMsg');
+  if(t.id === 'cgvDefaut'){ if(confirm('Remplacer le texte affiché par les CGV d\'origine ? Rien n\'est enregistré tant que tu ne cliques pas sur « Enregistrer ».')){ ta.value = CGV_DEFAUT; msg.textContent = 'Texte d\'origine remis : enregistre pour le garder.'; } return; }
+  if(t.id === 'cgvApercu'){
+    var w = window.open('', '_blank'); if(!w){ msg.textContent = '⚠ Fenêtre bloquée par le navigateur : autorise les fenêtres pour ce site.'; return; }
+    w.document.write('<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>CGV STLS</title><style>body{font-family:Arial,sans-serif;max-width:780px;margin:24px auto;color:#14213D;font-size:12.5px;line-height:1.45}.cgv-tete{text-align:center;margin-bottom:14px}.cgv-tete h2{font-size:16px;margin:0 0 6px}.cgv-arts p{margin:0 0 7px;text-align:justify}</style></head><body>'+cgvVersHtml(ta.value, escapeHtml)+'</body></html>');
+    w.document.close(); return;
+  }
+  if(t.id === 'cgvSave'){
+    var tx = ta.value.trim();
+    if(!/ARTICLE\s+\d+/i.test(tx)){ msg.textContent = '⚠ Aucun article reconnu : chaque article commence par « ARTICLE n – … ».'; msg.style.color = 'var(--danger)'; return; }
+    if(tx.length > 30000){ msg.textContent = '⚠ Texte trop long (30 000 caractères au plus).'; msg.style.color = 'var(--danger)'; return; }
+    t.disabled = true;
+    var v = { texte: tx, majLe: new Date().toISOString(), majPar: currentIdentity(), version: ((cgvLu && cgvLu.version) || 0) + 1 };
+    try{ await configDocRef.update({ cgv: v }); cgvLu = v; banner('Conditions générales de vente enregistrées'); msg.textContent = '✓ Enregistré (version '+v.version+') : les prochains tarifs édités l\'utiliseront.'; msg.style.color = 'var(--accent)'; await cgvOuvrir(); msg.textContent = '✓ Enregistré (version '+v.version+').'; }
+    catch(e){ console.error('CGV', e); msg.textContent = '⚠ Enregistrement refusé ('+((e && e.code) || 'erreur')+')'; msg.style.color = 'var(--danger)'; }
+    t.disabled = false;
+  }
+});
 function showSubmodule(prefix, key){
   if(prefix==='parametres' && key==='deconnexion') connectesOuvrir(); else connectesFermer();
   if(prefix==='parametres' && key==='sauvegardes') sauvOuvrir(); else sauvFermer();
+  if(prefix==='parametres' && key==='cgv') cgvOuvrir();
   if(prefix==='planning' && key==='emporte') majEmportesSansBL();
   if(prefix==='parametres' && key==='apercuchauffeur') apercuChauffeurOuvrir(false);
   if(prefix==='parametres' && key==='tournees') renderDemarrageParam();
@@ -15109,10 +15166,12 @@ function migrerMenusVersTuiles(){
   ]);
   var securite = T('securite', 'Sécurité', '🔒', C);
   L(securite, [S('securite', 'Comptes et rôles', '👥'), S('codesuppression', 'Mon code de suppression', '🔐'), S('deconnexion', 'Déconnexion forcée', '🔌')]);
+  var reglementation = T('reglementation', 'Réglementation', '⚖️', C);
+  L(reglementation, [S('cgv', 'Conditions générales de vente', '📜')]);
   var maintenance = T('maintenance', 'Maintenance', '🧰', C);
   L(maintenance, [S('sauvegardes', 'Sauvegardes', '💾'), S('corbeille', 'Corbeille', '🗑️'), S('journalsuppr', 'Journal des suppressions', '🗑'), S('nettoyagebl', 'Nettoyage des BL', '🧹'), S('integrite', 'Contrôle intégrité stock', '🔍'), S('transfert', 'Transfert entre appareils', '🔄')]);
   var parametres = T('parametres', 'Paramètres', '⚙️', C, { roles: ['manager'] });
-  L(parametres, [referentiels, securite, maintenance]);
+  L(parametres, [referentiels, securite, maintenance, reglementation]);
 
   var sortie = T('sedeconnecter', 'Se déconnecter', '🚪', U('#deconnexion'), { roles: NAV_ROLES.slice() });
   L(NAV_RACINE, [depot, exploitation, economie, parametres, sortie]);
@@ -15729,7 +15788,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0177';
+var APP_VERSION = '2026.0178';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
