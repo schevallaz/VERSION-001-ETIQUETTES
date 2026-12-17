@@ -295,6 +295,7 @@ function blHtml(b){
   if(b.instructions) d += '<h4>Instructions / observations</h4><div class="instr">'+esc(b.instructions)+'</div>';
   d += '<h4>Client</h4><div>'+esc(b.client||'—')+'</div>';
   if(b.portRetour) d += '<div class="imperatif" style="background:#fff3e0;color:#8a5a00;border-color:#f0c36d;">🔁 PORT RETOUR : reprendre '+esc(b.portRetour.article || 'l\'article prévu')+' — pas de livraison sans reprise</div>';
+  if(b.cr) d += '<div class="imperatif" style="background:#fff8dc;color:#8a5a00;border-color:#e0b100;">💶 CONTRE-REMBOURSEMENT : encaisser '+(b.cr.montant > 0 ? crEur(b.cr.montant) : 'le montant à vérifier')+(b.cr.ordreLibelle ? ' — à l\'ordre de '+esc(b.cr.ordreLibelle) : '')+(b.cr.modes && b.cr.modes.length ? '<br>Modes acceptés : '+esc(b.cr.modes.map(function(m){ return CR_MODES_LIB[m] || m; }).join(', ')) : '')+(b.cr.texte ? '<br>Agenda : « '+esc(b.cr.texte)+' »' : '')+'<br>À encaisser avant la signature du client.</div>';
   if(b.incompleteBloquante) d += '<div class="ligne" style="color:#8a5a00;font-weight:700;">⚠ Client : commande incomplète bloquante (départ seulement avec tous les colis ou un code)</div>';
   var avB = avarieDuBL(b.numero), decB = decisionAvarie(b.numero);
   if(avB) d += '<div class="imperatif" style="background:#fff3e0;color:#8a5a00;border-color:#f0c36d;">🟠 COLIS AVARIÉ AU CHARGEMENT ('+esc(avB.labelNumber||'')+') : '+esc(avB.commentaire||'')+'<br>'+
@@ -307,7 +308,7 @@ function blHtml(b){
     '<div class="bl-h"><span class="num">BL '+esc(b.numero)+'</span><span class="etat etat-'+etat+'">'+ETAT_LABEL[etat]+'</span></div>'+
     '<div class="bl-resume">'+(b.estImperative ? '<div style="color:var(--red);font-weight:800;font-size:13px;">🔴 IMPÉRATIF'+(b.dateImperative ? ' — '+esc(fmtDate(b.dateImperative)) : '')+'</div>' : '')+'<div class="dest">'+esc(b.ordre)+'. '+esc(b.destinataire||'—')+'</div>'+
     '<div class="ligne">'+esc([b.cp, b.ville].filter(Boolean).join(' '))+'</div>'+
-    '<div class="ligne">'+esc(b.creneau ? '🕒 '+b.creneau+' · ' : '')+esc(b.colis||0)+' colis · '+esc(b.poids||0)+' kg</div></div>'+
+    '<div class="ligne">'+esc(b.creneau ? '🕒 '+b.creneau+' · ' : '')+esc(b.colis||0)+' colis · '+esc(b.poids||0)+' kg</div>'+(b.cr ? '<div class="ligne" style="color:#8a5a00;font-weight:800;">💶 CR '+(b.cr.montant > 0 ? crEur(b.cr.montant) : 'à vérifier')+(crRegle(b.numero) ? ' ✓' : '')+'</div>' : '')+'</div>'+
     '<div class="detail">'+d+'</div></div>';
 }
 function cleEcran(){ return 'stls_livreur_ecran_'+token; }
@@ -593,7 +594,7 @@ var signatureEcran = {}; // 'numero_qui' -> true quand l'écran dédié de signa
 var signatureNom = {};   // 'numero' -> nom du signataire déjà validé, avant la signature elle-même
 var echecOuvert = {};
 var echecBrouillon = {}; // motif/commentaire/contacté en cours de saisie, conservés le temps que la photo justificative s'ajoute
-var MOTIFS_ECHEC = ['Client absent','Client injoignable','Adresse introuvable','Accès impossible','Accès bloqué','Marchandise refusée','Marchandise endommagée','Client demande un report','Problème véhicule','Problème de sécurité',"Temps d'attente trop important",'Autre'];
+var MOTIFS_ECHEC = ['Client absent','Client injoignable','Adresse introuvable','Accès impossible','Accès bloqué','Marchandise refusée','Marchandise endommagée','Client demande un report','Problème véhicule','Problème de sécurité',"Temps d'attente trop important",'Contre-remboursement non payé','Autre'];
 
 function idGen(prefix){ return prefix+'_'+deviceId()+'_'+Date.now()+'_'+Math.random().toString(36).slice(2,6); }
 // « remise_tournee » (posée par l'exploitation quand un BL ou un enlèvement est remis dans la tournée) : ce qui précède ne compte plus
@@ -906,6 +907,7 @@ function etapeBL(numero){
   if(echecActif(numero)) return 'echec';
   if(hasEv(numero,'signature_livreur')) return 'reserves_recap';          // les deux signatures sont faites
   if(hasEv(numero,'signature_client')) return 'a_signer_livreur';        // reste à signer : le livreur
+  if(hasEv(numero,'photo_livraison') && crDu(numero) && !crRegle(numero)) return 'encaissement';   // contre-remboursement à encaisser avant la signature
   if(hasEv(numero,'photo_livraison')) return 'a_signer_client';          // reste à signer : le client
   if(hasEv(numero,'arrivee_client')) return 'chez_le_client';
   if(hasEv(numero,'prise_en_charge')) return 'en_route';
@@ -929,7 +931,9 @@ function lieuEnlevementBL(numero){
 // ---------- dérogations en tournée : types par défaut et contrôle du code (copie identique dans livraisons.html et livreur/index.html) ----------
 var DEROG_TYPES_DEFAUT = [
   { code: 'port_retour_sans_reprise', libelle: 'Port retour : livrer sans reprendre l\'article', actif: true },
-  { code: 'chargement_incomplet', libelle: 'Chargement incomplet : départ autorisé', actif: true }
+  { code: 'chargement_incomplet', libelle: 'Chargement incomplet : départ autorisé', actif: true },
+  { code: 'cr_non_encaisse_livrer', libelle: 'Contre-remboursement non encaissé : livrer quand même', actif: true },
+  { code: 'cr_non_encaisse_retour', libelle: 'Contre-remboursement non encaissé : rentrer avec la marchandise', actif: true }
 ];
 var DEROG_ITERATIONS = 150000;   // dérivation lente : un code à 6 chiffres ne peut pas être retrouvé en essayant toutes les valeurs
 function derogTypes(liste){ var l = Array.isArray(liste) && liste.length ? liste : DEROG_TYPES_DEFAUT; return l.filter(function(t){ return t && t.code && t.actif !== false; }); }
@@ -1003,6 +1007,86 @@ document.addEventListener('click', async function(ev){
   if(a === 'valider'){ b.disabled = true; await derogValiderCode(n); }
 });
 
+// ---------- contre-remboursement : encaissement obligatoire avant la signature du client (plusieurs chèques possibles) ----------
+var CR_MODES_LIB = { cheque:'chèque', especes:'espèces', cb:'carte bancaire', virement:'virement' };
+var crBrouillon = {}, crMsg = {};
+function crEur(n){ return (Math.round((+n||0)*100)/100).toLocaleString('fr-FR', { minimumFractionDigits:2, maximumFractionDigits:2 })+' €'; }
+function crBL(numero){ var b = (S.bls||[]).find(function(x){ return x.numero===numero; }); return b && b.cr ? b.cr : null; }
+function crDu(numero){ var c = crBL(numero); return !!(c && (c.montant > 0 || c.aVerifier)); }
+function crEncaisse(numero){ return derniereObs(numero, 'cr_encaisse'); }
+function crRegle(numero){ return !!crEncaisse(numero) || derogAccordee(numero, 'cr_non_encaisse_livrer'); }
+function crLignes(numero){
+  var c = crBL(numero) || {}, modes = (c.modes && c.modes.length ? c.modes : ['cheque']);
+  if(!crBrouillon[numero]) crBrouillon[numero] = [{ mode: modes[0], montant: c.montant > 0 ? (+c.montant).toFixed(2).replace('.', ',') : '', ref: '' }];
+  return crBrouillon[numero];
+}
+function crNum(v){ var n = parseFloat(String(v||'').replace(/\s/g, '').replace(',', '.')); return isNaN(n) ? 0 : Math.round(n*100)/100; }
+function encaissementHtml(b){
+  var n = b.numero, c = b.cr || {}, lignes = crLignes(n), modes = (c.modes && c.modes.length ? c.modes : ['cheque','especes','cb','virement']);
+  var tot = lignes.reduce(function(s, l){ return s + crNum(l.montant); }, 0), att = c.montant > 0 ? +c.montant : null, ecart = att === null ? 0 : Math.round((tot - att)*100)/100;
+  var h = '<div class="bloc-signature" data-centrer style="border-color:#e0b100;background:#fffaf0;"><div class="lbl" style="color:#8a5a00;">💶 ENCAISSER '+(att !== null ? crEur(att) : '(montant à vérifier)')+'</div>'+
+    (c.ordreLibelle ? '<div class="ligne">À l\'ordre de <b>'+esc(c.ordreLibelle)+'</b></div>' : '')+
+    '<div class="ligne">Modes acceptés : '+esc(modes.map(function(m){ return CR_MODES_LIB[m] || m; }).join(', '))+'</div>';
+  lignes.forEach(function(l, i){
+    h += '<div style="border:1px solid #eadcb0;border-radius:10px;padding:8px;margin:8px 0;background:#fff;">'+
+      '<div style="display:flex;gap:6px;"><select data-crk="mode" data-crn="'+n+'" data-cri="'+i+'" class="champ" style="flex:1;margin:0;">'+modes.map(function(m){ return '<option value="'+m+'"'+(l.mode===m?' selected':'')+'>'+esc((CR_MODES_LIB[m]||m).replace(/^./, function(x){ return x.toUpperCase(); }))+'</option>'; }).join('')+'</select>'+
+      '<input data-crk="montant" data-crn="'+n+'" data-cri="'+i+'" class="champ" inputmode="decimal" placeholder="Montant €" value="'+esc(l.montant)+'" style="flex:1;margin:0;">'+
+      (lignes.length > 1 ? '<button class="btn ghost" data-act="cr_suppr" data-bl="'+n+'" data-cri="'+i+'" style="width:auto;margin:0;padding:6px 10px;">✕</button>' : '')+'</div>'+
+      (l.mode === 'cheque' ? '<input data-crk="ref" data-crn="'+n+'" data-cri="'+i+'" class="champ" placeholder="N° du chèque et banque" value="'+esc(l.ref)+'" style="margin:6px 0 0;">' : '')+'</div>';
+  });
+  h += '<button class="btn ghost" data-act="cr_ajout" data-bl="'+n+'">➕ Ajouter un paiement (autre chèque…)</button>';
+  h += '<div id="cr-total-'+n+'" style="margin:8px 0;font-weight:800;">'+crTotalTexte(n)+'</div>';
+  h += photosSectionHtml(n, 'photo_cheque', 'Photo des chèques (conseillé)', true);
+  h += '<button class="btn act" data-act="cr_valider" data-bl="'+n+'" style="margin-top:8px;">✅ ENCAISSEMENT FAIT</button>';
+  if(derogAccordee(n, 'cr_non_encaisse_retour')) h += '<button class="btn danger" data-act="cr_retour" data-bl="'+n+'" style="margin-top:8px;">↩ RENTRER AVEC LA MARCHANDISE (CR non payé)</button>';
+  else h += '<div class="ligne" style="margin-top:8px;">Le client ne paie pas ? Demande une dérogation « Contre-remboursement non encaissé » (en bas de la fiche) : l\'exploitation décide avec le client de livrer quand même ou de rentrer avec la marchandise.</div>';
+  if(crMsg[n]) h += '<div style="margin-top:8px;font-weight:700;color:var(--red, #c0392b);">'+esc(crMsg[n])+'</div>';
+  return h+'</div>';
+}
+function crTotalTexte(n){
+  var c = crBL(n) || {}, tot = crLignes(n).reduce(function(s, l){ return s + crNum(l.montant); }, 0), att = c.montant > 0 ? +c.montant : null;
+  if(att === null) return 'Total encaissé : '+crEur(tot);
+  var e = Math.round((tot - att)*100)/100;
+  return 'Total encaissé : '+crEur(tot)+(e === 0 ? ' ✓' : ' — écart '+(e > 0 ? '+' : '')+crEur(e));
+}
+function crFaitHtml(n){
+  var e = crEncaisse(n);
+  if(e) return '<div class="etape-fait">💶 Encaissé : '+crEur(e.total)+' ('+esc((e.paiements||[]).map(function(p){ return (CR_MODES_LIB[p.mode]||p.mode)+' '+crEur(p.montant); }).join(' + '))+')</div>';
+  return '<div class="etape-fait">🔓 Contre-remboursement non encaissé : livraison autorisée par l\'exploitation</div>';
+}
+function crRecapLigne(n){ var e = crEncaisse(n); return e ? '☑ Contre-remboursement encaissé : '+crEur(e.total) : '🔓 CR non encaissé (dérogation)'; }
+document.getElementById('app').addEventListener('input', function(ev){
+  var t = ev.target; if(!t || !t.getAttribute || !t.getAttribute('data-crk')) return;
+  var n = t.getAttribute('data-crn'), i = +t.getAttribute('data-cri'), l = crLignes(n)[i]; if(!l) return;
+  l[t.getAttribute('data-crk')] = t.value; crMsg[n] = '';
+  var z = document.getElementById('cr-total-'+n); if(z) z.textContent = crTotalTexte(n);
+});
+document.getElementById('app').addEventListener('change', function(ev){
+  var t = ev.target; if(!t || !t.getAttribute || t.getAttribute('data-crk') !== 'mode') return;
+  var n = t.getAttribute('data-crn'), l = crLignes(n)[+t.getAttribute('data-cri')]; if(!l) return;
+  l.mode = t.value; render(); reouvrirDetail(n);
+});
+async function crAction(act, n, btn){
+  var c = crBL(n) || {}, lignes = crLignes(n);
+  if(act === 'cr_ajout'){ lignes.push({ mode: (c.modes && c.modes[0]) || 'cheque', montant: '', ref: '' }); render(); reouvrirDetail(n); return; }
+  if(act === 'cr_suppr'){ lignes.splice(+btn.getAttribute('data-cri'), 1); render(); reouvrirDetail(n); return; }
+  if(act === 'cr_valider'){
+    var pay = lignes.map(function(l){ return { mode: l.mode, montant: crNum(l.montant), ref: String(l.ref||'').trim().slice(0, 80) }; }).filter(function(p){ return p.montant > 0; });
+    var tot = Math.round(pay.reduce(function(s, p){ return s + p.montant; }, 0)*100)/100, att = c.montant > 0 ? +c.montant : null;
+    if(!pay.length){ crMsg[n] = 'Saisis au moins un paiement.'; render(); reouvrirDetail(n); return; }
+    if(att !== null && Math.abs(tot - att) > 0.005){ crMsg[n] = 'Le total ('+crEur(tot)+') ne correspond pas au montant à encaisser ('+crEur(att)+'). Corrige, ou demande une dérogation.'; render(); reouvrirDetail(n); return; }
+    if(pay.some(function(p){ return p.mode === 'cheque' && !p.ref; }) && !confirm('Un chèque n\'a pas de numéro. Valider quand même ?')) return;
+    btn.disabled = true;
+    await enregistrerEvenement(n, 'cr_encaisse', { attendu: att, total: tot, paiements: pay, ordre: c.ordreLibelle || '' });
+    delete crBrouillon[n]; crMsg[n] = ''; render(); reouvrirDetail(n); return;
+  }
+  if(act === 'cr_retour'){
+    if(!confirm('Rentrer avec la marchandise ? La livraison passe en échec « Contre-remboursement non payé ».')) return;
+    btn.disabled = true;
+    await enregistrerEvenement(n, 'echec_confirme', { motif: 'Contre-remboursement non payé', commentaire: 'Retour de la marchandise au dépôt autorisé par l\'exploitation (dérogation)', clientContacte: true });
+    render(); reouvrirDetail(n);
+  }
+}
 function panneauHtml(b){
   var numero = b.numero, etape = etapeBL(numero);
   if(etape==='validee'){
@@ -1034,7 +1118,11 @@ function panneauHtml(b){
     html += '<div class="etape-fait">📍 Arrivé chez le client</div>';
     html += photosSectionHtml(numero, 'photo_livraison', '📷 PHOTOS DE LA MARCHANDISE LIVRÉE');
     html += '<div class="lbl" style="color:var(--orange);">Prends au moins une photo — la signature s\'ouvrira ensuite</div>';
+  } else if(etape==='encaissement'){
+    html += photosSectionHtml(numero, 'photo_livraison', '📷 Photos de la marchandise livrée', true);
+    html += encaissementHtml(b);
   } else if(etape==='a_signer_client'){
+    if(crDu(numero)) html += crFaitHtml(numero);
     html += photosSectionHtml(numero, 'photo_livraison', '📷 Photos de la marchandise livrée', true);
     html += etapeSignatureHtml(numero, 'client');
   } else if(etape==='a_signer_livreur'){
@@ -1254,7 +1342,7 @@ function reservesEtRecapHtml(numero){
   }
   html += '<div class="recap"><div class="lbl">RÉCAPITULATIF</div>'+
     '<div>☑ Marchandise livrée</div><div>☑ Photos prises ('+countEv(numero,'photo_livraison')+')</div>'+
-    '<div>☑ Signature client</div><div>☑ Signature livreur</div>'+
+    '<div>☑ Signature client</div><div>☑ Signature livreur</div>'+(crDu(numero) ? '<div>'+crRecapLigne(numero)+'</div>' : '')+
     (res.aReserves ? '<div>🟠 Réserve enregistrée</div>' : '<div>☑ Aucune réserve</div>')+'</div>'+
     '<button class="btn act" data-act="valider_livraison" data-bl="'+numero+'" style="margin-top:10px;">✅ VALIDER LA LIVRAISON</button>';
   return html;
@@ -1408,6 +1496,7 @@ document.getElementById('app').addEventListener('click', async function(ev){
       render(); reouvrirDetail(numero);
     }
   }
+  else if(act==='cr_ajout' || act==='cr_suppr' || act==='cr_valider' || act==='cr_retour'){ await crAction(act, numero, btn); }
   else if(act==='valider_livraison'){
     btn.disabled = true; btn.textContent = 'Validation…';
     await enregistrerEvenement(numero, 'livraison_validee', {});

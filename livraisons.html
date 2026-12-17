@@ -638,7 +638,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0093';
+var APP_VERSION = '2026.0094';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -2015,7 +2015,9 @@ document.addEventListener('click', async function(ev){
 // ---------- dérogations en tournée : types par défaut et contrôle du code (copie identique dans livraisons.html et livreur/index.html) ----------
 var DEROG_TYPES_DEFAUT = [
   { code: 'port_retour_sans_reprise', libelle: 'Port retour : livrer sans reprendre l\'article', actif: true },
-  { code: 'chargement_incomplet', libelle: 'Chargement incomplet : départ autorisé', actif: true }
+  { code: 'chargement_incomplet', libelle: 'Chargement incomplet : départ autorisé', actif: true },
+  { code: 'cr_non_encaisse_livrer', libelle: 'Contre-remboursement non encaissé : livrer quand même', actif: true },
+  { code: 'cr_non_encaisse_retour', libelle: 'Contre-remboursement non encaissé : rentrer avec la marchandise', actif: true }
 ];
 var DEROG_ITERATIONS = 150000;   // dérivation lente : un code à 6 chiffres ne peut pas être retrouvé en essayant toutes les valeurs
 function derogTypes(liste){ var l = Array.isArray(liste) && liste.length ? liste : DEROG_TYPES_DEFAUT; return l.filter(function(t){ return t && t.code && t.actif !== false; }); }
@@ -2113,6 +2115,38 @@ function suiviCompter(){
   n.terminees = (state.instances || []).filter(function(i){ return i.statut === 'terminee' && i.date >= du; })
     .sort(function(a, b){ return String(b.date).localeCompare(String(a.date)) || String(a.tourneeId).localeCompare(String(b.tourneeId)); });
   return n;
+}
+// ---------- état de remise des contre-remboursements : attendu / encaissé par le chauffeur / remis au bureau ----------
+function crRemiseLignes(inst, bons, evs){
+  return bons.map(function(b){
+    var att = crDuBL(b), mine = evs.filter(function(e){ return e.bl === b.numero; });
+    var enc = mine.filter(function(e){ return e.type === 'cr_encaisse'; }).slice(-1)[0], der = mine.filter(function(e){ return e.type === 'derogation_utilisee' && /^cr_non_encaisse/.test(e.derogationType||''); }).slice(-1)[0];
+    if(!att && !enc) return null;
+    return { b: b, attendu: att, encaisse: enc, derog: der, remis: (inst.crRemises || {})[b.numero] || null };
+  }).filter(Boolean);
+}
+function crRemiseHtml(inst, bons, evs){
+  var L = crRemiseLignes(inst, bons, evs); if(!L.length) return '';
+  var tAtt = 0, tEnc = 0, tRem = 0;
+  var lig = L.map(function(x){
+    var a = x.attendu && x.attendu.montant > 0 ? +x.attendu.montant : 0, e = x.encaisse ? +x.encaisse.total || 0 : 0; tAtt += a; tEnc += e; if(x.remis) tRem += e;
+    var det = x.encaisse ? (x.encaisse.paiements||[]).map(function(p){ return escapeHtml((CR_MODES_LIB[p.mode]||p.mode)+' '+factEur(p.montant)+(p.ref ? ' n° '+p.ref : '')); }).join('<br>') : (x.derog ? '🔓 '+escapeHtml(x.derog.typeLibelle || 'dérogation') : '<span style="color:var(--ink-soft);">pas encore encaissé</span>');
+    var ecart = x.encaisse && a && Math.abs(e - a) > 0.005 ? ' <span class="neg">écart '+factEur(e - a)+'</span>' : '';
+    var rem = x.encaisse ? (x.remis ? '✅ remis'+(x.remis.par ? ' (noté par '+escapeHtml(x.remis.par)+')' : '')+' <small>'+fmtDateHeure(x.remis.le)+'</small> <button type="button" class="liv-auj" data-cr-remis="'+escapeHtml(inst.id)+'|'+escapeHtml(x.b.numero)+'|0" title="Annuler la remise">↩</button>'
+      : '<button type="button" class="liv-auj" data-cr-remis="'+escapeHtml(inst.id)+'|'+escapeHtml(x.b.numero)+'|1" style="color:var(--accent);font-weight:700;">Marquer remis</button>') : '—';
+    return '<tr><td><b>'+escapeHtml(x.b.numero)+'</b><br><small>'+escapeHtml(x.b.contremarque||'')+'</small></td><td>'+(a ? factEur(a) : (x.attendu ? 'à vérifier' : '—'))+(x.attendu && x.attendu.ordreLibelle ? '<br><small>ordre : '+escapeHtml(x.attendu.ordreLibelle)+'</small>' : '')+'</td><td>'+(x.encaisse ? '<b>'+factEur(e)+'</b>'+ecart+'<br>' : '')+'<small>'+det+'</small></td><td>'+rem+'</td></tr>';
+  }).join('');
+  return '<div style="margin:10px 0;padding:10px 12px;border:1px solid #e0b100;background:#fffaf0;border-radius:10px;"><div style="font-weight:700;margin-bottom:6px;">💶 Contre-remboursements — état de remise</div>'+
+    '<table class="fact-tab suivi-tab"><thead><tr><th>BL</th><th>Attendu</th><th>Encaissé par le chauffeur</th><th>Remise au bureau</th></tr></thead><tbody>'+lig+'</tbody></table>'+
+    '<div class="sub">Attendu '+factEur(tAtt)+' · encaissé '+factEur(tEnc)+' · remis '+factEur(tRem)+(tEnc - tRem > 0.005 ? ' · <b class="neg">reste à remettre '+factEur(tEnc - tRem)+'</b>' : '')+'</div></div>';
+}
+async function crMarquerRemis(instId, numero, oui){
+  var inst = (state.instances||[]).find(function(i){ return i.id === instId; }); if(!inst) return;
+  inst.crRemises = Object.assign({}, inst.crRemises || {});
+  if(oui) inst.crRemises[numero] = { le: new Date().toISOString(), par: currentIdentity() }; else delete inst.crRemises[numero];
+  inst.historique = (inst.historique||[]).concat([{ action: oui ? 'cr_remis' : 'cr_remise_annulee', bls: [numero], par: currentIdentity(), le: new Date().toISOString() }]);
+  try{ await saveInstance(inst); }catch(e){ console.error('remise CR', e); banner('⚠ Enregistrement impossible'); }
+  renderSuiviTournees();
 }
 function renderSuiviTournees(){
   var el = document.getElementById('suiviCorps'); if(!el) return;
@@ -2272,6 +2306,7 @@ function suiviCarteHtml(inst, phase){
     }).join('')+'</tbody></table>';
     h += '<div class="sub">'+nbL+' livré'+(nbL > 1 ? 's' : '')+' · '+nbE+' échec'+(nbE > 1 ? 's' : '')+' · '+(bons.length - nbL - nbE)+' en attente</div>';
     h += suiviRetourHtml(inst, evs);
+    h += crRemiseHtml(inst, bons, evs);
     if(phase === 'retour') h += '<div class="btn-row"><button type="button" class="btn accent" data-suivi-valider="'+id+'" style="width:100%;">✅ Valider le retour de tournée</button></div>'+
       '<p class="hint" style="margin:4px 0 0;font-size:12px;">Les BL livrés passent « Livré » (et donc en facturation). Un BL en échec revient au dépôt (à valider à quai par le magasinier) ou redevient disponible pour une autre tournée. La tournée est ensuite terminée.</p>';
   }
@@ -2637,6 +2672,7 @@ document.addEventListener('click', function(ev){
   var dir = ev.target.closest('[data-suivi-directe]');
   if(dir){ var iid2 = dir.getAttribute('data-suivi-directe'), sel2 = document.getElementById('suivi-dir-'+iid2); if(sel2 && sel2.value){ dir.disabled = true; suiviAjouterRamasseDirecte(iid2, sel2.value).finally(function(){ dir.disabled = false; }); } return; }
   if(ram){ var iid = ram.getAttribute('data-suivi-ramasse'), sel = document.getElementById('suivi-ram-'+iid); if(sel && sel.value){ ram.disabled = true; suiviAjouterRamasse(iid, sel.value).finally(function(){ ram.disabled = false; }); } return; }
+  var crr = ev.target.closest('[data-cr-remis]'); if(crr){ var pr = crr.getAttribute('data-cr-remis').split('|'); crr.disabled = true; crMarquerRemis(pr[0], pr[1], pr[2] === '1'); return; }
   var val = ev.target.closest('[data-suivi-valider]'); if(val){ val.disabled = true; suiviValiderRetour(val.getAttribute('data-suivi-valider')).finally(function(){ val.disabled = false; }); }
 });
 document.addEventListener('change', function(ev){ var n = ev.target.getAttribute && ev.target.getAttribute('data-suivi-echec'); if(n) suivi.choixEchec[n] = ev.target.value; });
@@ -2977,7 +3013,11 @@ document.addEventListener('change', function(ev){
 // livreur ; le code lui-même est dicté au chauffeur. Tout est journalisé dans la sous-collection « derogations » de l'agence.
 var derog = { demandes: [], journal: [], ecoutes: {}, form: null, codeAffiche: null };
 function derogCol(){ return fsReady() && state.currentAgencyCode ? db.collection('stls_depot').doc('agency_'+state.currentAgencyCode).collection('derogations') : null; }
-function derogTypesAgence(){ return derogTypes(state.base.derogationTypes); }
+function derogTypesAgence(){   // types de l'agence + types par défaut ajoutés depuis (contre-remboursement) s'ils manquent à une liste déjà personnalisée
+  var l = Array.isArray(state.base.derogationTypes) && state.base.derogationTypes.length ? state.base.derogationTypes.slice() : DEROG_TYPES_DEFAUT.slice();
+  DEROG_TYPES_DEFAUT.forEach(function(t){ if(/^cr_/.test(t.code) && !l.some(function(x){ return x && x.code === t.code; })) l.push(t); });
+  return derogTypes(l);
+}
 function derogLibelleType(code){ var t = (state.base.derogationTypes && state.base.derogationTypes.length ? state.base.derogationTypes : DEROG_TYPES_DEFAUT).find(function(x){ return x.code === code; }); return t ? t.libelle : code; }
 // tournées dont le lien livreur est actif (aujourd'hui ou à venir, non terminées)
 function derogInstancesActives(){
@@ -5774,12 +5814,14 @@ function snapshotLivreur(inst, version, modifications){
         commandes: (b.commandes||[]).map(function(cm){ return { labelNumber: cm.labelNumber||'', colis: cm.colis||0, poids: cm.poids||0, emplacement: cm.emplacement||'' }; }),
         // port retour : article à reprendre ; client « commande incomplète bloquante » : départ bloqué si des colis manquent (dérogation par code)
         portRetour: (b.facturation && b.facturation.mode === 'port_retour') ? { article: b.facturation.articleRepris || '' } : null,
-        incompleteBloquante: !!((factClientDuBL(b) || {}).incompleteBloquante) };
+        incompleteBloquante: !!((factClientDuBL(b) || {}).incompleteBloquante),
+        cr: (function(){ var c = crDuBL(b); return c ? { montant: c.montant > 0 ? c.montant : null, aVerifier: !(c.montant > 0), modes: c.modes || [], ordreLibelle: c.ordreLibelle || '', texte: c.texte || '' } : null; })() };
     })
   };
 }
 async function publierSnapshotLivreur(inst, lien, modifications){
   var col = livreurCol(); if(!col) return false;
+  try{ await factChargerReceptions(bonsDeInstance(inst)); }catch(e){ console.error('CR des commandes', e); }   // contre-remboursements saisis à la réception
   var snap = snapshotLivreur(inst, lien.version, modifications);
   var ref = col.doc(lien.token);
   await ref.collection('tournee').doc('main').set(snap.tournee);
@@ -6193,6 +6235,17 @@ async function generatePodPdf(numero, events){
     y = wrap(reserve.description||'', marginX, y, contentW, 5); y += 4;
   }
 
+  // ----- contre-remboursement -----
+  var crE = events.filter(function(e){ return e.type==='cr_encaisse'; }).slice(-1)[0], crD = events.filter(function(e){ return e.type==='derogation_utilisee' && /^cr_non_encaisse/.test(e.derogationType||''); }).slice(-1)[0];
+  if(crE || crD){
+    checkPage(20);
+    doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.text('Contre-remboursement', marginX, y); y += 6;
+    doc.setFont('helvetica','normal'); doc.setFontSize(10);
+    if(crE){ y = wrap('Encaissé : '+String(crE.total).replace('.', ',')+' € ('+(crE.paiements||[]).map(function(p){ return (CR_MODES_LIB[p.mode]||p.mode)+' '+String(p.montant).replace('.', ',')+' €'+(p.ref ? ' n° '+p.ref : ''); }).join(' + ')+')'+(crE.ordre ? ', à l\'ordre de '+crE.ordre : ''), marginX, y, contentW, 5); }
+    else y = wrap('Non encaissé : '+(crD.typeLibelle || 'dérogation accordée par l\'exploitation'), marginX, y, contentW, 5);
+    y += 4;
+  }
+
   // ----- photos (grille) -----
   var photoTypes = [['photo_enlevement',"Photos à l'enlèvement"], ['photo_livraison','Photos de la marchandise livrée'], ['photo_reserve','Photos de la réserve'], ['photo_justificatif_echec','Photos justificatives']];
   for(var pt=0; pt<photoTypes.length; pt++){
@@ -6271,7 +6324,7 @@ var EVT_LABELS = {
   prise_en_charge: '📦 Marchandise prise en charge', arrivee_client: '📍 Arrivée chez le client',
   photo_livraison: '📷 Photo de la marchandise livrée', signature_client: '✍️ Signature du client',
   signature_livreur: '✍️ Signature du livreur', reserves: '🟠 Réserves', photo_reserve: '📷 Photo de la réserve',
-  livraison_validee: '✅ Livraison validée', echec_confirme: '🔴 Échec de livraison confirmé',
+  livraison_validee: '✅ Livraison validée', cr_encaisse: '💶 Contre-remboursement encaissé', photo_cheque: '📷 Photo des chèques', echec_confirme: '🔴 Échec de livraison confirmé',
   photo_justificatif_echec: '📷 Photo justificative (échec)', lien_ouvert: '📱 Lien ouvert par le livreur',
   acquittement_modification: '✔ Modification de tournée acquittée', reprise_livraison: '↩ Livraison réactivée par le livreur'
 };
