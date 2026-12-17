@@ -606,7 +606,7 @@ var globalDocRef = null;
 function agencyDocRef(code){ return fsReady() ? db.collection('stls_depot').doc('agency_'+code) : null; }
 var fichesColRef = null;
 
-var APP_VERSION = '2026.0034';
+var APP_VERSION = '2026.0035';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1880,6 +1880,21 @@ function cuiCalcul(g, clientCode, o, fam){
   var tot = cuiR2(lignes.reduce(function(s, l){ return s + l.montant; }, 0));
   return { ok:true, montant:tot, lignes:lignes, semaines:sem, libelle:'Grille '+F.nom.toLowerCase()+' '+(o.emporte ? 'emporté ' : '')+noms+(sem > 0 ? ' + stockage '+sem+' sem.' : '') };
 }
+// Firestore refuse les tableaux de tableaux (« invalid-argument ») : à l'enregistrement, un tableau rangé directement dans un tableau
+// (ex. liv[zone][tranche], livSans[zone][colonne]) devient un objet { _n: longueur, "0": …, "1": … } ; à la lecture, on refait le tableau.
+function cuiVersBase(v, dansTableau){
+  if(Array.isArray(v)){ var a = v.map(function(x){ return cuiVersBase(x, true); }); if(!dansTableau) return a; var o = { _n: a.length }; a.forEach(function(x, i){ o[i] = x; }); return o; }
+  if(v && typeof v === 'object'){ var r = {}; Object.keys(v).forEach(function(k){ if(v[k] !== undefined) r[k] = cuiVersBase(v[k], false); }); return r; }
+  return v;
+}
+function cuiDepuisBase(v){
+  if(Array.isArray(v)) return v.map(cuiDepuisBase);
+  if(v && typeof v === 'object'){
+    if(typeof v._n === 'number'){ var a = []; for(var i = 0; i < v._n; i++) a.push(v[i] === undefined ? null : cuiDepuisBase(v[i])); return a; }
+    var r = {}; Object.keys(v).forEach(function(k){ r[k] = cuiDepuisBase(v[k]); }); return r;
+  }
+  return v;
+}
 // ==== fin du bloc partagé « grille cuisine » ====
 // ---------- onglet « Grille cuisine » ----------
 var cui = { fam:'cuisine', grilles:{}, enr:{}, g:null, clients:[], sel:'__modele', enregistree:false };
@@ -1891,7 +1906,7 @@ async function cuiCharger(){
   if(fsReady()){
     try{
       var sn = await agencyDocRef(state.currentAgencyCode).get(), d = sn.exists ? sn.data() : {};
-      Object.keys(CUI_FAMILLES).forEach(function(f){ var v = d[CUI_FAMILLES[f].champ]; if(v){ cui.grilles[f] = Object.assign(cuiGrilleDefaut(f), JSON.parse(JSON.stringify(v))); cui.enr[f] = true; } });
+      Object.keys(CUI_FAMILLES).forEach(function(f){ var v = d[CUI_FAMILLES[f].champ]; if(v){ cui.grilles[f] = Object.assign(cuiGrilleDefaut(f), cuiDepuisBase(JSON.parse(JSON.stringify(v)))); cui.enr[f] = true; } });
       cui.clients = (d.clients || []).filter(function(c){ return c.actif !== false || Object.keys(cui.grilles).some(function(f){ return cui.grilles[f].clients[c.code]; }); })
         .slice().sort(function(a, b){ return String(a.nom||'').localeCompare(String(b.nom||''), 'fr'); });
     }catch(e){ console.error('grille cuisine', e); }
@@ -2030,7 +2045,7 @@ document.getElementById('tab-cuisine').addEventListener('click', async function(
     if(!fsReady()){ msg.textContent = '⚠ Base indisponible'; msg.style.color = 'var(--danger)'; return; }
     var qui = ''; try{ var u = firebase.auth().currentUser; qui = (u && (u.displayName || u.email)) || ''; }catch(e){}
     g.majLe = new Date().toISOString(); g.majPar = qui;
-    var maj = {}; maj[cuiFam(cui.fam).champ] = JSON.parse(JSON.stringify(g));
+    var maj = {}; maj[cuiFam(cui.fam).champ] = cuiVersBase(JSON.parse(JSON.stringify(g)));
     try{ await agencyDocRef(state.currentAgencyCode).update(maj); }
     catch(e){ console.error('grille cuisine', e); msg.textContent = '⚠ Enregistrement refusé ('+((e && e.code)||'erreur')+')'; msg.style.color = 'var(--danger)'; return; }
     msg.textContent = '✓ Grille '+cuiFam(cui.fam).nom.toLowerCase()+' enregistrée : elle s\'applique aux BL '+cuiFam(cui.fam).nom.toLowerCase()+' dans la Préparation facturation (Gestion Livraisons).'; msg.style.color = 'var(--accent)';
@@ -2193,7 +2208,7 @@ async function impEnregistrer(){
     var g = k === 'emporte' ? emp.g : cui.grilles[k];
     g.clients[p.code] = JSON.parse(JSON.stringify(p.grilles[k])); g.majLe = le; g.majPar = qui;
     g.imports = (g.imports || []).concat([{ client: p.code, source: p.source, le: le, par: qui }]).slice(-50);
-    maj[k === 'emporte' ? 'tarifEmporte' : cuiFam(k).champ] = JSON.parse(JSON.stringify(g));
+    maj[k === 'emporte' ? 'tarifEmporte' : cuiFam(k).champ] = cuiVersBase(JSON.parse(JSON.stringify(g)));
   });
   try{ await agencyDocRef(state.currentAgencyCode).update(maj); }
   catch(e){ console.error('import grilles', e); msg.textContent = '⚠ Enregistrement refusé ('+((e && e.code)||'erreur')+')'; msg.style.color = 'var(--danger)'; return; }
@@ -2208,7 +2223,7 @@ async function impEnregistrer(){
 // tarifElectro). La fiche en ligne lit la grille publiée sur le lien du client au format de l'Excel « TARIF EN COURS » : on la reconstruit
 // ici. Il faut les 5 grilles du client ; l'enlèvement chez un fournisseur (pas encore de grille dans Tarifs) reste celui de l'Excel importé.
 function pubGrilleDepuisTarifs(ad, code, ancienne){
-  var get = function(champ){ var g = ad && ad[champ]; return g && g.clients && g.clients[code] ? { c: g.clients[code], g: g } : null; };
+  var get = function(champ){ var g = ad && ad[champ] ? cuiDepuisBase(ad[champ]) : null; return g && g.clients && g.clients[code] ? { c: g.clients[code], g: g } : null; };
   var E = get('tarifEmporte'), C = get('tarifCuisine'), S = get('tarifSdb'), D = get('tarifDressing'), L = get('tarifElectro');
   if(!E || !C || !S || !D || !L) return null;
   var n = function(v){ var x = parseFloat(v); return isNaN(x) ? 0 : x; }, Z = ['A','B','C'];

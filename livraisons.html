@@ -638,7 +638,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0094';
+var APP_VERSION = '2026.0095';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1803,6 +1803,21 @@ function cuiCalcul(g, clientCode, o, fam){
   lignes.forEach(function(l){ l.montant = cuiR2(l.montant); });
   var tot = cuiR2(lignes.reduce(function(s, l){ return s + l.montant; }, 0));
   return { ok:true, montant:tot, lignes:lignes, semaines:sem, libelle:'Grille '+F.nom.toLowerCase()+' '+(o.emporte ? 'emporté ' : '')+noms+(sem > 0 ? ' + stockage '+sem+' sem.' : '') };
+}
+// Firestore refuse les tableaux de tableaux (« invalid-argument ») : à l'enregistrement, un tableau rangé directement dans un tableau
+// (ex. liv[zone][tranche], livSans[zone][colonne]) devient un objet { _n: longueur, "0": …, "1": … } ; à la lecture, on refait le tableau.
+function cuiVersBase(v, dansTableau){
+  if(Array.isArray(v)){ var a = v.map(function(x){ return cuiVersBase(x, true); }); if(!dansTableau) return a; var o = { _n: a.length }; a.forEach(function(x, i){ o[i] = x; }); return o; }
+  if(v && typeof v === 'object'){ var r = {}; Object.keys(v).forEach(function(k){ if(v[k] !== undefined) r[k] = cuiVersBase(v[k], false); }); return r; }
+  return v;
+}
+function cuiDepuisBase(v){
+  if(Array.isArray(v)) return v.map(cuiDepuisBase);
+  if(v && typeof v === 'object'){
+    if(typeof v._n === 'number'){ var a = []; for(var i = 0; i < v._n; i++) a.push(v[i] === undefined ? null : cuiDepuisBase(v[i])); return a; }
+    var r = {}; Object.keys(v).forEach(function(k){ r[k] = cuiDepuisBase(v[k]); }); return r;
+  }
+  return v;
 }
 // ==== fin du bloc partagé « grille cuisine » ====
 
@@ -6540,10 +6555,10 @@ async function loadBaseForCollecte(){
       state.base.supplements = d.facturationSupplements || [];        // réglés dans Gestion Dépôt › Paramètres
       state.base.facturationGrille = d.facturationGrille || {};
       state.base.tarifEmporte = d.tarifEmporte || null;                // Tarifs › Grille emporté (BL Emporté)
-      state.base.tarifCuisine = d.tarifCuisine || null;                // Tarifs › Grilles cuisine / SDB (commandes de nature « Cuisine »)
-      state.base.tarifSdb = d.tarifSdb || null;                        // idem, commandes de nature « Salle de bain »
-      state.base.tarifDressing = d.tarifDressing || null;              // idem, commandes de nature « Dressing »
-      state.base.tarifElectro = d.tarifElectro || null;                // idem, commandes de nature « Électroménager » (à la pièce)
+      state.base.tarifCuisine = d.tarifCuisine ? cuiDepuisBase(d.tarifCuisine) : null;                // Tarifs › Grilles cuisine / SDB (commandes de nature « Cuisine »)
+      state.base.tarifSdb = d.tarifSdb ? cuiDepuisBase(d.tarifSdb) : null;                        // idem, commandes de nature « Salle de bain »
+      state.base.tarifDressing = d.tarifDressing ? cuiDepuisBase(d.tarifDressing) : null;              // idem, commandes de nature « Dressing »
+      state.base.tarifElectro = d.tarifElectro ? cuiDepuisBase(d.tarifElectro) : null;                // idem, commandes de nature « Électroménager » (à la pièce)
       state.base.derogationTypes = d.derogationTypes || [];
       state.base.itineraires = d.itineraires || {};
       state.base.seuilRetardDemarrage = (d.demarrageTournee && typeof d.demarrageTournee.seuilRetardMin === 'number') ? d.demarrageTournee.seuilRetardMin : 0;   // Gestion Dépôt › Paramètres › Tournées de livraisons

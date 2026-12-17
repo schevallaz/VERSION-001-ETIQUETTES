@@ -4063,7 +4063,7 @@ document.getElementById('btnSimuler').addEventListener('click', function(){
 // tarifElectro). La fiche en ligne lit la grille publiée sur le lien du client au format de l'Excel « TARIF EN COURS » : on la reconstruit
 // ici. Il faut les 5 grilles du client ; l'enlèvement chez un fournisseur (pas encore de grille dans Tarifs) reste celui de l'Excel importé.
 function pubGrilleDepuisTarifs(ad, code, ancienne){
-  var get = function(champ){ var g = ad && ad[champ]; return g && g.clients && g.clients[code] ? { c: g.clients[code], g: g } : null; };
+  var get = function(champ){ var g = ad && ad[champ] ? cuiDepuisBase(ad[champ]) : null; return g && g.clients && g.clients[code] ? { c: g.clients[code], g: g } : null; };
   var E = get('tarifEmporte'), C = get('tarifCuisine'), S = get('tarifSdb'), D = get('tarifDressing'), L = get('tarifElectro');
   if(!E || !C || !S || !D || !L) return null;
   var n = function(v){ var x = parseFloat(v); return isNaN(x) ? 0 : x; }, Z = ['A','B','C'];
@@ -9058,6 +9058,21 @@ function cuiCalcul(g, clientCode, o, fam){
   var tot = cuiR2(lignes.reduce(function(s, l){ return s + l.montant; }, 0));
   return { ok:true, montant:tot, lignes:lignes, semaines:sem, libelle:'Grille '+F.nom.toLowerCase()+' '+(o.emporte ? 'emporté ' : '')+noms+(sem > 0 ? ' + stockage '+sem+' sem.' : '') };
 }
+// Firestore refuse les tableaux de tableaux (« invalid-argument ») : à l'enregistrement, un tableau rangé directement dans un tableau
+// (ex. liv[zone][tranche], livSans[zone][colonne]) devient un objet { _n: longueur, "0": …, "1": … } ; à la lecture, on refait le tableau.
+function cuiVersBase(v, dansTableau){
+  if(Array.isArray(v)){ var a = v.map(function(x){ return cuiVersBase(x, true); }); if(!dansTableau) return a; var o = { _n: a.length }; a.forEach(function(x, i){ o[i] = x; }); return o; }
+  if(v && typeof v === 'object'){ var r = {}; Object.keys(v).forEach(function(k){ if(v[k] !== undefined) r[k] = cuiVersBase(v[k], false); }); return r; }
+  return v;
+}
+function cuiDepuisBase(v){
+  if(Array.isArray(v)) return v.map(cuiDepuisBase);
+  if(v && typeof v === 'object'){
+    if(typeof v._n === 'number'){ var a = []; for(var i = 0; i < v._n; i++) a.push(v[i] === undefined ? null : cuiDepuisBase(v[i])); return a; }
+    var r = {}; Object.keys(v).forEach(function(k){ r[k] = cuiDepuisBase(v[k]); }); return r;
+  }
+  return v;
+}
 // ==== fin du bloc partagé « grille cuisine » ====
 // ================= Prestation à facturer + contre-remboursement (saisie à la réception) =================
 // Les informations qui servent à taxer la commande sont saisies dès la réception, puis reprises sur le BL (Gestion Livraisons).
@@ -9134,7 +9149,7 @@ async function prestaEstimer(){
     if(mode !== 'livraison'){ var e = empCalcul(ad.tarifEmporte, cl.code, poids, null); lignes.push('Emporté (grille emporté) : '+(e.ok ? '<b>'+fmt(e.montant)+'</b> · '+escapeHtml(e.tranche) : err(e))); }
     if(mode !== 'emporte') lignes.push('Livraison : pas de grille par nature, tarif sur le BL (CA forcé ou tarif Lapeyre).');
   } else {
-    var g = ad[cuiFam(nat).champ];
+    var g = ad[cuiFam(nat).champ] ? cuiDepuisBase(ad[cuiFam(nat).champ]) : null;
     if(mode !== 'livraison'){ var x = cuiCalcul(g, cl.code, Object.assign({}, o, { emporte:true }), nat); lignes.push('Emporté : '+(x.ok ? '<b>'+fmt(x.montant)+'</b>' : err(x))); }
     if(mode !== 'emporte'){
       var zs = [['A', 10], ['B', 30], ['C', 50]].map(function(z){ var r = cuiCalcul(g, cl.code, Object.assign({}, o, { km: z[1] }), nat); return r.ok ? 'zone '+z[0]+' <b>'+fmt(r.montant)+'</b>' : null; });
@@ -15835,7 +15850,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0181';
+var APP_VERSION = '2026.0182';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
