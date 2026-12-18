@@ -1375,8 +1375,43 @@ async function demarrer(){
     }catch(e){ console.error('barème', e); }
     personnaliserEntete();
     if(!enseigne && !lienGeneral) enseigne = String(clientConf.clientNom||'').slice(0, 60);
+    clientConf = await choisirModeleClient(clientConf);   // étape E1 (fiches multi-modèles) : liste de choix si le client a plusieurs modèles
+    comportement = comportementDuModele(clientConf);
   }
   afficherFormulaire();
+}
+
+// ================= Plusieurs modèles par client (fiches de livraison, étape E1) =================
+// Le lien du client (stls_fiches_clients) peut porter « modeles » : la liste des modèles cochés pour lui, avec leurs réglages,
+// le modèle par défaut en premier. Une seule entrée, ou aucune : la fiche s’ouvre directement, exactement comme avant.
+// Plusieurs : la contremarque choisit d’abord son type de fiche ; le modèle choisi remplace modeleId / modeleBase / modeleParametres.
+function modelesDuLien(conf){
+  var l = (conf && Array.isArray(conf.modeles)) ? conf.modeles : [];
+  return l.filter(function(m){ return m && typeof m.id === 'string' && m.id && typeof m.nom === 'string'; }).slice(0, 12);
+}
+function appliquerModeleChoisi(conf, m){
+  var c = Object.assign({}, conf);
+  c.modeleId = m.id; c.modeleBase = m.base || m.id;
+  if(m.parametres) c.modeleParametres = m.parametres; else delete c.modeleParametres;
+  return c;
+}
+function choisirModeleClient(conf){
+  var liste = modelesDuLien(conf);
+  if(liste.length < 2) return Promise.resolve(conf);
+  var defaut = conf.modeleId && liste.some(function(m){ return m.id===conf.modeleId; }) ? conf.modeleId : liste[0].id;
+  return new Promise(function(resoudre){
+    aff('<h2>Type de fiche</h2><div class="card"><p class="sous" style="margin-top:0;">Choisissez la fiche qui correspond à votre commande.</p>'+
+      liste.map(function(m){ return '<label class="choix-modele" style="display:flex;gap:10px;align-items:flex-start;padding:12px;border:1px solid var(--line-strong);border-radius:10px;margin:8px 0;cursor:pointer;background:#fff;">'+
+        '<input type="radio" name="choixModele" value="'+esc(m.id)+'"'+(m.id===defaut ? ' checked' : '')+' style="width:20px;height:20px;margin:2px 0 0;flex:0 0 auto;">'+
+        '<span><strong>'+esc(m.nom)+'</strong>'+(m.description ? '<br><span style="color:var(--soft);font-size:14px;">'+esc(m.description)+'</span>' : '')+'</span></label>'; }).join('')+
+      '<button class="btn" id="btnChoixModele" type="button" style="margin-top:10px;">CONTINUER</button></div>');
+    el('btnChoixModele').addEventListener('click', function(){
+      var r = document.querySelector('input[name="choixModele"]:checked'), id = r ? r.value : defaut;
+      var m = liste.find(function(x){ return x.id===id; }) || liste[0];
+      window.scrollTo(0, 0);
+      resoudre(appliquerModeleChoisi(conf, m));
+    });
+  });
 }
 demarrer();
 </script>

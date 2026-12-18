@@ -3539,7 +3539,13 @@ function modeleRacine(id){   // modèle fourni dont dérive un modèle : c'est l
   var m = modeleFicheDe(id), n = 0; while(m && !m.systeme && m.base && n < 20){ m = modeleFicheDe(m.base); n++; }
   return (m && m.systeme) ? m.id : 'classique';
 }
-function clientsDuModele(id){ var tous = (state.base.clients||[]).slice(); if(liensClients[CODE_LIEN_GENERAL]) tous.push(CLIENT_LIEN_GENERAL); return tous.filter(function(c){ return modeleIdDuClient(c.code)===id; }).sort(function(a, b){ return String(a.nom||'').localeCompare(String(b.nom||''), 'fr', { numeric:true }); }); }
+// Fiches de livraison, étape E1 : un client peut avoir plusieurs modèles. Le modèle par défaut reste modeleId ; les autres modèles cochés sont dans modelesIds.
+function modelesIdsDuClient(code){
+  var l = liensClients[code] || {}, ex = getModelesFiche(), d = modeleIdDuClient(code), res = [d];
+  (Array.isArray(l.modelesIds) ? l.modelesIds : []).forEach(function(id){ if(res.indexOf(id) < 0 && ex.some(function(m){ return m.id===id; })) res.push(id); });
+  return res;
+}
+function clientsDuModele(id){ var tous = (state.base.clients||[]).slice(); if(liensClients[CODE_LIEN_GENERAL]) tous.push(CLIENT_LIEN_GENERAL); return tous.filter(function(c){ return modelesIdsDuClient(c.code).indexOf(id) >= 0; }).sort(function(a, b){ return String(a.nom||'').localeCompare(String(b.nom||''), 'fr', { numeric:true }); }); }
 async function enregistrerModelesFiche(liste){
   if(!fsReady() || !configDocRef){ banner('⚠ Connexion indisponible'); return false; }
   var maj = JSON.parse(JSON.stringify(liste));
@@ -3621,15 +3627,33 @@ document.getElementById('btnMfCreer').addEventListener('click', async function()
 // choix du modèle sur la carte d'un client (Liens contremarques)
 function modeleChampHtml(code){
   var id = modeleIdDuClient(code), m = modeleFicheDe(id);
-  return '<div class="field" style="margin-top:6px;"><label>Modèle de fiche</label>'+
+  return '<div class="field" style="margin-top:6px;"><label>Modèle par défaut</label>'+
     (state.isAdmin ? '<select class="lc-modele" style="width:100%;padding:10px 11px;border:1px solid var(--line-strong);border-radius:9px;font-size:15px;background:#fff;">'+getModelesFiche().map(function(x){ return '<option value="'+escapeHtml(x.id)+'"'+(x.id===id ? ' selected' : '')+'>'+escapeHtml(x.nom)+'</option>'; }).join('')+'</select>' : '<div style="font-weight:600;">'+escapeHtml(m.nom)+'</div>')+
-    '<div class="hint" style="margin:4px 0 0;">Décide de ce que voit la contremarque dans la fiche. Les modèles se règlent dans Gestion Clients, Modèles de fiche.</div></div>';
+    '<div class="hint" style="margin:4px 0 0;">Décide de ce que voit la contremarque dans la fiche. Les modèles se règlent dans Gestion Clients, Modèles de fiche.</div></div>'+modelesPlusHtml(code);
+}
+// Étape E1 : autres modèles proposés au client. Cochés : la contremarque choisit son type de fiche en ouvrant le lien (modèle par défaut présélectionné).
+function modelesPlusHtml(code){
+  var d = modeleIdDuClient(code), ids = modelesIdsDuClient(code), autres = getModelesFiche().filter(function(m){ return m.id!==d; });
+  if(!autres.length) return '';
+  if(!state.isAdmin){ var n = ids.slice(1).map(function(id){ return modeleFicheDe(id).nom; }); return n.length ? '<div class="hint" style="margin:6px 0 0;">Autres modèles proposés : <strong>'+escapeHtml(n.join(', '))+'</strong></div>' : ''; }
+  return '<div class="field" style="margin-top:6px;"><label>Autres modèles proposés (facultatif)</label><div style="display:flex;flex-direction:column;gap:6px;">'+
+    autres.map(function(m){ return '<label style="display:flex;align-items:center;gap:6px;font-weight:400;margin:0;"><input type="checkbox" class="lc-modele-plus" value="'+escapeHtml(m.id)+'"'+(ids.indexOf(m.id) >= 0 ? ' checked' : '')+' style="width:17px;height:17px;">'+escapeHtml(m.nom)+'</label>'; }).join('')+
+    '</div><div class="hint" style="margin:4px 0 0;">Avec au moins un autre modèle coché, le lien et le QR du client ouvrent d\'abord une liste de choix (nom des modèles) ; le modèle par défaut y est présélectionné.</div></div>';
 }
 document.getElementById('listLiensClients').addEventListener('change', async function(ev){
+  var plus = ev.target.closest ? ev.target.closest('.lc-modele-plus') : null;
+  if(plus){   // étape E1 : autres modèles proposés au client
+    var cp = clientDeCarte(ev); if(!cp) return;
+    var carte = plus.closest('.lc'), coches = []; carte.querySelectorAll('.lc-modele-plus').forEach(function(x){ if(x.checked) coches.push(x.value); });
+    var okp = await ecrireLienClient(cp, { modelesIds:coches });
+    if(okp){ banner(coches.length ? coches.length+' autre'+(coches.length > 1 ? 's' : '')+' modèle'+(coches.length > 1 ? 's' : '')+' proposé'+(coches.length > 1 ? 's' : '')+' à '+cp.nom+' : liste de choix à l\'ouverture du lien' : 'Plus que le modèle par défaut pour '+cp.nom); }
+    else plus.checked = !plus.checked;
+    return;
+  }
   var sel = ev.target.closest ? ev.target.closest('.lc-modele') : null; if(!sel) return;
   var c = clientDeCarte(ev); if(!c) return;
   var ok = await ecrireLienClient(c, { modeleId:sel.value, modeleBase:modeleRacine(sel.value) });
-  if(ok) banner('Modèle « '+modeleFicheDe(sel.value).nom+' » affecté à '+c.nom); else sel.value = modeleIdDuClient(c.code);
+  if(ok){ banner('Modèle « '+modeleFicheDe(sel.value).nom+' » affecté à '+c.nom); var zp = sel.closest('.field'); if(zp && zp.nextElementSibling && zp.nextElementSibling.querySelector && zp.nextElementSibling.querySelector('.lc-modele-plus')) zp.nextElementSibling.outerHTML = modelesPlusHtml(c.code); else if(zp) zp.insertAdjacentHTML('afterend', modelesPlusHtml(c.code)); } else sel.value = modeleIdDuClient(c.code);
 });
 
 
@@ -3724,6 +3748,17 @@ function appliquerParametresModele(doc){
   delete doc.modeleParametres;
   var id = (doc.modeleId && getModelesFiche().some(function(m){ return m.id===doc.modeleId; })) ? doc.modeleId : 'classique', p = parametresPublicsModele(id);
   if(p) doc.modeleParametres = p;
+}
+// Étape E1 : publie sur le lien la liste « modeles » (défaut en premier, nom, modèle fourni dont il dérive, réglages). Le nom du modèle est ce que voit la contremarque.
+// Un seul modèle : pas de liste, la fiche en ligne s'ouvre directement comme avant.
+function appliquerModelesPublics(doc){
+  delete doc.modeles;
+  var ex = getModelesFiche(), d = (doc.modeleId && ex.some(function(m){ return m.id===doc.modeleId; })) ? doc.modeleId : 'classique', ids = [d];
+  (Array.isArray(doc.modelesIds) ? doc.modelesIds : []).forEach(function(id){ if(ids.indexOf(id) < 0 && ex.some(function(m){ return m.id===id; })) ids.push(id); });
+  doc.modelesIds = ids.slice(1);
+  if(!doc.modelesIds.length) delete doc.modelesIds;
+  if(ids.length < 2) return;
+  doc.modeles = ids.slice(0, 12).map(function(id){ var m = modeleFicheDe(id); return { id:m.id, nom:m.nom, base:modeleRacine(m.id), parametres:parametresPublicsModele(m.id) || null }; });
 }
 function resumeParametresModele(m){
   var n = normaliserParametres(m.parametres), masques = BLOCS_FICHE.filter(function(x){ return !n.blocs[x[0]]; }).map(function(x){ return x[1]; }), opts = OPTIONS_FICHE.filter(function(x){ return n[x[0]]; }).map(function(x){ return x[1]; }), pr = PRESTATIONS_FICHE.filter(function(x){ return n.prestations[x[0]]; }).map(function(x){ return x[1]; });
@@ -6876,6 +6911,7 @@ async function ecrireLienClient(client, patch){
   var doc = Object.assign({ agence:state.currentAgencyCode, clientCode:client.code, clientNom:client.nom, actif:false, logo:'' }, cur, patch, { clientNom:client.nom, majLe:new Date().toISOString(), majPar:currentIdentity() });
   appliquerReglagesPublics(doc, client);
   appliquerParametresModele(doc);   // réglages du modèle du client (blocs masqués, options) lus par la fiche en ligne
+  appliquerModelesPublics(doc);   // étape E1 : liste des modèles proposés à la contremarque quand le client en a plusieurs
   appliquerMagasinPublic(doc, client);   // adresse du magasin du client (enlèvement au magasin)
   var adTarifs = {}; try{ if(fsReady() && configDocRef){ var snT = await configDocRef.get(); adTarifs = snT.exists ? snT.data() : {}; } }catch(e){ console.error('grilles Tarifs', e); }
   appliquerGrillePublique(doc, client, adTarifs);   // grille de tarif du client : grilles de Tarifs (source unique), sinon l'Excel importé
@@ -15850,7 +15886,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0182';
+var APP_VERSION = '2026.0183';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
