@@ -1547,6 +1547,7 @@ function afficherFormulaireDepot(){
   var etages = '<option value="">— Choisir —</option><option value="0">Rez-de-chaussée</option>'; for(var i = 1; i <= 15; i++) etages += '<option value="'+i+'">'+i+(i===1 ? 'er' : 'e')+' étage</option>';
   aff(
     '<p class="sous">Merci de renseigner les informations nécessaires à la réception de votre commande au dépôt et à l’organisation de la livraison.</p>'+
+    '<div class="aide info" style="font-size:14px;margin:8px 0 4px;">Une fiche = une pièce à aménager. Si votre client a plusieurs pièces (ex. cuisine et salle de bain), faites une fiche par pièce. Le supplément d’étage s’applique pour chaque nature de marchandise, même avec ascenseur.</div>'+
     '<div class="ref"><div>Donneur d’ordre : <strong>'+esc((clientConf && clientConf.clientNom) || enseigne || '')+'</strong></div><div>Dépôt : <strong>'+esc(nomDepot)+'</strong></div>'+(refCommande ? '<div>Référence de commande : <strong>'+esc(refCommande)+'</strong></div>' : '')+'</div>'+
     '<form id="fiche" novalidate autocomplete="on">'+
     titreSection(lib('sInfos', 'Contremarque'))+'<div class="card">'+
