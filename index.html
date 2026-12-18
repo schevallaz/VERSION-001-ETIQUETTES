@@ -711,6 +711,7 @@
         <button type="button" class="submodule-tile" data-prefix="planning" data-key="aquai" id="planTile-aquai" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🚧</div><div style="font-weight:700;color:var(--ink);">Visuel CDE à Quai</div><div id="planCount-aquai" style="font-size:26px;font-weight:800;margin-top:4px;color:var(--accent);">0</div><div id="planSub-aquai" style="font-size:12px;color:var(--ink-soft);min-height:15px;"></div></button>
         <button type="button" class="submodule-tile" data-prefix="planning" data-key="rdv" id="planTile-rdv" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">📞</div><div style="font-weight:700;color:var(--ink);">RDV à proposer</div><div id="planCount-rdv" style="font-size:26px;font-weight:800;margin-top:4px;color:var(--accent);">0</div><div id="planSub-rdv" style="font-size:12px;color:var(--ink-soft);min-height:15px;"></div></button>
         <button type="button" class="submodule-tile" data-prefix="planning" data-key="blencours" id="planTile-blencours" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🧾</div><div style="font-weight:700;color:var(--ink);">BL en cours</div><div id="planCount-blencours" style="font-size:26px;font-weight:800;margin-top:4px;color:var(--accent);">0</div><div id="planSub-blencours" style="font-size:12px;color:var(--ink-soft);min-height:15px;"></div></button>
+        <button type="button" class="submodule-tile" data-prefix="planning" data-key="fichesweb" id="planTile-fichesweb" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🔗</div><div style="font-weight:700;color:var(--ink);">Commandes arrivées par les liens</div><div id="planCount-fichesweb" style="font-size:26px;font-weight:800;margin-top:4px;color:var(--accent);">0</div><div id="planSub-fichesweb" style="font-size:12px;color:var(--ink-soft);min-height:15px;"></div></button>
       </div>
     </div>
     <div class="btn-row submodule-back-row" data-prefix="planning" style="display:none;"><button class="btn ghost submodule-back" data-prefix="planning" style="width:100%;">← Retour au Planning</button></div>
@@ -794,6 +795,14 @@
       <p class="hint" style="margin:0 0 12px;">Marchandise prête à sortir dont la date prévue est dépassée d'au moins un jour, sans chargement ni enlèvement : à remettre en stock puis à ranger. Une commande n'apparaît que dans une seule tuile.</p>
       <div class="field" style="margin-bottom:12px;"><input type="text" id="planSearch-souffrance" placeholder="Rechercher : n° étiquette, client, contremarque, fournisseur, BL…"></div>
       <div id="planList-souffrance"></div>
+    </div>
+    </div>
+    <div class="submodule-content" id="sub-planning-fichesweb" style="display:none;">
+    <div class="card">
+      <h2>🔗 Commandes arrivées par les liens</h2>
+      <p class="hint" style="margin:0 0 12px;">Fiches de livraison envoyées par les liens actifs des clients, pas encore traitées, puis les commandes déjà créées depuis ces fiches qui ne sont pas encore reçues au dépôt (ST 05 / ST 08). Le traitement d'une fiche se fait dans Contremarques › Fiches de livraison reçues.</p>
+      <div class="btn-row" style="margin-top:0;"><button class="btn ghost" id="btnFichesWebMaj" style="width:auto;">🔄 Actualiser</button><button class="btn accent" id="btnFichesWebTraiter" style="width:auto;">📥 Ouvrir les fiches reçues</button></div>
+      <div id="planList-fichesweb"></div>
     </div>
     </div>
     <div class="submodule-content" id="sub-planning-retour" style="display:none;">
@@ -2452,6 +2461,7 @@ function recordToIndexEntry(rec){
     deliveryDate: d.deliveryDate || '',
     planif: d.planif || null,   // planification sur une tournée depuis la carte (avant sortie de stock)
     origineCollecte: d.origineCollecte || '',   // enlèvement (collecte) à l'origine de cette commande : sert au statut 08
+    origineFiche: d.origineFiche || '',   // fiche de livraison en ligne à l'origine de cette commande (tuile « Commandes arrivées par les liens »)
     dateImperative: d.dateImperative || ''   // fiche Dépôt : date impérative de livraison (alerte du Planning si la commande n'est pas reçue à temps)
   };
   // résumé des emplacements : chaque étiquette (palette/colis) peut avoir son propre emplacement
@@ -12166,6 +12176,7 @@ function planGroupeRetourHtml(gr){
 }
 function renderPlanning(){
   try{ renderAlerteImperative(); }catch(e){ console.error('alerte date impérative', e); }
+  try{ majTuileFichesWeb(false); }catch(e){ console.error('tuile fiches web', e); }
   var g = planClasser(), q1 = (document.getElementById('planningSearch').value||'').trim().toLowerCase(), masquer = document.getElementById('planningHideUnplanned').checked, avenir = document.getElementById('planningAvenir').checked;
   // tuile 1 : à préparer (ST 15 avec fiche) ; les commandes sans fiche et, au choix, celles pas encore en stock sont listées à part
   var tri1 = function(a, b){ return (a.h.deliveryDate||'9999-99-99').localeCompare(b.h.deliveryDate||'9999-99-99') || String(a.h.labelNumber||'').localeCompare(String(b.h.labelNumber||'')); };
@@ -12685,6 +12696,41 @@ async function majPoidsCommande(id, kg, contexte){
   }
   return { ok:true };
 }
+// ---------- tuile « Commandes arrivées par les liens » : fiches en ligne à traiter + commandes créées depuis une fiche, pas encore reçues ----------
+var fichesWeb = { liste:[], charge:0, enCours:false };
+function commandesFichesNonRecues(){ return (state.historyIndex || []).filter(function(h){ return h && h.origineFiche && !h.receivedAt && !h.deletedAt; }); }
+async function majTuileFichesWeb(forcer){
+  if(fichesWeb.enCours) return;
+  if(forcer || Date.now() - fichesWeb.charge > 60000){
+    fichesWeb.enCours = true;
+    try{ fichesWeb.liste = (await chargerFichesRecues()).slice(); fichesWeb.charge = Date.now(); }catch(e){ console.error('fiches web', e); }
+    fichesWeb.enCours = false;
+  }
+  var cdes = commandesFichesNonRecues(), c = document.getElementById('planCount-fichesweb'), sb = document.getElementById('planSub-fichesweb');
+  if(c) c.textContent = fichesWeb.liste.length;
+  if(sb) sb.textContent = (fichesWeb.liste.length ? fichesWeb.liste.length+' fiche'+(fichesWeb.liste.length > 1 ? 's' : '')+' à traiter' : 'aucune fiche à traiter')+(cdes.length ? ' · '+cdes.length+' CDE à recevoir' : '');
+  if(document.getElementById('sub-planning-fichesweb') && document.getElementById('sub-planning-fichesweb').style.display !== 'none') renderFichesWeb();
+}
+function renderFichesWeb(){
+  var el = document.getElementById('planList-fichesweb'); if(!el) return;
+  var L = fichesWeb.liste, cdes = commandesFichesNonRecues().slice().sort(function(a, b){ return String(a.dateImperative || '9999').localeCompare(String(b.dateImperative || '9999')) || String(a.labelNumber || '').localeCompare(String(b.labelNumber || '')); });
+  var ligneFiche = function(f){
+    var nb = Array.isArray(f.lignesDepot) ? f.lignesDepot.length : (f.enlevements || []).length;
+    return '<div class="hist-item"><div class="hd"><span class="nom">'+(f.nature ? '<span style="color:var(--accent);">'+escapeHtml(String(f.nature).toUpperCase())+'</span> — ' : '')+escapeHtml((f.nom||'')+' '+(f.prenom||''))+'</span><span class="date">'+escapeHtml(dateHeureCourte(f.createdAt))+'</span></div>'+
+      '<div class="sub">'+escapeHtml(f.numero||'')+' · '+escapeHtml((f.cp||'')+' '+(f.ville||''))+(f.clientNom ? ' · via le lien de <strong>'+escapeHtml(f.clientNom)+'</strong>' : ' · lien général')+(f.modeleBase==='depot' ? ' · 📦 Dépôt, '+nb+' ligne'+(nb > 1 ? 's' : '') : '')+'</div>'+
+      (f.dateImperative ? '<div class="sub">Date impérative : <strong>'+escapeHtml(dateCourte(f.dateImperative))+'</strong>'+(f.alerteDateImperative ? ' <span style="color:#c0392b;font-weight:700;">⚠ incohérente avec une semaine prévue</span>' : '')+'</div>' : '')+
+      (f.tarifHT != null ? '<div class="sub">Tarif annoncé : '+escapeHtml(fmtE(f.tarifHT))+' HT'+(f.tarifIncomplet ? ' (incomplet)' : '')+'</div>' : '')+'</div>';
+  };
+  var ligneCde = function(h){
+    var st = statutCommande(h);
+    return '<div class="sub" style="padding:5px 0;border-top:1px solid var(--line);"><strong>'+escapeHtml(h.labelNumber||'')+'</strong> · ST '+String(st.code).padStart(2, '0')+' · '+escapeHtml(h.client||'')+' · '+escapeHtml(h.contremarque||'')+(h.fournisseur ? ' · '+escapeHtml(h.fournisseur) : '')+(h.weekNumber ? ' · sem. '+escapeHtml(h.weekNumber) : '')+' · fiche '+escapeHtml(h.origineFiche)+
+      (h.dateImperative ? ' · <span style="color:#c0392b;font-weight:700;">impérative '+escapeHtml(dateCourte(h.dateImperative))+'</span>' : '')+'</div>';
+  };
+  el.innerHTML = '<h3 style="font-size:15px;margin:14px 0 6px;">📥 Fiches à traiter ('+L.length+')</h3>'+(L.length ? L.map(ligneFiche).join('') : '<div class="empty">Aucune fiche en attente</div>')+
+    '<h3 style="font-size:15px;margin:16px 0 6px;">⏳ Commandes créées depuis une fiche, pas encore reçues ('+cdes.length+')</h3>'+(cdes.length ? cdes.map(ligneCde).join('') : '<div class="empty">Aucune commande en attente de réception</div>');
+}
+document.getElementById('btnFichesWebMaj').addEventListener('click', function(){ majTuileFichesWeb(true); });
+document.getElementById('btnFichesWebTraiter').addEventListener('click', function(){ switchTab('contremarques'); setTimeout(function(){ var x = document.getElementById('fichesRecuesList'); if(x) x.scrollIntoView({ behavior:'smooth', block:'start' }); }, 400); });
 // ---------- alerte dans le Planning : commandes à date impérative pas encore reçues (fiches de livraison Dépôt) ----------
 var DATE_IMPERATIVE_ALERTE_JOURS = 8;
 function commandesImperativeNonRecues(){
@@ -14353,6 +14399,7 @@ function showSubmodule(prefix, key){
   if(prefix==='parametres' && key==='sauvegardes') sauvOuvrir(); else sauvFermer();
   if(prefix==='parametres' && key==='cgv') cgvOuvrir();
   if(prefix==='planning' && key==='emporte') majEmportesSansBL();
+  if(prefix==='planning' && key==='fichesweb') majTuileFichesWeb(true);
   if(prefix==='parametres' && key==='apercuchauffeur') apercuChauffeurOuvrir(false);
   if(prefix==='parametres' && key==='tournees') renderDemarrageParam();
   var grid = document.getElementById(prefix+'TileGrid');
@@ -15347,7 +15394,7 @@ var navAdaptateurIndex = {
   conteneur: function(){ return document.getElementById('navAccueil'); },
   compteurs: (function(){
     var c = {};
-    ['apreparer','enprep','alivrer','emporte','souffrance','retour','aquai','rdv','blencours'].forEach(function(k){
+    ['apreparer','enprep','alivrer','emporte','souffrance','retour','aquai','rdv','blencours','fichesweb'].forEach(function(k){
       c['planning.'+k] = function(){ var el = document.getElementById('planCount-'+k); return el ? parseInt(el.textContent, 10) : null; };
     });
     // commandes réceptionnées, pas encore totalement rangées (même règle que l'écran « CDE à ranger »)
@@ -15427,7 +15474,7 @@ function migrerMenusVersTuiles(){
 
   // Exploitation
   var planning = T('planning', 'Planning', '📅', C, { module: 'planning' });
-  L(planning, [aprep, enprep, P('alivrer', 'Commande à livrer', '🚚'), P('emporte', 'Commande en emporté', '🛍️'), P('souffrance', 'Commande en souffrance', '⚠️'), retour, aquai, P('rdv', 'RDV à proposer', '📞'), P('blencours', 'BL en cours', '🧾')]);
+  L(planning, [aprep, enprep, P('alivrer', 'Commande à livrer', '🚚'), P('emporte', 'Commande en emporté', '🛍️'), P('souffrance', 'Commande en souffrance', '⚠️'), retour, aquai, P('rdv', 'RDV à proposer', '📞'), P('blencours', 'BL en cours', '🧾'), P('fichesweb', 'Commandes arrivées par les liens', '🔗')]);
   var clients = T('clients', 'Clients', '🏢', C, { module: 'clients' });
   L(clients, [
     T('clients.list', 'Clients', '🏢', E('clients', 'list')), T('clients.fiche', 'Fiche client détaillée', '📋', E('clients', 'fiche')),
@@ -16085,7 +16132,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0187';
+var APP_VERSION = '2026.0188';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
