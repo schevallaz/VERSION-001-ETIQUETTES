@@ -4128,7 +4128,7 @@ document.getElementById('btnSimuler').addEventListener('click', function(){
 // ==== BLOC PARTAGÉ « grilles de Tarifs → grille de la fiche en ligne » — identique dans index.html et tarifs.html ====
 // Source unique des tarifs client : les grilles de Tarifs (document de l'agence : tarifEmporte, tarifCuisine, tarifSdb, tarifDressing,
 // tarifElectro). La fiche en ligne lit la grille publiée sur le lien du client au format de l'Excel « TARIF EN COURS » : on la reconstruit
-// ici. Il faut les 5 grilles du client ; l'enlèvement chez un fournisseur (pas encore de grille dans Tarifs) reste celui de l'Excel importé.
+// ici. Il faut les 5 grilles du client ; l'enlèvement chez un fournisseur vient de la grille « Enlèvement fournisseur » de Tarifs si elle existe, sinon de l'Excel importé.
 function pubGrilleDepuisTarifs(ad, code, ancienne){
   var get = function(champ){ var g = ad && ad[champ] ? cuiDepuisBase(ad[champ]) : null; return g && g.clients && g.clients[code] ? { c: g.clients[code], g: g } : null; };
   var E = get('tarifEmporte'), C = get('tarifCuisine'), S = get('tarifSdb'), D = get('tarifDressing'), L = get('tarifElectro');
@@ -4151,7 +4151,11 @@ function pubGrilleDepuisTarifs(ad, code, ancienne){
         emporte: { premiere: n((l.emp||[])[0]), supp: n((l.emp||[])[1]) }, stockageEmporte: { premiere: n((l.stockEmp||[])[0]), supp: n((l.stockEmp||[])[1]) }, stockageLivraison: n(l.stockPiece) } },
     sav: { tranches: sav, maxKmMagasin: 10 } };
   if(ancienne && ancienne.enlevement) g.enlevement = JSON.parse(JSON.stringify(ancienne.enlevement));
-  var maj = [E.g.majLe, C.g.majLe, S.g.majLe, D.g.majLe, L.g.majLe].filter(Boolean).sort();
+  // enlèvement chez un fournisseur : grille « Enlèvement fournisseur » de Tarifs si le client en a une (prioritaire sur celle de l'Excel importé)
+  var N = get('tarifEnlevement');
+  if(N){ var nc = N.c; g.enlevement = { maxKm:10, tranches:[{ code:'P1', de:0, a:300 }, { code:'P2', de:301, a:800 }, { code:'P3', de:801, a:1200 }], prix:[0,1,2].map(function(i){ return n((nc.prix||[])[i]); }),
+    kmSupp:n(nc.kmSup), stockage:[0,1,2].map(function(i){ return n((nc.stockage||[])[i]); }), attenteQuart:n(nc.attenteQuart), franchiseSemaines:2, attenteFranchiseMin:15 }; }
+  var maj = [E.g.majLe, C.g.majLe, S.g.majLe, D.g.majLe, L.g.majLe, N && N.g.majLe].filter(Boolean).sort();
   g.source = { fichier: 'Grilles Tarifs STLS', importeLe: String(maj[maj.length-1] || '').slice(0, 10) };
   return g;
 }
@@ -16132,7 +16136,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0188';
+var APP_VERSION = '2026.0189';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
