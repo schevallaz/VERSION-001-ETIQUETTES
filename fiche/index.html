@@ -1756,9 +1756,42 @@ async function envoyerDepot(){
   }catch(e){
     console.error('envoi fiche dépôt', e);
     btn.disabled = false; btn.textContent = 'ENVOYER MA FICHE'; al.style.display = 'block';
-    if(e && e.code==='permission-denied') console.warn('fiche refusée par les règles', JSON.stringify(doc));
-    al.textContent = (e && e.code==='permission-denied') ? 'Votre fiche a été refusée par le serveur de STLS. Merci de contacter STLS au 06 58 30 16 87 en indiquant le n° '+numero+'.' : 'Votre fiche n\'a pas pu être envoyée. Vérifiez votre connexion et réessayez, ou contactez STLS au 06 58 30 16 87.';
+    if(e && e.code==='permission-denied'){
+      console.warn('fiche refusée par les règles', JSON.stringify(doc));
+      var dg = controleRegleDepot(doc);   // même contrôle que les règles Firestore (v31), pour savoir si le refus vient de la fiche ou du serveur
+      al.innerHTML = 'Votre fiche a été refusée par le serveur de STLS. Merci de contacter STLS au 06 58 30 16 87 en indiquant le n° '+esc(numero)+'.'+
+        '<details style="margin-top:8px;font-weight:400;"><summary style="cursor:pointer;">Détail technique pour STLS</summary>'+
+        '<div style="margin-top:6px;">'+(dg.length ? 'Champs en défaut d’après le contrôle de la fiche :<br>• '+dg.map(esc).join('<br>• ') : 'Le contrôle de la fiche ne trouve aucun champ en défaut : le refus vient du serveur (règles Firestore v31 non publiées, lien du client ou fiche en ligne de l’agence désactivés).')+'</div>'+
+        '<div style="margin-top:6px;">'+doc.lignesDepot.length+' ligne(s) · '+Object.keys(doc).length+' champs · règles attendues : v31</div>'+
+        '<textarea readonly style="width:100%;height:90px;margin-top:6px;font-size:11px;" onclick="this.select()">'+esc(JSON.stringify(doc))+'</textarea></details>';
+    } else al.textContent = 'Votre fiche n\'a pas pu être envoyée. Vérifiez votre connexion et réessayez, ou contactez STLS au 06 58 30 16 87.';
   }
+}
+// Contrôle local identique aux règles Firestore v31 (ficheDepotValide), sans les lectures du lien et de l'agence. Renvoie la liste des écarts.
+function controleRegleDepot(d){
+  var e = [], txt = function(k, min, max){ var v = d[k]; if(v === undefined){ if(min > 0) e.push(k+' manquant'); return; } if(typeof v !== 'string' || v.length < min || v.length > max) e.push(k+' : '+(typeof v !== 'string' ? 'pas un texte' : v.length+' caractères (permis '+min+' à '+max+')')); };
+  Object.keys(d).forEach(function(k){ if(DEPOT_CHAMPS.indexOf(k) < 0) e.push('champ non autorisé : '+k); });
+  if(d.certifie !== true) e.push('certifie'); if(d.statut !== 'nouvelle') e.push('statut'); if(d.source !== 'formulaire-en-ligne') e.push('source'); if(d.modeleBase !== 'depot') e.push('modeleBase');
+  txt('agence', 1, 10); txt('modeleId', 1, 40); txt('clientCode', 1, 40); if(d.clientNom === undefined) e.push('clientNom manquant'); else txt('clientNom', 0, 80);
+  txt('nature', 1, 60); txt('nom', 1, 80); txt('tel1', 1, 30); txt('adresse1', 1, 160); txt('departement', 1, 3); txt('ville', 1, 80); txt('createdAt', 1, 40);
+  if(['M','Mme','Societe','Autre'].indexOf(d.civilite) < 0) e.push('civilite'); if(d.civilite === 'Autre') txt('civilitePrecision', 1, 60);
+  if(!/^\d{5}$/.test(d.cp || '')) e.push('cp');
+  [['ref',60],['enseigne',60],['prenom',80],['adresse2',160],['accesPrecisions',600],['tel2',30],['mail',120],['demandeur',80]].forEach(function(x){ txt(x[0], 0, x[1]); });
+  if(d.etage !== undefined && !/^\d{1,2}$/.test(d.etage)) e.push('etage'); if(d.ascenseur !== undefined && typeof d.ascenseur !== 'boolean') e.push('ascenseur');
+  if(d.dateImperative !== undefined){ if(!/^\d{4}-\d{2}-\d{2}$/.test(d.dateImperative)) e.push('dateImperative'); txt('dateImperativeMotif', 1, 200); }
+  if(d.alerteDateImperative !== undefined && d.alerteDateImperative !== true) e.push('alerteDateImperative');
+  if(d.tarifHT !== undefined){ if(!(d.tarifHT >= 0 && d.tarifHT <= 100000)) e.push('tarifHT'); if(!(d.tarifTTC >= 0 && d.tarifTTC <= 120000)) e.push('tarifTTC'); txt('tarifDetail', 0, 800); }
+  var L = d.lignesDepot;
+  if(!Array.isArray(L) || L.length < 1 || L.length > 10) e.push('lignesDepot : 1 à 10 lignes'); else {
+    if(d.nbFournisseurs !== L.length) e.push('nbFournisseurs ('+d.nbFournisseurs+') différent du nombre de lignes ('+L.length+')');
+    L.forEach(function(l, i){ var n = 'ligne '+(i+1)+' : ';
+      Object.keys(l).forEach(function(k){ if(['type','fournisseur','adresse','numeroCommande','semaine','nature','poidsKg'].indexOf(k) < 0) e.push(n+'champ non autorisé '+k); });
+      if(l.nature !== d.nature) e.push(n+'nature différente de celle de la fiche');
+      if((l.fournisseur || '').length > 80) e.push(n+'fournisseur trop long'); if((l.numeroCommande || '').length > 60) e.push(n+'n° de commande trop long'); if((l.adresse || '').length > 200) e.push(n+'adresse trop longue');
+      if(l.semaine !== undefined && !/^\d{4}-S\d{2}$/.test(l.semaine)) e.push(n+'semaine'); if(l.poidsKg !== undefined && !(typeof l.poidsKg === 'number' && l.poidsKg > 0 && l.poidsKg <= 99999)) e.push(n+'poids');
+      if(l.type !== 'reception' && !(l.type === 'ramasse' && l.fournisseur && l.adresse)) e.push(n+'type ou ramasse incomplète'); });
+  }
+  return e;
 }
 function depotSemaineLib(s){ var m = /^(\d{4})-S(\d{2})$/.exec(s || ''); return m ? 'semaine '+(+m[2])+' – '+m[1] : ''; }
 function afficherConfirmationDepot(numero, d){
