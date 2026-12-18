@@ -1451,13 +1451,13 @@ function depotNombre(id, lib){
   return depotSelect(id, lib, o, true);
 }
 function depotLigneHtml(type, i){
-  var p = (type==='reception' ? 'r' : 'k')+i+'-', nat = depotNatures().map(function(n){ return '<option value="'+esc(n)+'"'+(n==='Cuisine' ? ' selected' : '')+'>'+esc(n)+'</option>'; }).join('');
+  var p = (type==='reception' ? 'r' : 'k')+i+'-';
   var h = '<div class="card" style="background:#fbfaf6;margin:8px 0;"><div style="font-weight:700;margin-bottom:6px;">'+(type==='reception' ? 'Réception n° ' : 'Ramasse n° ')+(i+1)+'</div>'+
     '<div class="row2">'+champ(p+'fournisseur', 'Fournisseur', { req:(type==='ramasse' ? 1 : 0), max:80 })+champ(p+'commande', 'N° de commande', { max:60 })+'</div>';
   if(type==='ramasse') h += champ(p+'adresse', 'Adresse d’enlèvement', { req:1, max:120 })+'<div class="row2">'+champ(p+'dep', 'N° de département', { req:1, max:3, ac:'off', attrs:'placeholder="83"' })+champ(p+'cp', 'Code postal', { req:1, max:5, inputmode:'numeric', attrs:'list="'+p+'listeCp"' })+'</div>'+
     '<datalist id="'+p+'listeCp"></datalist>'+champ(p+'ville', 'Ville', { req:1, max:60 });
   h += '<div class="row2">'+depotSelect(p+'semaine', type==='reception' ? 'Semaine de réception prévue' : 'Semaine de disponibilité prévue', depotSemainesOptions(), false)+
-    depotSelect(p+'nature', 'Nature', nat, true)+'</div>'+champ(p+'poids', 'Poids (kg), si connu', { max:8, inputmode:'decimal', aide:'Sert au calcul du tarif indicatif.' })+
+    champ(p+'poids', 'Poids (kg), si connu', { max:8, inputmode:'decimal', aide:'Sert au calcul du tarif indicatif.' })+'</div>'+
     '<div class="aide rouge" id="'+p+'alerteImp" style="display:none;"></div></div>';
   return h;
 }
@@ -1547,9 +1547,11 @@ function afficherFormulaireDepot(){
   var etages = '<option value="">— Choisir —</option><option value="0">Rez-de-chaussée</option>'; for(var i = 1; i <= 15; i++) etages += '<option value="'+i+'">'+i+(i===1 ? 'er' : 'e')+' étage</option>';
   aff(
     '<p class="sous">Merci de renseigner les informations nécessaires à la réception de votre commande au dépôt et à l’organisation de la livraison.</p>'+
-    '<div class="aide info" style="font-size:14px;margin:8px 0 4px;">Une fiche = une pièce à aménager. Si votre client a plusieurs pièces (ex. cuisine et salle de bain), faites une fiche par pièce. Le supplément d’étage s’applique pour chaque nature de marchandise, même avec ascenseur.</div>'+
+    '<div class="aide info" style="font-size:14px;margin:8px 0 4px;">Une fiche = une nature de commande. Si votre client a plusieurs pièces ou marchandises (ex. cuisine et canapé), faites une fiche par nature : chacune sera reçue, suivie et livrée séparément. Le supplément d’étage s’applique pour chaque nature, même avec ascenseur.</div>'+
     '<div class="ref"><div>Donneur d’ordre : <strong>'+esc((clientConf && clientConf.clientNom) || enseigne || '')+'</strong></div><div>Dépôt : <strong>'+esc(nomDepot)+'</strong></div>'+(refCommande ? '<div>Référence de commande : <strong>'+esc(refCommande)+'</strong></div>' : '')+'</div>'+
     '<form id="fiche" novalidate autocomplete="on">'+
+    titreSection(lib('sNature', 'Nature de la commande'))+'<div class="card">'+depotSelect('natureCommande', 'Nature de la commande', depotNatures().map(function(n){ return '<option value="'+esc(n)+'"'+(n==='Cuisine' ? ' selected' : '')+'>'+esc(n)+'</option>'; }).join(''), true)+
+      '<div class="aide">Elle s’applique à toutes les réceptions et ramasses de cette fiche et figure en tête des commandes dans le TMS de STLS.</div></div>'+
     titreSection(lib('sInfos', 'Contremarque'))+'<div class="card">'+
       '<div class="row2">'+depotSelect('civilite', 'Civilité', '<option value="">— Choisir —</option>'+DEPOT_CIVILITES.map(function(c){ return '<option value="'+c[0]+'">'+c[1]+'</option>'; }).join(''), true)+
       '<div class="field" id="f-civilitePrecision" style="display:none;"><label class="l" for="civilitePrecision">Préciser *</label><input type="text" id="civilitePrecision" maxlength="60"><div class="msgerr" id="e-civilitePrecision"></div></div></div>'+
@@ -1591,7 +1593,7 @@ function afficherFormulaireDepot(){
   el('civilite').addEventListener('change', depotMajCivilite);
   ['nom', 'prenom'].forEach(function(id){ el(id).addEventListener('input', function(){ var x = el(id), d = x.selectionStart, f = x.selectionEnd, u = x.value.toUpperCase(); if(u !== x.value){ x.value = u; try{ x.setSelectionRange(d, f); }catch(e){} } }); });   // nom et prénom en majuscules
   if(el('dateImperative')) el('dateImperative').addEventListener('change', depotMajCoherence);
-  el('fiche').addEventListener('change', function(ev){ if(/-semaine$/.test(ev.target.id || '')) depotMajCoherence(); if(/-(poids|nature|semaine)$|^(adresse1|cp|ville|etage|nbReceptions|nbRamasses)$/.test(ev.target.id || '') || ev.target.name==='ascenseurDepot') depotTarifPerime(); });
+  el('fiche').addEventListener('change', function(ev){ if(/-semaine$/.test(ev.target.id || '')) depotMajCoherence(); if(/-(poids|semaine)$|^(natureCommande|adresse1|cp|ville|etage|nbReceptions|nbRamasses)$/.test(ev.target.id || '') || ev.target.name==='ascenseurDepot') depotTarifPerime(); });
   if(el('btnTarifDepot')) el('btnTarifDepot').addEventListener('click', function(){ depotAfficherTarif(); });
   if(el('etage')) el('etage').addEventListener('change', depotMajEtage);
   el('nbReceptions').addEventListener('change', function(){ depotMajLignes('reception'); });
@@ -1673,7 +1675,7 @@ function depotLignes(){
   ty.forEach(function(t){
     var n = parseInt(valeur(t[2]), 10) || 0;
     for(var i = 0; i < n; i++){
-      var p = t[1]+i+'-', l = { type:t[0], nature:valeur(p+'nature') };
+      var p = t[1]+i+'-', l = { type:t[0], nature:valeur('natureCommande') };   // une seule nature par fiche
       if(valeur(p+'fournisseur')) l.fournisseur = valeur(p+'fournisseur');
       if(valeur(p+'commande')) l.numeroCommande = valeur(p+'commande');
       if(valeur(p+'semaine')) l.semaine = valeur(p+'semaine');
@@ -1688,6 +1690,7 @@ function validerSaisieDepot(){
   var n = 0, premier = null, pr = depotParams();
   document.querySelectorAll('.field.err').forEach(function(f){ f.classList.remove('err'); });
   function ko(id, t){ erreur(id, t); n++; if(!premier) premier = id; }
+  if(!valeur('natureCommande')) ko('natureCommande', 'Champ obligatoire');
   if(!valeur('civilite')) ko('civilite', 'Champ obligatoire');
   if(valeur('civilite')==='Autre' && !valeur('civilitePrecision')) ko('civilitePrecision', 'Champ obligatoire');
   ['nom', 'adresse1', 'ville'].forEach(function(id){ if(!valeur(id)) ko(id, 'Champ obligatoire'); });
@@ -1721,7 +1724,7 @@ function validerSaisieDepot(){
   if(!coche('certifie')) ko('certifie', 'Merci de cocher la case');
   return { n:n, premier:premier, tel1:t1.v, tel2:t2.v };
 }
-var DEPOT_CHAMPS = ['numero','agence','ref','enseigne','modeleId','modeleBase','clientCode','clientNom','civilite','civilitePrecision','nom','prenom','adresse1','adresse2','departement','cp','ville',
+var DEPOT_CHAMPS = ['numero','agence','ref','enseigne','modeleId','modeleBase','clientCode','clientNom','nature','civilite','civilitePrecision','nom','prenom','adresse1','adresse2','departement','cp','ville',
   'accesPrecisions','tel1','tel2','mail','etage','ascenseur','dateImperative','dateImperativeMotif','nbFournisseurs','lignesDepot','demandeur','certifie','statut','source','createdAt',
   'alerteDateImperative','tarifHT','tarifTTC','tarifDetail','tarifDistanceKm','tarifDepart','tarifIncomplet'];   // v30 : alerte date impérative et tarif indicatif
 async function envoyerDepot(){
@@ -1734,7 +1737,7 @@ async function envoyerDepot(){
   var numero = numeroFiche(), pr = depotParams(), lignes = depotLignes(), tarifFinal = null;
   if(depotTarifPossible()){ try{ tarifFinal = await calculerTarifDepot(); }catch(e){ console.error('tarif dépôt', e); } }   // le tarif enregistré correspond exactement à la fiche envoyée
   var doc = { numero:numero, agence:agence, ref:refCommande, enseigne:enseigne, modeleId:String(clientConf.modeleId || 'depot').slice(0, 40), modeleBase:'depot',
-    clientCode:clientCode, clientNom:String(clientConf.clientNom || '').slice(0, 80), civilite:valeur('civilite'), nom:valeur('nom').toUpperCase(), prenom:valeur('prenom').toUpperCase(),
+    clientCode:clientCode, clientNom:String(clientConf.clientNom || '').slice(0, 80), nature:valeur('natureCommande'), civilite:valeur('civilite'), nom:valeur('nom').toUpperCase(), prenom:valeur('prenom').toUpperCase(),
     adresse1:valeur('adresse1'), adresse2:valeur('adresse2'), departement:depCourant(), cp:valeur('cp'), ville:valeur('ville'), accesPrecisions:valeur('accesPrecisions'),
     tel1:v.tel1, tel2:v.tel2, mail:valeur('mail'), nbFournisseurs:lignes.length, lignesDepot:lignes, demandeur:valeur('demandeur'),
     certifie:true, statut:'nouvelle', source:'formulaire-en-ligne', createdAt:new Date().toISOString() };
@@ -1762,12 +1765,12 @@ function afficherConfirmationDepot(numero, d){
   var ln = function(l, v){ return v ? '<div class="ln"><b>'+esc(l)+'</b><span>'+esc(v)+'</span></div>' : ''; }, recap = '';
   if(d){
     var civ = (DEPOT_CIVILITES.filter(function(c){ return c[0]===d.civilite; })[0] || ['', ''])[1];
-    recap = '<div class="recap"><h3>Récapitulatif</h3>'+
+    recap = '<div class="recap"><h3>Récapitulatif</h3>'+ln('Nature de la commande', d.nature)+
       ln('Contremarque', (d.civilite==='Autre' ? d.civilitePrecision : civ)+' '+d.nom+(d.prenom ? ' '+d.prenom : ''))+ln('Téléphone', [d.tel1, d.tel2].filter(Boolean).map(function(t){ return /^0\d{9}$/.test(t) ? formaterTelFR(t) : t; }).join(' / '))+ln('Mail', d.mail)+
       ln('Adresse', d.adresse1+(d.adresse2 ? ', '+d.adresse2 : '')+' — '+d.cp+' '+d.ville)+ln('Indications', d.accesPrecisions)+
       ln('Étage', d.etage==null ? '' : (d.etage==='0' ? 'Rez-de-chaussée' : d.etage+(d.etage==='1' ? 'er' : 'e')+' étage'+(d.ascenseur===true ? ', avec ascenseur' : (d.ascenseur===false ? ', sans ascenseur' : ''))))+
       ln('Date impérative', d.dateImperative ? d.dateImperative.split('-').reverse().join('/')+' — '+d.dateImperativeMotif : '')+
-      '<h3>Commande</h3>'+d.lignesDepot.map(function(l, i){ var k = d.lignesDepot.slice(0, i+1).filter(function(x){ return x.type===l.type; }).length; return ln((l.type==='reception' ? 'Réception ' : 'Ramasse ')+k, [l.nature, l.fournisseur, l.numeroCommande ? 'commande '+l.numeroCommande : '', l.adresse, depotSemaineLib(l.semaine), l.poidsKg ? String(l.poidsKg).replace('.', ',')+' kg' : ''].filter(Boolean).join(' — ')); }).join('')+
+      '<h3>Commande</h3>'+d.lignesDepot.map(function(l, i){ var k = d.lignesDepot.slice(0, i+1).filter(function(x){ return x.type===l.type; }).length; return ln((l.type==='reception' ? 'Réception ' : 'Ramasse ')+k, [l.fournisseur, l.numeroCommande ? 'commande '+l.numeroCommande : '', l.adresse, depotSemaineLib(l.semaine), l.poidsKg ? String(l.poidsKg).replace('.', ',')+' kg' : ''].filter(Boolean).join(' — ')); }).join('')+
       (d.alerteDateImperative ? '<div class="aide rouge">⚠ Une semaine prévue est postérieure à la date impérative : STLS vous recontactera.</div>' : '')+
       (d.tarifHT != null ? '<h3>Tarif indicatif</h3>'+ln('Montant', fmtE(d.tarifHT)+' HT — '+fmtE(d.tarifTTC)+' TTC'+(d.tarifIncomplet ? ' (incomplet)' : ''))+ln('Détail', d.tarifDetail)+'<div class="aide">'+DEPOT_MENTION_TARIF+'</div>' : '')+
       ln('Demandeur', d.demandeur)+'</div>';

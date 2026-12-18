@@ -6707,7 +6707,7 @@ function semaineDepotLib(s){ var m = /^(\d{4})-S(\d{2})$/.exec(s || ''); return 
 function resumeFicheDepotHtml(f){
   if(f.modeleBase !== 'depot') return '';
   var ln = function(l, v){ return v ? '<div class="sub"><strong>'+escapeHtml(l)+' :</strong> '+escapeHtml(v)+'</div>' : ''; }, L = Array.isArray(f.lignesDepot) ? f.lignesDepot : [];
-  return '<div class="sub" style="color:var(--accent);font-weight:700;">📦 Fiche Dépôt</div>'+
+  return '<div class="sub" style="color:var(--accent);font-weight:700;">📦 Fiche Dépôt'+(f.nature ? ' — '+escapeHtml(String(f.nature).toUpperCase()) : '')+'</div>'+
     ln('Civilité', f.civilite==='Autre' ? (f.civilitePrecision || 'Autre') : (DEPOT_CIVILITES_LIB[f.civilite] || ''))+
     ln('Étage', f.etage==null ? '' : (f.etage==='0' ? 'Rez-de-chaussée' : f.etage+(f.etage==='1' ? 'er' : 'e')+' étage'+(f.ascenseur===true ? ', avec ascenseur' : (f.ascenseur===false ? ', sans ascenseur' : ''))))+
     ln('Date impérative', f.dateImperative ? dateCourte(f.dateImperative)+(f.dateImperativeMotif ? ' — '+f.dateImperativeMotif : '') : '')+
@@ -6732,7 +6732,7 @@ async function renderFichesRecues(){
   if(!fichesRecues.length){ el.innerHTML = '<div class="empty">Aucune nouvelle fiche</div>'; return; }
   el.innerHTML = fichesRecues.map(function(f){
     return '<div class="hist-item" data-num="'+escapeHtml(f.numero)+'">'+
-      '<div class="hd"><span class="nom">'+escapeHtml(f.nom+' '+f.prenom)+'</span><span class="date">'+escapeHtml(dateHeureCourte(f.createdAt))+'</span></div>'+
+      '<div class="hd"><span class="nom">'+(f.modeleBase==='depot' && f.nature ? '<span style="color:var(--accent);">'+escapeHtml(String(f.nature).toUpperCase())+'</span> — ' : '')+escapeHtml(f.nom+' '+f.prenom)+'</span><span class="date">'+escapeHtml(dateHeureCourte(f.createdAt))+'</span></div>'+
       '<div class="sub">'+escapeHtml(f.numero)+' · '+escapeHtml(f.cp+' '+f.ville)+(f.pays?' · '+escapeHtml(f.pays):'')+(f.ref?' · réf. '+escapeHtml(f.ref):'')+(f.enseigne?' · '+escapeHtml(f.enseigne):'')+'</div>'+
       (/^2[AB]$/i.test(f.departement||'') ? '<div class="sub" style="color:#9a6700;font-weight:700;">Corse : uniquement sur devis</div>' : '')+(f.devisObligatoire ? '<div class="sub" style="color:#9a6700;font-weight:700;">'+(devisPoids(f) ? 'Devis obligatoire (colis de plus de 120 kg)' : 'Devis obligatoire')+'</div>' : '')+(f.autreMagasin && !f.magasinVerifie ? '<div class="sub fr-badge-mag" style="color:#9a6700;font-weight:700;">🏬 Magasin à vérifier</div>' : '')+(f.refDossier ? '<div class="sub" style="font-weight:600;">📁 Dossier '+escapeHtml(f.refDossier)+(autresFichesDuDossier(f) ? ' · '+autresFichesDuDossier(f)+' autre'+(autresFichesDuDossier(f) > 1 ? 's' : '')+' fiche'+(autresFichesDuDossier(f) > 1 ? 's' : '')+' du même dossier en attente' : '')+'</div>' : '')+
       (f.alerteDateImperative ? '<div class="sub" style="color:#c0392b;font-weight:700;">⚠ Date impérative incohérente avec une semaine prévue</div>' : '')+(f.clientNom ? '<div class="sub" style="color:var(--accent);">🔗 Reçue via le lien de <strong>'+escapeHtml(f.clientNom)+'</strong>'+(f.tarifHT!=null ? ' · tarif annoncé '+escapeHtml(fmtE(f.tarifHT))+' HT' : '')+'</div>' : '')+
@@ -6907,7 +6907,7 @@ function clientDepotDeFiche(f){ var c = (state.base.clients||[]).find(function(x
 function creationFicheDepotHtml(f){
   var rec = lignesDepotDe(f, 'reception'), ram = lignesDepotDe(f, 'ramasse'), cl = clientDepotDeFiche(f);
   if(!rec.length && !ram.length) return '';
-  var h = '<div class="fr-creer" style="margin-top:10px;padding:10px;border:1px solid var(--line-strong);border-radius:10px;background:#f9f8f3;"><div class="hint" style="font-weight:600;margin-bottom:6px;">À créer en même temps — client : <strong>'+escapeHtml(cl ? cl.nom : (f.clientNom || f.clientCode || '?'))+'</strong>'+(cl ? '' : ' <span style="color:var(--danger);">(client introuvable dans la base : il sera créé à son nom)</span>')+'</div>';
+  var h = '<div class="fr-creer" style="margin-top:10px;padding:10px;border:1px solid var(--line-strong);border-radius:10px;background:#f9f8f3;"><div class="hint" style="font-weight:600;margin-bottom:6px;">À créer en même temps'+(f.nature ? ' — nature <strong>'+escapeHtml(String(f.nature).toUpperCase())+'</strong>' : '')+' — client : <strong>'+escapeHtml(cl ? cl.nom : (f.clientNom || f.clientCode || '?'))+'</strong>'+(cl ? '' : ' <span style="color:var(--danger);">(client introuvable dans la base : il sera créé à son nom)</span>')+'</div>';
   if(rec.length){
     h += '<label style="display:flex;gap:8px;align-items:flex-start;font-weight:600;margin:4px 0;"><input type="checkbox" class="fr-dep-chk-rec" checked style="width:18px;height:18px;margin-top:2px;"> <span>'+rec.length+' CDE en attente de réception (ST 05)</span></label>'+
       '<div class="hint" style="margin:0 0 6px 26px;">Une commande par réception annoncée, avec sa nature, la semaine prévue et le n° de commande. Fournisseur facultatif : complète-le si tu le connais.</div>'+
@@ -6925,7 +6925,7 @@ function creationFicheDepotHtml(f){
 // infos communes portées par chaque commande créée depuis la fiche (nature et accès pour la taxation à l'entrée)
 function donneesCdeDepot(f, cm, l, client, clientMatch, fournisseur){
   var d = { date:'', weekNumber:'', client:client, clientCode:clientMatch ? clientMatch.code : '', fournisseur:fournisseur||'', transporteur:'',
-    contremarque:cm.nom||'', contremarqueId:cm.id||'', nrecep:('Fiche '+f.numero+(l.numeroCommande ? ' · cde '+l.numeroCommande : '')+(f.dateImperative ? ' · date impérative '+autFr(f.dateImperative) : '')).slice(0, 120),
+    contremarque:cm.nom||'', contremarqueId:cm.id||'', nrecep:(String(f.nature || l.nature || '').toUpperCase()+' · Fiche '+f.numero+(l.numeroCommande ? ' · cde '+l.numeroCommande : '')+(f.dateImperative ? ' · date impérative '+autFr(f.dateImperative) : '')).slice(0, 120),
     poids:'0', colis:'0', palettes:'', vrac:'', support:'', emplacement:'', origineFiche:f.numero, nature:natureCodeDepot(l.nature) };
   var m = /^\d{4}-S(\d{2})$/.exec(l.semaine || ''); if(m) d.weekNumber = String(+m[1]);
   if(l.numeroCommande) d.numeroCommandeFournisseur = l.numeroCommande;
@@ -6958,7 +6958,7 @@ async function creerRamasseDepotDepuisFiche(f, cm, l, k, cli){
   var e = { fournisseur:l.fournisseur, adresse:l.adresse, numeroCommande:l.numeroCommande||'', dateDisponibilite:dispo, autNumero:'AE-'+f.numero+'-R'+k, autEmisLe:now, autValideJusquau:autPlusJours(dispo, AUTORISATION_VALIDITE_JOURS) };
   var labelNumber = await nextLabelNumber(), id = Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   var d = donneesCdeDepot(f, cm, l, cli.nom, cli.match, l.fournisseur); d.labelNumber = labelNumber; d.origineCollecte = numero;
-  var desc = 'Fiche '+f.numero+' — '+(l.nature||'')+(l.numeroCommande ? ' — cde '+l.numeroCommande : '')+' — pour '+((cm.nom||'')+' '+(cm.prenom||'')).trim();
+  var desc = String(f.nature || l.nature || '').toUpperCase()+' — Fiche '+f.numero+(l.numeroCommande ? ' — cde '+l.numeroCommande : '')+' — pour '+((cm.nom||'')+' '+(cm.prenom||'')).trim();
   var collecte = { numero:numero, sourceType:'occasionnel', sourceNom:l.fournisseur, sourceAdresse:{ adresse1:adr.adresse1, adresse2:'', cp:adr.cp, ville:adr.ville, tel1:'', tel2:'' },
     sourceDepotCode:'', sourcePartenaireId:'', sourceClientCode:cli.match ? cli.match.code : '', destination:'retour_depot', poidsEstime:(l.poidsKg > 0 ? l.poidsKg : 0), colisEstime:0, descriptionMarchandise:desc.slice(0, 300),
     dateCollecte:'', creneauCollecte:'', depotCode:state.currentAgencyCode||'', createdAt:now, resultBlNumero:'', resultReceptionLabel:labelNumber, origineFiche:f.numero,

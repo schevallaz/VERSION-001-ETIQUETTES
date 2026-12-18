@@ -1,4 +1,4 @@
-// Version 30 : v29 + fiche Depot : poids facultatif par ligne (poidsKg), alerte de date imperative (alerteDateImperative) et tarif indicatif (tarifHT, tarifTTC, tarifDetail, tarifDistanceKm, tarifDepart, tarifIncomplet).
+// Version 30 : v29 + fiche Depot : nature de la commande en tete (nature, la meme sur toutes les lignes), poids facultatif par ligne (poidsKg), alerte de date imperative (alerteDateImperative) et tarif indicatif (tarifHT, tarifTTC, tarifDetail, tarifDistanceKm, tarifDepart, tarifIncomplet).
 // Version 29 : v28 + fiches de livraison, modele Depot (modeleBase 'depot') : controle propre ficheDepotValide (civilite, contremarque, adresse, contact, acces, date imperative, 1 a 10 lignes de reception ou de ramasse dans lignesDepot). ficheValide (Classique, Generique et modeles derives) n'est pas modifiee.
 // Version 28 : v27 + fiches en ligne sous la limite de 1 000 expressions evaluees par requete (groupes facultatifs verifies seulement s'ils sont presents : textes, complements, tarif estimatif). Corrige le refus des fiches avec tarif estimatif.
 // Version 27 : v26 + frais de route (fraisRouteTickets : tickets carburant, AdBlue et péages, lisibles/créés/modifiés par tout compte du TMS, supprimés par un administrateur ; fraisRouteParams : compteur de n° de pièce EBP et liste des véhicules).
@@ -175,12 +175,12 @@ service cloud.firestore {
 
     // ================= v29 : fiche de livraison du modele Depot =================
     // Une ligne : reception au depot ou ramasse chez un fournisseur local (fournisseur et adresse obligatoires pour une ramasse).
-    function ligneDepotValide(l) {
+    function ligneDepotValide(l, nature) {
       return l is map
         && l.keys().hasOnly(['type','fournisseur','adresse','numeroCommande','semaine','nature','poidsKg'])
         && (!('poidsKg' in l) || (l.poidsKg is number && l.poidsKg > 0 && l.poidsKg <= 99999))
         && l.type in ['reception', 'ramasse']
-        && l.nature is string && l.nature.size() > 0 && l.nature.size() <= 60
+        && l.nature == nature
         && champTexte(l, 'numeroCommande', 60)
         && (!('semaine' in l) || (l.semaine is string && l.semaine.matches('^[0-9]{4}-S[0-9]{2}$')))
         && ((l.type == 'reception' && champTexte(l, 'fournisseur', 80) && !('adresse' in l))
@@ -188,29 +188,30 @@ service cloud.firestore {
     }
     function lignesDepotValides(d) {
       return d.lignesDepot is list && d.lignesDepot.size() >= 1 && d.lignesDepot.size() <= 10 && d.nbFournisseurs == d.lignesDepot.size()
-        && ligneDepotValide(d.lignesDepot[0])
-        && (d.lignesDepot.size() <= 1 || ligneDepotValide(d.lignesDepot[1]))
-        && (d.lignesDepot.size() <= 2 || ligneDepotValide(d.lignesDepot[2]))
-        && (d.lignesDepot.size() <= 3 || ligneDepotValide(d.lignesDepot[3]))
-        && (d.lignesDepot.size() <= 4 || ligneDepotValide(d.lignesDepot[4]))
-        && (d.lignesDepot.size() <= 5 || ligneDepotValide(d.lignesDepot[5]))
-        && (d.lignesDepot.size() <= 6 || ligneDepotValide(d.lignesDepot[6]))
-        && (d.lignesDepot.size() <= 7 || ligneDepotValide(d.lignesDepot[7]))
-        && (d.lignesDepot.size() <= 8 || ligneDepotValide(d.lignesDepot[8]))
-        && (d.lignesDepot.size() <= 9 || ligneDepotValide(d.lignesDepot[9]));
+        && ligneDepotValide(d.lignesDepot[0], d.nature)
+        && (d.lignesDepot.size() <= 1 || ligneDepotValide(d.lignesDepot[1], d.nature))
+        && (d.lignesDepot.size() <= 2 || ligneDepotValide(d.lignesDepot[2], d.nature))
+        && (d.lignesDepot.size() <= 3 || ligneDepotValide(d.lignesDepot[3], d.nature))
+        && (d.lignesDepot.size() <= 4 || ligneDepotValide(d.lignesDepot[4], d.nature))
+        && (d.lignesDepot.size() <= 5 || ligneDepotValide(d.lignesDepot[5], d.nature))
+        && (d.lignesDepot.size() <= 6 || ligneDepotValide(d.lignesDepot[6], d.nature))
+        && (d.lignesDepot.size() <= 7 || ligneDepotValide(d.lignesDepot[7], d.nature))
+        && (d.lignesDepot.size() <= 8 || ligneDepotValide(d.lignesDepot[8], d.nature))
+        && (d.lignesDepot.size() <= 9 || ligneDepotValide(d.lignesDepot[9], d.nature));
     }
     // Fiche Depot : envoyee seulement par le lien actif d'un client (clientCode obligatoire) et si le formulaire de l'agence est active.
     function ficheDepotValide(d, numero) {
-      return d.keys().hasOnly(['numero','agence','ref','enseigne','modeleId','modeleBase','clientCode','clientNom','civilite','civilitePrecision','nom','prenom','adresse1','adresse2','departement','cp','ville',
+      return d.keys().hasOnly(['numero','agence','ref','enseigne','modeleId','modeleBase','clientCode','clientNom','nature','civilite','civilitePrecision','nom','prenom','adresse1','adresse2','departement','cp','ville',
                                'accesPrecisions','tel1','tel2','mail','etage','ascenseur','dateImperative','dateImperativeMotif','nbFournisseurs','lignesDepot','demandeur','certifie','statut','source','createdAt',
                                'alerteDateImperative','tarifHT','tarifTTC','tarifDetail','tarifDistanceKm','tarifDepart','tarifIncomplet'])
-        && d.keys().hasAll(['numero','agence','modeleId','modeleBase','clientCode','clientNom','civilite','nom','adresse1','departement','cp','ville','tel1','nbFournisseurs','lignesDepot','certifie','statut','source','createdAt'])
+        && d.keys().hasAll(['numero','agence','modeleId','modeleBase','clientCode','clientNom','nature','civilite','nom','adresse1','departement','cp','ville','tel1','nbFournisseurs','lignesDepot','certifie','statut','source','createdAt'])
         && d.numero == numero && d.modeleBase == 'depot'
         && d.certifie == true && d.statut == 'nouvelle' && d.source == 'formulaire-en-ligne'
         && d.agence is string && d.agence.size() > 0 && d.agence.size() <= 10
         && d.modeleId is string && d.modeleId.size() > 0 && d.modeleId.size() <= 40
         && d.clientCode is string && d.clientCode.size() > 0 && d.clientCode.size() <= 40
         && d.clientNom is string && d.clientNom.size() <= 80
+        && d.nature is string && d.nature.size() > 0 && d.nature.size() <= 60
         && d.civilite in ['M', 'Mme', 'Societe', 'Autre']
         && (d.civilite != 'Autre' || (d.civilitePrecision is string && d.civilitePrecision.size() > 0 && d.civilitePrecision.size() <= 60))
         && (d.civilite == 'Autre' || !('civilitePrecision' in d))
