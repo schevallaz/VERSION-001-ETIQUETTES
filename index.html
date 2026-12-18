@@ -7078,10 +7078,15 @@ async function renderLiensClients(){
   var tri = function(a, b){ return String(a.nom||'').localeCompare(String(b.nom||''), 'fr', { numeric:true }); };
   var clients = [CLIENT_LIEN_GENERAL].concat(clientsActifs().slice().sort(tri));
   var inactifs = (state.base.clients||[]).filter(function(c){ return !clientEstActif(c); }).sort(tri);
+  var filtre = liensFiltre, garde = function(c){ var a = (liensClients[c.code] || {}).actif===true; return filtre==='tous' || (filtre==='actifs' ? a : !a); };
+  clients = clients.filter(garde); inactifs = inactifs.filter(garde);
   var carteLien = function(c){
-    var l = liensClients[c.code] || {}, actif = l.actif===true, lien = ficheLienClient(c.code);
-    var puce = actif ? '<span style="color:var(--accent);font-weight:700;">🟢 Lien actif</span>' : '<span style="color:var(--ink-soft);font-weight:700;">⚪ Lien inactif</span>';
-    return '<div class="card lc" data-code="'+escapeHtml(c.code)+'"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><h2 style="margin:0;font-size:16px;">'+escapeHtml(c.nom)+' <span class="code">'+escapeHtml(c.code||'')+'</span></h2>'+puce+'</div>'+
+    var l = liensClients[c.code] || {}, actif = l.actif===true, lien = ficheLienClient(c.code), ouvert = !!liensOuverts[c.code];
+    var puce = actif ? '<span style="color:var(--accent);font-weight:700;white-space:nowrap;">🟢 Actif</span>' : '<span style="color:var(--ink-soft);font-weight:700;white-space:nowrap;">⚪ Inactif</span>';
+    // affichage réduit : nom + code + état ; 🔍 développe la carte, ↩️ la réduit (l'état ouvert est gardé tant que la page n'est pas rechargée)
+    return '<div class="card lc" data-code="'+escapeHtml(c.code)+'" style="'+(ouvert ? '' : 'padding:10px 14px;margin-bottom:8px;')+'"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><h2 style="margin:0;font-size:16px;flex:1;min-width:0;">'+escapeHtml(c.nom)+' <span class="code">'+escapeHtml(c.code||'')+'</span></h2>'+puce+
+      '<button type="button" class="btn ghost lc-deplier" title="'+(ouvert ? 'Réduire' : 'Développer')+'" aria-label="'+(ouvert ? 'Réduire' : 'Développer')+'" style="width:auto;padding:6px 10px;margin:0;font-size:17px;line-height:1;">'+(ouvert ? '↩️' : '🔍')+'</button></div>'+
+      '<div class="lc-corps" style="display:'+(ouvert ? 'block' : 'none')+';">'+
       '<div style="margin:10px 0;display:flex;align-items:center;gap:12px;"><div style="width:140px;min-height:56px;border:1px dashed var(--line-strong);border-radius:10px;display:flex;align-items:center;justify-content:center;padding:6px;background:#fff;">'+(l.logo ? '<img src="'+escapeHtml(l.logo)+'" alt="Logo" style="max-width:128px;max-height:56px;">' : '<span class="hint" style="margin:0;">Pas de logo</span>')+'</div>'+
         (state.isAdmin ? '<div><label class="btn ghost" style="width:auto;display:inline-block;padding:8px 12px;cursor:pointer;margin:0;">Choisir le logo<input type="file" class="lc-logo" accept="image/*" style="display:none;"></label>'+(l.logo ? ' <button class="btn ghost lc-logo-retirer" style="width:auto;padding:8px 12px;">Retirer</button>' : '')+'<div class="hint" style="margin:4px 0 0;">PNG ou JPEG ; il est réduit automatiquement.</div></div>' : '')+'</div>'+
       lienGeneralHintHtml(c)+modeleChampHtml(c.code)+reglagesLienHtml(c)+
@@ -7089,10 +7094,33 @@ async function renderLiensClients(){
       '<div class="field" style="margin-top:10px;"><label>'+(c.code===CODE_LIEN_GENERAL ? 'Lien général de l\'agence (sans client)' : 'Lien à transmettre aux contremarques de '+escapeHtml(c.nom))+'</label><input type="text" readonly class="lc-lien" value="'+escapeHtml(lien)+'"'+(actif ? '' : ' style="color:var(--ink-soft);background:#f4f3ee;"')+'></div>'+
       (actif ? '<div class="btn-row"><button class="btn accent lc-copier" style="width:auto;">Copier le lien</button><button class="btn ghost lc-partager" style="width:auto;">Partager…</button><button class="btn ghost lc-apercu" style="width:auto;">👁 Aperçu</button></div>'+
         '<div class="field" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line);"><label>Étiquette pour la Zebra (100 × 150 mm)</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><input type="number" class="lc-qte" min="1" max="100" value="1" style="width:78px;padding:9px;border:1px solid var(--line-strong);border-radius:9px;font-size:15px;"><span class="hint" style="margin:0;">exemplaire(s)</span><button class="btn primary lc-etiquette" style="width:auto;">🏷 Imprimer l\'étiquette</button></div><div class="hint" style="margin-top:4px;">Nom du client, invitation à scanner et QR code de ce lien.</div></div>'
-        : '<div class="hint">Le lien ne fonctionnera qu\'une fois activé : l\'étiquette sera ensuite disponible ici.</div>')+'</div>';
+        : '<div class="hint">Le lien ne fonctionnera qu\'une fois activé : l\'étiquette sera ensuite disponible ici.</div>')+'</div></div>';
   };
-  el.innerHTML = clients.map(carteLien).join('')+
+  var nbA = 0, nbI = 0; [CLIENT_LIEN_GENERAL].concat(state.base.clients||[]).forEach(function(c){ if((liensClients[c.code] || {}).actif===true) nbA++; else nbI++; });
+  el.innerHTML = '<div class="card" style="padding:10px 14px;margin-bottom:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><label for="liensFiltre" style="margin:0;font-weight:600;">Afficher</label>'+
+      '<select id="liensFiltre" style="padding:8px 10px;border:1px solid var(--line-strong);border-radius:9px;font-size:15px;background:#fff;"><option value="tous"'+(filtre==='tous' ? ' selected' : '')+'>Tous ('+(nbA+nbI)+')</option><option value="actifs"'+(filtre==='actifs' ? ' selected' : '')+'>Lien actif ('+nbA+')</option><option value="inactifs"'+(filtre==='inactifs' ? ' selected' : '')+'>Lien inactif ('+nbI+')</option></select>'+
+      '<button type="button" class="btn ghost" id="liensToutReduire" style="width:auto;padding:7px 10px;margin:0;">↩️ Tout réduire</button></div>'+
+    (clients.length || inactifs.length ? '' : '<div class="card"><div class="hint">Aucun client dans ce filtre.</div></div>')+
+    clients.map(carteLien).join('')+
     (inactifs.length ? '<details style="margin-top:6px;"><summary style="cursor:pointer;font-weight:700;padding:8px 2px;">Clients inactifs ('+inactifs.length+')</summary><div class="hint" style="margin:0 0 8px;">Un client inactif n\'est plus proposé dans les listes. Son lien reste tel quel : désactive-le ici si les contremarques ne doivent plus l\'utiliser.</div>'+inactifs.map(carteLien).join('')+'</details>' : '');
+}
+// Liens contremarques : filtre (tous / lien actif / lien inactif) et cartes réduites ou développées
+var liensFiltre = 'tous', liensOuverts = {};
+document.getElementById('listLiensClients').addEventListener('change', function(ev){
+  if(ev.target && ev.target.id==='liensFiltre'){ liensFiltre = ev.target.value; renderLiensClients(); }
+});
+document.getElementById('listLiensClients').addEventListener('click', function(ev){
+  if(ev.target.closest && ev.target.closest('#liensToutReduire')){ liensOuverts = {}; document.querySelectorAll('#listLiensClients .lc').forEach(function(x){ basculerCarteLien(x, false); }); return; }
+  var b = ev.target.closest ? ev.target.closest('.lc-deplier') : null; if(!b) return;
+  var carte = b.closest('.lc'), code = carte.getAttribute('data-code');
+  basculerCarteLien(carte, !liensOuverts[code]);
+});
+function basculerCarteLien(carte, ouvrir){
+  var code = carte.getAttribute('data-code'), corps = carte.querySelector('.lc-corps'), b = carte.querySelector('.lc-deplier');
+  if(ouvrir) liensOuverts[code] = true; else delete liensOuverts[code];
+  if(corps) corps.style.display = ouvrir ? 'block' : 'none';
+  carte.style.padding = ouvrir ? '' : '10px 14px'; carte.style.marginBottom = ouvrir ? '' : '8px';
+  if(b){ b.textContent = ouvrir ? '↩️' : '🔍'; b.title = ouvrir ? 'Réduire' : 'Développer'; b.setAttribute('aria-label', b.title); }
 }
 function clientDeCarte(ev){ var c = ev.target.closest('.lc'); return c ? ((state.base.clients||[]).find(function(x){ return x.code===c.getAttribute('data-code'); }) || (c.getAttribute('data-code')===CODE_LIEN_GENERAL ? CLIENT_LIEN_GENERAL : null)) : null; }
 document.getElementById('listLiensClients').addEventListener('click', async function(ev){
@@ -16057,7 +16085,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0186';
+var APP_VERSION = '2026.0187';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
