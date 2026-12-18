@@ -1629,15 +1629,13 @@ async function calculerTarifDepot(){
   });
   var dist = await depotDistanceLivraison(valeur('adresse1'), valeur('cp'), valeur('ville'));
   if(dist.km == null) return { statut:'a_confirmer', raison:dist.raison };
-  var etage = parseInt(valeur('etage'), 10) || 0, asc = document.querySelector('input[name="ascenseurDepot"]:checked'); if(asc && asc.value==='oui') etage = 0;   // avec ascenseur : pas de supplément d’étage
-  var etagePris = false;
+  var etage = parseInt(valeur('etage'), 10) || 0;   // supplément d’étage toujours appliqué, avec ou sans ascenseur (ex. plan de travail monté à pied) : l’exploitant ajuste
   for(var i = 0; i < ordre.length; i++){
     var f = ordre[i], F = fams[f];
     if(F.sansPoids) manques.push(F.nom+' : poids inconnu pour '+F.sansPoids+' ligne'+(F.sansPoids > 1 ? 's' : '')+(F.poids > 0 ? ' (tarif calculé sur les poids connus)' : ''));
     if(f !== 'electromenager' && !(F.poids > 0)) continue;
-    var r = calculerGrille(g, { famille:f, prestation:'LV', poids:(f==='electromenager' ? (F.poids || 1) : F.poids), km:dist.km, etage:(etagePris ? 0 : etage), pieces:F.pieces });
+    var r = calculerGrille(g, { famille:f, prestation:'LV', poids:(f==='electromenager' ? (F.poids || 1) : F.poids), km:dist.km, etage:etage, pieces:F.pieces });   // un supplément d’étage par nature, au prix de sa grille
     if(r.statut !== 'ok'){ manques.push(F.nom+' : '+r.raison); continue; }
-    if(etage > 0 && !etagePris) etagePris = true;   // le supplément d’étage ne compte qu’une fois pour la livraison
     r.lignes.forEach(function(l){ out.push(l); total += l.montant; });
   }
   var ram = lignes.filter(function(l){ return l.type==='ramasse'; });
@@ -1658,7 +1656,7 @@ async function depotAfficherTarif(){
   z.setAttribute('data-ok', '1');
   z.innerHTML = '<div style="font-size:14px;">'+t.lignes.map(function(l){ return '<div style="display:flex;justify-content:space-between;gap:10px;"><span>'+esc(l.libelle)+'</span><span>'+fmtE(l.montant)+'</span></div>'; }).join('')+'</div>'+
     '<div style="display:flex;justify-content:space-between;font-weight:800;margin-top:8px;border-top:1px solid var(--line);padding-top:6px;"><span>Total indicatif</span><span>'+fmtE(t.totalHT)+' HT — '+fmtE(t.totalHT*1.2)+' TTC</span></div>'+
-    '<div class="aide">Distance '+(t.depart==='magasin' ? 'du magasin' : 'du dépôt')+' à l’adresse de livraison : '+t.km+' km.</div>'+
+    '<div class="aide">Distance '+(t.depart==='magasin' ? 'du magasin' : 'du dépôt')+' à l’adresse de livraison : '+t.km+' km.'+((parseInt(valeur('etage'), 10) || 0) > 0 ? ' Supplément d’étage compté pour chaque nature, même avec ascenseur : STLS l’ajuste si besoin.' : '')+'</div>'+
     (t.manques.length ? '<div class="aide info" style="margin-top:6px;">Tarif incomplet : '+esc(t.manques.join(' ; '))+'</div>' : '');
 }
 // téléphone : France sur 10 chiffres (stocké comme les autres fiches), ou numéro international saisi avec « + »
