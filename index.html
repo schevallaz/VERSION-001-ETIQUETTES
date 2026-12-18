@@ -699,6 +699,7 @@
   <!-- ===== TAB: PLANNING (livraison) ===== -->
   <section id="tab-planning" style="display:none;">
     <div class="card" id="planningTileGrid">
+      <div id="planAlerteImperative" style="display:none;border:1px solid #e3b4b4;background:#fdf6f4;border-radius:12px;padding:10px 12px;margin-bottom:12px;"></div>
       <div id="planAlerte0kg" style="display:none;border:1px solid #e3b4b4;background:#fdf6f4;border-radius:12px;padding:10px 12px;margin-bottom:12px;"></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
         <button type="button" class="submodule-tile" data-prefix="planning" data-key="apreparer" id="planTile-apreparer" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🧰</div><div style="font-weight:700;color:var(--ink);">Commande à préparer</div><div id="planCount-apreparer" style="font-size:26px;font-weight:800;margin-top:4px;color:var(--accent);">0</div><div id="planSub-apreparer" style="font-size:12px;color:var(--ink-soft);min-height:15px;"></div></button>
@@ -1012,6 +1013,7 @@
       </div>
       </div>
       <div class="field" style="margin-top:12px;"><label for="cli-natureDefaut">Nature de marchandise habituelle (proposée à la réception)</label><select id="cli-natureDefaut"><option value="">— aucune —</option><option value="standard">Standard</option><option value="cuisine">Cuisine</option><option value="sdb">Salle de bain</option><option value="dressing">Dressing</option><option value="electro">Électroménager seul</option></select></div>
+      <div class="field" style="margin-top:12px;"><label for="cli-departTarif">Départ du calcul du tarif (fiche de livraison Dépôt)</label><select id="cli-departTarif"><option value="">Dépôt de réception (par défaut)</option><option value="magasin">Magasin du client (adresse de cette fiche client)</option></select><div class="hint" style="margin:4px 0 0;">Distance utilisée pour le tarif indicatif de la fiche Dépôt : du dépôt, ou du magasin du client, jusqu'à l'adresse de livraison.</div></div>
       <h2 style="margin-top:16px;font-size:15px;">Entreprise</h2>
       <div class="row2">
         <div class="field">
@@ -2449,7 +2451,8 @@ function recordToIndexEntry(rec){
     nbPieces: (d.pieces||[]).length, cmrRecu: (d.pieces||[]).some(function(x){ return x.type==='cmr'; }), legacyPieces: (d.receptionPhotos||[]).length + (d.receptionDocs||[]).length,
     deliveryDate: d.deliveryDate || '',
     planif: d.planif || null,   // planification sur une tournée depuis la carte (avant sortie de stock)
-    origineCollecte: d.origineCollecte || ''   // enlèvement (collecte) à l'origine de cette commande : sert au statut 08
+    origineCollecte: d.origineCollecte || '',   // enlèvement (collecte) à l'origine de cette commande : sert au statut 08
+    dateImperative: d.dateImperative || ''   // fiche Dépôt : date impérative de livraison (alerte du Planning si la commande n'est pas reçue à temps)
   };
   // résumé des emplacements : chaque étiquette (palette/colis) peut avoir son propre emplacement
   var uniqueEmps = [];
@@ -3840,6 +3843,13 @@ function magasinPublicClient(c){
   if(!nom || !a1 || !/^\d{5}$/.test(cp) || !v) return null;
   var m = { nom:nom, adresse1:a1, cp:cp, ville:v }; if(a2) m.adresse2 = a2; return m;
 }
+// Fiches de livraison : le lien d'un client qui a un modèle Dépôt porte le point de départ du tarif indicatif et, pour un départ magasin, l'adresse du magasin.
+function lienAModeleDepot(doc){ return doc.modeleBase==='depot' || (Array.isArray(doc.modeles) && doc.modeles.some(function(m){ return m && m.base==='depot'; })); }
+function appliquerDepartTarifPublic(doc, client){
+  delete doc.departTarif; delete doc.magasinDepart;
+  if(!lienAModeleDepot(doc) || client.departTarif!=='magasin') return;
+  var m = magasinPublicClient(client); if(m){ doc.departTarif = 'magasin'; doc.magasinDepart = m; }
+}
 function appliquerMagasinPublic(doc, client){
   delete doc.magasin;
   if(doc.modeleParametres && doc.modeleParametres.magasinClient){ var m = magasinPublicClient(client); if(m) doc.magasin = m; }
@@ -4139,7 +4149,7 @@ function pubGrilleDepuisTarifs(ad, code, ancienne){
 // grille publiée sur le lien du client : celle des grilles de Tarifs (source unique) dès que le client a ses 5 grilles, sinon l'Excel importé
 function appliquerGrillePublique(doc, client, ad){
   delete doc.grille;
-  if(!(doc.modeleParametres && doc.modeleParametres.modeTarif === 'grille')) return;
+  if(!(doc.modeleParametres && doc.modeleParametres.modeTarif === 'grille') && !lienAModeleDepot(doc)) return;   // modèle Dépôt : la grille sert au tarif indicatif
   var ex = client.grilleTarif && client.grilleTarif.grille, g = pubGrilleDepuisTarifs(ad || {}, client.code, ex);
   if(g){ doc.grille = g; return; }
   if(ex) doc.grille = Object.assign({}, ex, { source:{ fichier:String(client.grilleTarif.fichier||'').slice(0, 80), importeLe:client.grilleTarif.importeLe } });
@@ -5333,6 +5343,7 @@ document.getElementById('clientFicheSelect').addEventListener('change', function
       document.getElementById('cli-'+id).value = '';
     });
     document.getElementById('cli-natureDefaut').value = '';
+    document.getElementById('cli-departTarif').value = '';
     afficherReglagesTarifClient(null);
     return;
   }
@@ -5353,6 +5364,7 @@ document.getElementById('clientFicheSelect').addEventListener('change', function
   document.getElementById('cli-contactTel2').value = c.contactTel2||'';
   document.getElementById('cli-contactMail').value = c.contactMail||'';
   document.getElementById('cli-natureDefaut').value = c.natureDefaut||'';
+  document.getElementById('cli-departTarif').value = c.departTarif==='magasin' ? 'magasin' : '';
   afficherReglagesTarifClient(c);
 });
 
@@ -5381,6 +5393,7 @@ document.getElementById('btnSaveClientFiche').addEventListener('click', async fu
   c.contactTel2 = document.getElementById('cli-contactTel2').value.trim();
   c.contactMail = document.getElementById('cli-contactMail').value.trim();
   var natD = document.getElementById('cli-natureDefaut').value; if(natD) c.natureDefaut = natD; else delete c.natureDefaut;
+  if(document.getElementById('cli-departTarif').value==='magasin') c.departTarif = 'magasin'; else delete c.departTarif;   // départ du tarif de la fiche Dépôt (fiches de livraison)
   await saveBase();
   if(state.isAdmin){ await chargerLiensClients(); if(liensClients[c.code]) await ecrireLienClient(c, {}); }   // le lien du client porte les réglages lus par la fiche en ligne
   renderClientsList();
@@ -6694,11 +6707,13 @@ function semaineDepotLib(s){ var m = /^(\d{4})-S(\d{2})$/.exec(s || ''); return 
 function resumeFicheDepotHtml(f){
   if(f.modeleBase !== 'depot') return '';
   var ln = function(l, v){ return v ? '<div class="sub"><strong>'+escapeHtml(l)+' :</strong> '+escapeHtml(v)+'</div>' : ''; }, L = Array.isArray(f.lignesDepot) ? f.lignesDepot : [];
-  return '<div class="sub" style="color:var(--accent);font-weight:700;">📦 Fiche Dépôt</div>'+
+  return '<div class="sub" style="color:var(--accent);font-weight:700;">📦 Fiche Dépôt'+(f.nature ? ' — '+escapeHtml(String(f.nature).toUpperCase()) : '')+'</div>'+
     ln('Civilité', f.civilite==='Autre' ? (f.civilitePrecision || 'Autre') : (DEPOT_CIVILITES_LIB[f.civilite] || ''))+
     ln('Étage', f.etage==null ? '' : (f.etage==='0' ? 'Rez-de-chaussée' : f.etage+(f.etage==='1' ? 'er' : 'e')+' étage'+(f.ascenseur===true ? ', avec ascenseur' : (f.ascenseur===false ? ', sans ascenseur' : ''))))+
     ln('Date impérative', f.dateImperative ? dateCourte(f.dateImperative)+(f.dateImperativeMotif ? ' — '+f.dateImperativeMotif : '') : '')+
-    L.map(function(l, i){ var k = L.slice(0, i+1).filter(function(x){ return x.type===l.type; }).length; return ln((l.type==='ramasse' ? 'Ramasse ' : 'Réception au dépôt ')+k, [l.nature, l.fournisseur, l.numeroCommande ? 'commande '+l.numeroCommande : '', l.adresse, semaineDepotLib(l.semaine)].filter(Boolean).join(' — ')); }).join('')+
+    L.map(function(l, i){ var k = L.slice(0, i+1).filter(function(x){ return x.type===l.type; }).length; return ln((l.type==='ramasse' ? 'Ramasse ' : 'Réception au dépôt ')+k, [l.nature, l.fournisseur, l.numeroCommande ? 'commande '+l.numeroCommande : '', l.adresse, semaineDepotLib(l.semaine), l.poidsKg ? nbFr(l.poidsKg)+' kg annoncés' : ''].filter(Boolean).join(' — ')); }).join('')+
+    (f.alerteDateImperative ? '<div class="sub" style="color:#c0392b;font-weight:700;">⚠ Une semaine prévue est postérieure à la date impérative</div>' : '')+
+    (f.tarifHT!=null ? ln('Tarif indicatif annoncé', fmtE(f.tarifHT)+' HT · '+fmtE(f.tarifTTC)+' TTC'+(f.tarifDepart==='magasin' ? ' · départ magasin' : ' · départ dépôt')+(f.tarifDistanceKm!=null ? ' · '+f.tarifDistanceKm+' km' : '')+(f.tarifIncomplet ? ' · incomplet' : ''))+ln('Détail du tarif', f.tarifDetail) : '')+
     '';
 }
 function resumeFicheHtml(f){
@@ -6717,10 +6732,10 @@ async function renderFichesRecues(){
   if(!fichesRecues.length){ el.innerHTML = '<div class="empty">Aucune nouvelle fiche</div>'; return; }
   el.innerHTML = fichesRecues.map(function(f){
     return '<div class="hist-item" data-num="'+escapeHtml(f.numero)+'">'+
-      '<div class="hd"><span class="nom">'+escapeHtml(f.nom+' '+f.prenom)+'</span><span class="date">'+escapeHtml(dateHeureCourte(f.createdAt))+'</span></div>'+
+      '<div class="hd"><span class="nom">'+(f.modeleBase==='depot' && f.nature ? '<span style="color:var(--accent);">'+escapeHtml(String(f.nature).toUpperCase())+'</span> — ' : '')+escapeHtml(f.nom+' '+f.prenom)+'</span><span class="date">'+escapeHtml(dateHeureCourte(f.createdAt))+'</span></div>'+
       '<div class="sub">'+escapeHtml(f.numero)+' · '+escapeHtml(f.cp+' '+f.ville)+(f.pays?' · '+escapeHtml(f.pays):'')+(f.ref?' · réf. '+escapeHtml(f.ref):'')+(f.enseigne?' · '+escapeHtml(f.enseigne):'')+'</div>'+
       (/^2[AB]$/i.test(f.departement||'') ? '<div class="sub" style="color:#9a6700;font-weight:700;">Corse : uniquement sur devis</div>' : '')+(f.devisObligatoire ? '<div class="sub" style="color:#9a6700;font-weight:700;">'+(devisPoids(f) ? 'Devis obligatoire (colis de plus de 120 kg)' : 'Devis obligatoire')+'</div>' : '')+(f.autreMagasin && !f.magasinVerifie ? '<div class="sub fr-badge-mag" style="color:#9a6700;font-weight:700;">🏬 Magasin à vérifier</div>' : '')+(f.refDossier ? '<div class="sub" style="font-weight:600;">📁 Dossier '+escapeHtml(f.refDossier)+(autresFichesDuDossier(f) ? ' · '+autresFichesDuDossier(f)+' autre'+(autresFichesDuDossier(f) > 1 ? 's' : '')+' fiche'+(autresFichesDuDossier(f) > 1 ? 's' : '')+' du même dossier en attente' : '')+'</div>' : '')+
-      (f.clientNom ? '<div class="sub" style="color:var(--accent);">🔗 Reçue via le lien de <strong>'+escapeHtml(f.clientNom)+'</strong>'+(f.tarifHT!=null ? ' · tarif annoncé '+escapeHtml(fmtE(f.tarifHT))+' HT' : '')+'</div>' : '')+
+      (f.alerteDateImperative ? '<div class="sub" style="color:#c0392b;font-weight:700;">⚠ Date impérative incohérente avec une semaine prévue</div>' : '')+(f.clientNom ? '<div class="sub" style="color:var(--accent);">🔗 Reçue via le lien de <strong>'+escapeHtml(f.clientNom)+'</strong>'+(f.tarifHT!=null ? ' · tarif annoncé '+escapeHtml(fmtE(f.tarifHT))+' HT' : '')+'</div>' : '')+
       '<div class="actions"><button class="btn accent fr-ouvrir">Traiter…</button></div>'+
       '<div class="fr-panel" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);"></div></div>';
   }).join('');
@@ -6892,7 +6907,7 @@ function clientDepotDeFiche(f){ var c = (state.base.clients||[]).find(function(x
 function creationFicheDepotHtml(f){
   var rec = lignesDepotDe(f, 'reception'), ram = lignesDepotDe(f, 'ramasse'), cl = clientDepotDeFiche(f);
   if(!rec.length && !ram.length) return '';
-  var h = '<div class="fr-creer" style="margin-top:10px;padding:10px;border:1px solid var(--line-strong);border-radius:10px;background:#f9f8f3;"><div class="hint" style="font-weight:600;margin-bottom:6px;">À créer en même temps — client : <strong>'+escapeHtml(cl ? cl.nom : (f.clientNom || f.clientCode || '?'))+'</strong>'+(cl ? '' : ' <span style="color:var(--danger);">(client introuvable dans la base : il sera créé à son nom)</span>')+'</div>';
+  var h = '<div class="fr-creer" style="margin-top:10px;padding:10px;border:1px solid var(--line-strong);border-radius:10px;background:#f9f8f3;"><div class="hint" style="font-weight:600;margin-bottom:6px;">À créer en même temps'+(f.nature ? ' — nature <strong>'+escapeHtml(String(f.nature).toUpperCase())+'</strong>' : '')+' — client : <strong>'+escapeHtml(cl ? cl.nom : (f.clientNom || f.clientCode || '?'))+'</strong>'+(cl ? '' : ' <span style="color:var(--danger);">(client introuvable dans la base : il sera créé à son nom)</span>')+'</div>';
   if(rec.length){
     h += '<label style="display:flex;gap:8px;align-items:flex-start;font-weight:600;margin:4px 0;"><input type="checkbox" class="fr-dep-chk-rec" checked style="width:18px;height:18px;margin-top:2px;"> <span>'+rec.length+' CDE en attente de réception (ST 05)</span></label>'+
       '<div class="hint" style="margin:0 0 6px 26px;">Une commande par réception annoncée, avec sa nature, la semaine prévue et le n° de commande. Fournisseur facultatif : complète-le si tu le connais.</div>'+
@@ -6910,13 +6925,14 @@ function creationFicheDepotHtml(f){
 // infos communes portées par chaque commande créée depuis la fiche (nature et accès pour la taxation à l'entrée)
 function donneesCdeDepot(f, cm, l, client, clientMatch, fournisseur){
   var d = { date:'', weekNumber:'', client:client, clientCode:clientMatch ? clientMatch.code : '', fournisseur:fournisseur||'', transporteur:'',
-    contremarque:cm.nom||'', contremarqueId:cm.id||'', nrecep:('Fiche '+f.numero+(l.numeroCommande ? ' · cde '+l.numeroCommande : '')+(f.dateImperative ? ' · date impérative '+autFr(f.dateImperative) : '')).slice(0, 120),
+    contremarque:cm.nom||'', contremarqueId:cm.id||'', nrecep:(String(f.nature || l.nature || '').toUpperCase()+' · Fiche '+f.numero+(l.numeroCommande ? ' · cde '+l.numeroCommande : '')+(f.dateImperative ? ' · date impérative '+autFr(f.dateImperative) : '')).slice(0, 120),
     poids:'0', colis:'0', palettes:'', vrac:'', support:'', emplacement:'', origineFiche:f.numero, nature:natureCodeDepot(l.nature) };
   var m = /^\d{4}-S(\d{2})$/.exec(l.semaine || ''); if(m) d.weekNumber = String(+m[1]);
   if(l.numeroCommande) d.numeroCommandeFournisseur = l.numeroCommande;
   if(f.dateImperative){ d.dateImperative = f.dateImperative; if(f.dateImperativeMotif) d.dateImperativeMotif = f.dateImperativeMotif; }
   if(f.etage != null) d.etageLivraison = f.etage;
   if(typeof f.ascenseur === 'boolean') d.ascenseurLivraison = f.ascenseur;
+  if(l.poidsKg > 0){ d.poidsAnnonce = l.poidsKg; d.nrecep = (d.nrecep+' · '+String(l.poidsKg).replace('.', ',')+' kg annoncés').slice(0, 140); }   // le poids réel reste saisi à la réception
   return d;
 }
 async function clientPourFicheDepot(f){
@@ -6942,9 +6958,9 @@ async function creerRamasseDepotDepuisFiche(f, cm, l, k, cli){
   var e = { fournisseur:l.fournisseur, adresse:l.adresse, numeroCommande:l.numeroCommande||'', dateDisponibilite:dispo, autNumero:'AE-'+f.numero+'-R'+k, autEmisLe:now, autValideJusquau:autPlusJours(dispo, AUTORISATION_VALIDITE_JOURS) };
   var labelNumber = await nextLabelNumber(), id = Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   var d = donneesCdeDepot(f, cm, l, cli.nom, cli.match, l.fournisseur); d.labelNumber = labelNumber; d.origineCollecte = numero;
-  var desc = 'Fiche '+f.numero+' — '+(l.nature||'')+(l.numeroCommande ? ' — cde '+l.numeroCommande : '')+' — pour '+((cm.nom||'')+' '+(cm.prenom||'')).trim();
+  var desc = String(f.nature || l.nature || '').toUpperCase()+' — Fiche '+f.numero+(l.numeroCommande ? ' — cde '+l.numeroCommande : '')+' — pour '+((cm.nom||'')+' '+(cm.prenom||'')).trim();
   var collecte = { numero:numero, sourceType:'occasionnel', sourceNom:l.fournisseur, sourceAdresse:{ adresse1:adr.adresse1, adresse2:'', cp:adr.cp, ville:adr.ville, tel1:'', tel2:'' },
-    sourceDepotCode:'', sourcePartenaireId:'', sourceClientCode:cli.match ? cli.match.code : '', destination:'retour_depot', poidsEstime:0, colisEstime:0, descriptionMarchandise:desc.slice(0, 300),
+    sourceDepotCode:'', sourcePartenaireId:'', sourceClientCode:cli.match ? cli.match.code : '', destination:'retour_depot', poidsEstime:(l.poidsKg > 0 ? l.poidsKg : 0), colisEstime:0, descriptionMarchandise:desc.slice(0, 300),
     dateCollecte:'', creneauCollecte:'', depotCode:state.currentAgencyCode||'', createdAt:now, resultBlNumero:'', resultReceptionLabel:labelNumber, origineFiche:f.numero,
     numeroCommande:l.numeroCommande||'', disponibleLe:dispo, autorisation:{ numero:e.autNumero, emisLe:e.autEmisLe, valideJusquau:e.autValideJusquau, docId:'', envoyeLe:'' } };
   var record = { id:id, savedAt:now, data:d };
@@ -7046,6 +7062,7 @@ async function ecrireLienClient(client, patch){
   appliquerParametresModele(doc);   // réglages du modèle du client (blocs masqués, options) lus par la fiche en ligne
   appliquerModelesPublics(doc);   // étape E1 : liste des modèles proposés à la contremarque quand le client en a plusieurs
   appliquerMagasinPublic(doc, client);   // adresse du magasin du client (enlèvement au magasin)
+  appliquerDepartTarifPublic(doc, client);   // fiche Dépôt : tarif calculé au départ du dépôt ou du magasin du client
   var adTarifs = {}; try{ if(fsReady() && configDocRef){ var snT = await configDocRef.get(); adTarifs = snT.exists ? snT.data() : {}; } }catch(e){ console.error('grilles Tarifs', e); }
   appliquerGrillePublique(doc, client, adTarifs);   // grille de tarif du client : grilles de Tarifs (source unique), sinon l'Excel importé
   appliquerAdValoremPublic(doc, client);   // taux ad valorem du client (mode « ad valorem »)
@@ -12120,6 +12137,7 @@ function planGroupeRetourHtml(gr){
     gr.items.map(function(x){ return planLigneSuivi(x, 'retour'); }).join('')+'</div>';
 }
 function renderPlanning(){
+  try{ renderAlerteImperative(); }catch(e){ console.error('alerte date impérative', e); }
   var g = planClasser(), q1 = (document.getElementById('planningSearch').value||'').trim().toLowerCase(), masquer = document.getElementById('planningHideUnplanned').checked, avenir = document.getElementById('planningAvenir').checked;
   // tuile 1 : à préparer (ST 15 avec fiche) ; les commandes sans fiche et, au choix, celles pas encore en stock sont listées à part
   var tri1 = function(a, b){ return (a.h.deliveryDate||'9999-99-99').localeCompare(b.h.deliveryDate||'9999-99-99') || String(a.h.labelNumber||'').localeCompare(String(b.h.labelNumber||'')); };
@@ -12638,6 +12656,26 @@ async function majPoidsCommande(id, kg, contexte){
     try{ await bpColRef.doc(m).set({ lignes:lignes }, { merge:true }); }catch(e){ console.error('poids → BP', m, e); }
   }
   return { ok:true };
+}
+// ---------- alerte dans le Planning : commandes à date impérative pas encore reçues (fiches de livraison Dépôt) ----------
+var DATE_IMPERATIVE_ALERTE_JOURS = 8;
+function commandesImperativeNonRecues(){
+  var auj = new Date(); auj.setHours(0, 0, 0, 0);
+  return (state.historyIndex || []).filter(function(h){ return h && h.dateImperative && !h.receivedAt && !h.deletedAt; }).map(function(h){
+    var j = Math.round((new Date(h.dateImperative+'T00:00:00') - auj) / 86400000); return { h:h, jours:j };
+  }).filter(function(x){ return x.jours <= DATE_IMPERATIVE_ALERTE_JOURS; }).sort(function(a, b){ return a.jours - b.jours; });
+}
+function renderAlerteImperative(){
+  var el = document.getElementById('planAlerteImperative'); if(!el) return;
+  var l = commandesImperativeNonRecues();
+  if(!l.length){ el.style.display = 'none'; el.innerHTML = ''; return; }
+  var ouvert = !!el.querySelector('details[open]');
+  el.style.display = '';
+  el.innerHTML = '<details'+(ouvert ? ' open' : '')+'><summary style="cursor:pointer;font-weight:700;color:#c0392b;">⏰ '+l.length+' commande'+(l.length > 1 ? 's' : '')+' à date impérative pas encore reçue'+(l.length > 1 ? 's' : '')+' (échéance dans '+DATE_IMPERATIVE_ALERTE_JOURS+' jours ou moins)</summary>'+
+    '<div class="hint" style="margin:6px 0;">Relance le fournisseur (ST 05) ou planifie la ramasse (ST 08) : sans réception, la livraison ne pourra pas être faite à la date impérative.</div>'+
+    l.map(function(x){ var h = x.h, st = statutCommande(h);
+      return '<div class="sub" style="padding:4px 0;border-top:1px solid #f0d4d4;"><strong>'+escapeHtml(h.labelNumber||'')+'</strong> · ST '+String(st.code).padStart(2, '0')+' · '+escapeHtml(h.client||'')+' · '+escapeHtml(h.contremarque||'')+(h.fournisseur ? ' · '+escapeHtml(h.fournisseur) : '')+
+        ' — date impérative <strong>'+escapeHtml(dateCourte(h.dateImperative))+'</strong> <span style="color:#c0392b;font-weight:700;">('+(x.jours < 0 ? 'dépassée de '+(-x.jours)+' j' : (x.jours===0 ? 'aujourd\'hui' : 'J-'+x.jours))+')</span></div>'; }).join('')+'</details>';
 }
 // ---------- alerte dans le Planning ----------
 function renderAlerteZeroKg(){
@@ -16019,7 +16057,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0185';
+var APP_VERSION = '2026.0186';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){

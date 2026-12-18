@@ -1451,12 +1451,14 @@ function depotNombre(id, lib){
   return depotSelect(id, lib, o, true);
 }
 function depotLigneHtml(type, i){
-  var p = (type==='reception' ? 'r' : 'k')+i+'-', nat = depotNatures().map(function(n){ return '<option value="'+esc(n)+'"'+(n==='Cuisine' ? ' selected' : '')+'>'+esc(n)+'</option>'; }).join('');
+  var p = (type==='reception' ? 'r' : 'k')+i+'-';
   var h = '<div class="card" style="background:#fbfaf6;margin:8px 0;"><div style="font-weight:700;margin-bottom:6px;">'+(type==='reception' ? 'Réception n° ' : 'Ramasse n° ')+(i+1)+'</div>'+
     '<div class="row2">'+champ(p+'fournisseur', 'Fournisseur', { req:(type==='ramasse' ? 1 : 0), max:80 })+champ(p+'commande', 'N° de commande', { max:60 })+'</div>';
-  if(type==='ramasse') h += champ(p+'adresse', 'Adresse d’enlèvement', { req:1, max:120 })+'<div class="row2">'+champ(p+'cp', 'Code postal', { req:1, max:5, inputmode:'numeric' })+champ(p+'ville', 'Ville', { req:1, max:60 })+'</div>';
+  if(type==='ramasse') h += champ(p+'adresse', 'Adresse d’enlèvement', { req:1, max:120 })+'<div class="row2">'+champ(p+'dep', 'N° de département', { req:1, max:3, ac:'off', attrs:'placeholder="83"' })+champ(p+'cp', 'Code postal', { req:1, max:5, inputmode:'numeric', attrs:'list="'+p+'listeCp"' })+'</div>'+
+    '<datalist id="'+p+'listeCp"></datalist>'+champ(p+'ville', 'Ville', { req:1, max:60 });
   h += '<div class="row2">'+depotSelect(p+'semaine', type==='reception' ? 'Semaine de réception prévue' : 'Semaine de disponibilité prévue', depotSemainesOptions(), false)+
-    depotSelect(p+'nature', 'Nature', nat, true)+'</div></div>';
+    champ(p+'poids', 'Poids (kg), si connu', { max:8, inputmode:'decimal', aide:'Sert au calcul du tarif indicatif.' })+'</div>'+
+    '<div class="aide rouge" id="'+p+'alerteImp" style="display:none;"></div></div>';
   return h;
 }
 function depotMajLignes(type){
@@ -1465,7 +1467,72 @@ function depotMajLignes(type){
   var h = ''; for(var i = 0; i < n; i++) h += depotLigneHtml(type, i);
   z.innerHTML = h;
   Object.keys(anciens).forEach(function(id){ var x = el(id); if(x) x.value = anciens[id]; });   // ce qui était saisi reste en place
-  depotMajTotal();
+  if(type==='ramasse') for(var k = 0; k < n; k++) depotBrancherRamasse(k);
+  depotMajTotal(); depotMajCoherence(); depotTarifPerime();
+}
+// ----- ramasse : département → code postal → ville (même API officielle que l’adresse de livraison) -----
+function depotBrancherRamasse(i){
+  var p = 'k'+i+'-', dep = el(p+'dep'), cp = el(p+'cp');
+  dep.addEventListener('input', function(){ depotMajDepRamasse(i); });
+  cp.addEventListener('input', function(){ depotMajCpRamasse(i); });
+  if(dep.value) depotMajDepRamasse(i);
+}
+function depotDepRamasse(i){ return valeur('k'+i+'-dep').toUpperCase(); }
+async function depotMajDepRamasse(i){
+  var p = 'k'+i+'-', e = el(p+'dep'), v = e.value.toUpperCase().replace(/[^0-9AB]/g, '').slice(0, 3); if(v !== e.value) e.value = v;
+  var liste = el(p+'listeCp'); if(!liste) return;
+  if(DEP_VALIDE_RE.test(v)){
+    var communes = await chargerDepartement(v); if(depotDepRamasse(i) !== v || !el(p+'listeCp')) return;
+    var set = {}; (communes || []).forEach(function(c){ (c.codesPostaux || []).forEach(function(x){ set[x] = 1; }); });
+    el(p+'listeCp').innerHTML = Object.keys(set).sort().map(function(x){ return '<option value="'+x+'"></option>'; }).join('');
+  } else liste.innerHTML = '';
+  depotMajVilleRamasse(i);
+}
+async function depotMajCpRamasse(i){
+  var p = 'k'+i+'-', e = el(p+'cp'), v = e.value.replace(/\D/g, '').slice(0, 5); if(v !== e.value) e.value = v;
+  if(/^\d{5}$/.test(v) && !depotDepRamasse(i)){ el(p+'dep').value = deduireDepartement(v); await depotMajDepRamasse(i); return; }
+  depotMajVilleRamasse(i); depotTarifPerime();
+}
+function depotMajVilleRamasse(i){
+  var p = 'k'+i+'-', f = el('f-'+p+'ville'); if(!f) return;
+  var cp = valeur(p+'cp'), communes = geoCache[depotDepRamasse(i)], ancien = valeur(p+'ville'), noms = [];
+  if(/^\d{5}$/.test(cp) && Array.isArray(communes)) noms = communes.filter(function(c){ return (c.codesPostaux || []).indexOf(cp) >= 0; }).map(function(c){ return c.nom; }).sort(function(a, b){ return a.localeCompare(b, 'fr'); });
+  if(noms.length){
+    var choisi = noms.filter(function(n){ return n.toLowerCase()===ancien.toLowerCase(); })[0] || (noms.length===1 ? noms[0] : '');
+    f.innerHTML = '<label class="l" for="'+p+'ville">Ville *</label><select id="'+p+'ville"><option value="">— Choisir la ville —</option>'+noms.map(function(n){ return '<option value="'+esc(n)+'"'+(n===choisi ? ' selected' : '')+'>'+esc(n)+'</option>'; }).join('')+'</select><div class="msgerr" id="e-'+p+'ville"></div>';
+  } else if(f.querySelector('select')){
+    f.innerHTML = '<label class="l" for="'+p+'ville">Ville *</label><input type="text" id="'+p+'ville" maxlength="60"><div class="msgerr" id="e-'+p+'ville"></div>';
+    el(p+'ville').value = ancien;
+  }
+}
+// ----- date impérative : une semaine prévue qui commence après elle rend la livraison impossible à temps -----
+function lundiSemaineIso(s){
+  var m = /^(\d{4})-S(\d{2})$/.exec(s || ''); if(!m) return '';
+  var j4 = new Date(Date.UTC(+m[1], 0, 4)), l1 = new Date(j4); l1.setUTCDate(j4.getUTCDate() - ((j4.getUTCDay() || 7) - 1));
+  var d = new Date(l1); d.setUTCDate(l1.getUTCDate() + 7*(+m[2] - 1)); return d.toISOString().slice(0, 10);
+}
+function depotIncoherences(){
+  var di = el('dateImperative') ? valeur('dateImperative') : '', out = [];
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(di)) return out;
+  [['r', 'nbReceptions', 'Réception'], ['k', 'nbRamasses', 'Ramasse']].forEach(function(t){
+    var n = parseInt(valeur(t[1]), 10) || 0;
+    for(var i = 0; i < n; i++){
+      var lu = lundiSemaineIso(valeur(t[0]+i+'-semaine')); if(!lu) continue;
+      var di7 = new Date(lu+'T00:00:00Z'); di7.setUTCDate(di7.getUTCDate() + 6);
+      if(lu > di) out.push({ id:t[0]+i+'-', grave:true, lib:t[2]+' '+(i+1) });
+      else if(di7.toISOString().slice(0, 10) >= di) out.push({ id:t[0]+i+'-', grave:false, lib:t[2]+' '+(i+1) });
+    }
+  });
+  return out;
+}
+function depotMajCoherence(){
+  var di = el('dateImperative') ? valeur('dateImperative') : '', inc = depotIncoherences(), dFr = di.split('-').reverse().join('/');
+  document.querySelectorAll('[id$="-alerteImp"]').forEach(function(x){ x.style.display = 'none'; x.textContent = ''; });
+  inc.forEach(function(c){
+    var z = el(c.id+'alerteImp'); if(!z) return;
+    z.style.display = 'block'; z.className = c.grave ? 'aide rouge' : 'aide info';
+    z.textContent = c.grave ? '⚠ Semaine prévue après la date impérative du '+dFr+' : la livraison ne pourra pas être faite à temps.' : '⚠ Semaine prévue identique à celle de la date impérative du '+dFr+' : délai très court.';
+  });
 }
 function depotMajTotal(){
   var t = (parseInt(valeur('nbReceptions'), 10) || 0) + (parseInt(valeur('nbRamasses'), 10) || 0), m = el('msgTotalLignes');
@@ -1480,8 +1547,11 @@ function afficherFormulaireDepot(){
   var etages = '<option value="">— Choisir —</option><option value="0">Rez-de-chaussée</option>'; for(var i = 1; i <= 15; i++) etages += '<option value="'+i+'">'+i+(i===1 ? 'er' : 'e')+' étage</option>';
   aff(
     '<p class="sous">Merci de renseigner les informations nécessaires à la réception de votre commande au dépôt et à l’organisation de la livraison.</p>'+
+    '<div class="aide info" style="font-size:14px;margin:8px 0 4px;">Une fiche = une nature de commande. Si votre client a plusieurs pièces ou marchandises (ex. cuisine et canapé), faites une fiche par nature : chacune sera reçue, suivie et livrée séparément. Le supplément d’étage s’applique pour chaque nature, même avec ascenseur.</div>'+
     '<div class="ref"><div>Donneur d’ordre : <strong>'+esc((clientConf && clientConf.clientNom) || enseigne || '')+'</strong></div><div>Dépôt : <strong>'+esc(nomDepot)+'</strong></div>'+(refCommande ? '<div>Référence de commande : <strong>'+esc(refCommande)+'</strong></div>' : '')+'</div>'+
     '<form id="fiche" novalidate autocomplete="on">'+
+    titreSection(lib('sNature', 'Nature de la commande'))+'<div class="card">'+depotSelect('natureCommande', 'Nature de la commande', depotNatures().map(function(n){ return '<option value="'+esc(n)+'"'+(n==='Cuisine' ? ' selected' : '')+'>'+esc(n)+'</option>'; }).join(''), true)+
+      '<div class="aide">Elle s’applique à toutes les réceptions et ramasses de cette fiche et figure en tête des commandes dans le TMS de STLS.</div></div>'+
     titreSection(lib('sInfos', 'Contremarque'))+'<div class="card">'+
       '<div class="row2">'+depotSelect('civilite', 'Civilité', '<option value="">— Choisir —</option>'+DEPOT_CIVILITES.map(function(c){ return '<option value="'+c[0]+'">'+c[1]+'</option>'; }).join(''), true)+
       '<div class="field" id="f-civilitePrecision" style="display:none;"><label class="l" for="civilitePrecision">Préciser *</label><input type="text" id="civilitePrecision" maxlength="60"><div class="msgerr" id="e-civilitePrecision"></div></div></div>'+
@@ -1509,6 +1579,8 @@ function afficherFormulaireDepot(){
       depotNombre('nbRamasses', 'Nombre de ramasses prévues chez des fournisseurs locaux')+'<div id="lignesRamasses"></div>'+
       '<div class="aide" id="msgTotalLignes"></div>'+
     '</div>'+
+    (depotTarifPossible() ? titreSection(lib('sTarif', 'Tarif indicatif'))+'<div class="card"><div class="note" style="margin-top:0;">'+DEPOT_MENTION_TARIF+'</div><div id="tarifDepotResultat"><div class="aide">Renseignez l’adresse et le poids des lignes, puis calculez.</div></div>'+
+      '<button class="btn ghost" id="btnTarifDepot" type="button" style="margin-top:10px;">Calculer le tarif indicatif</button></div>' : '')+
     titreSection(lib('sConfirm', 'Confirmation'))+'<div class="card">'+
       '<div class="field" id="f-certifie"><label class="case"><input type="checkbox" id="certifie"> '+lib('verifLivraison', 'Je certifie que les informations communiquées sont exactes', 120)+'</label><div class="msgerr" id="e-certifie"></div></div>'+
       champ('demandeur', 'Nom du demandeur', { max:80 })+
@@ -1519,6 +1591,10 @@ function afficherFormulaireDepot(){
     '</form>'
   );
   el('civilite').addEventListener('change', depotMajCivilite);
+  ['nom', 'prenom'].forEach(function(id){ el(id).addEventListener('input', function(){ var x = el(id), d = x.selectionStart, f = x.selectionEnd, u = x.value.toUpperCase(); if(u !== x.value){ x.value = u; try{ x.setSelectionRange(d, f); }catch(e){} } }); });   // nom et prénom en majuscules
+  if(el('dateImperative')) el('dateImperative').addEventListener('change', depotMajCoherence);
+  el('fiche').addEventListener('change', function(ev){ if(/-semaine$/.test(ev.target.id || '')) depotMajCoherence(); if(/-(poids|semaine)$|^(natureCommande|adresse1|cp|ville|etage|nbReceptions|nbRamasses)$/.test(ev.target.id || '') || ev.target.name==='ascenseurDepot') depotTarifPerime(); });
+  if(el('btnTarifDepot')) el('btnTarifDepot').addEventListener('click', function(){ depotAfficherTarif(); });
   if(el('etage')) el('etage').addEventListener('change', depotMajEtage);
   el('nbReceptions').addEventListener('change', function(){ depotMajLignes('reception'); });
   el('nbRamasses').addEventListener('change', function(){ depotMajLignes('ramasse'); });
@@ -1528,6 +1604,63 @@ function afficherFormulaireDepot(){
   el('nbReceptions').value = '1';   // une réception proposée d'office
   depotMajLignes('reception'); depotMajLignes('ramasse');
   el('fiche').addEventListener('submit', function(ev){ ev.preventDefault(); envoyerDepot(); });
+}
+// ----- tarif indicatif (grille du client, poids cumulés par nature ; départ du dépôt ou du magasin selon la fiche client) -----
+var DEPOT_MENTION_TARIF = 'Tarif donné <strong>à titre indicatif</strong>, calculé sur les poids déclarés. Il sera réajusté si le poids constaté à la réception ou à la ramasse est différent (conditions générales de vente).';
+function depotTarifPossible(){ return grilleValide(); }
+function depotTarifPerime(){ var z = el('tarifDepotResultat'); if(z && z.getAttribute('data-ok')) { z.removeAttribute('data-ok'); z.innerHTML = '<div class="aide">Informations modifiées : recalculez le tarif.</div>'; } }
+function depotMagasinDepart(){ var m = clientConf && clientConf.magasinDepart; return (clientConf && clientConf.departTarif==='magasin' && m && m.adresse1 && /^\d{5}$/.test(m.cp || '') && m.ville) ? m : null; }
+async function depotDistanceLivraison(adresse1, cp, ville){
+  var m = depotMagasinDepart();
+  if(!m){ var d = await estimerDistance(adresse1, cp, ville); return { km:d.km, raison:d.raison, depart:'depot' }; }
+  try{
+    var dest = await geocoder([adresse1, cp, ville].filter(Boolean).join(' '), cp); if(!dest) return { km:null, raison:'Adresse non reconnue : STLS vous confirmera le tarif.', depart:'magasin' };
+    var mag = await geocoder([m.adresse1, m.cp, m.ville].filter(Boolean).join(' '), m.cp); if(!mag) return { km:null, raison:'Magasin non localisé : STLS vous confirmera le tarif.', depart:'magasin' };
+    var r = await routeKm(mag, dest); return { km:Math.ceil(r.km), depart:'magasin' };
+  }catch(e){ return { km:null, raison:'Calcul de la distance indisponible : STLS vous confirmera le tarif.', depart:'magasin' }; }
+}
+async function calculerTarifDepot(){
+  var g = clientConf.grille, lignes = depotLignes(), manques = [], out = [], total = 0;
+  if(!lignes.length) return { statut:'vide', raison:'Aucune ligne de réception ou de ramasse.' };
+  if(!valeur('adresse1') || !/^\d{5}$/.test(valeur('cp')) || !valeur('ville')) return { statut:'vide', raison:'Renseignez d’abord l’adresse de livraison.' };
+  var fams = {}, ordre = [];
+  lignes.forEach(function(l){
+    var f = grilleFamille(l.nature);
+    if(!f){ manques.push('« '+l.nature+' » : sans ligne dans votre grille (sur devis)'); return; }
+    if(!fams[f]){ fams[f] = { poids:0, pieces:0, sansPoids:0, nom:l.nature }; ordre.push(f); }
+    fams[f].pieces++; if(l.poidsKg > 0) fams[f].poids += l.poidsKg; else if(f !== 'electromenager') fams[f].sansPoids++;
+  });
+  var dist = await depotDistanceLivraison(valeur('adresse1'), valeur('cp'), valeur('ville'));
+  if(dist.km == null) return { statut:'a_confirmer', raison:dist.raison };
+  var etage = parseInt(valeur('etage'), 10) || 0;   // supplément d’étage toujours appliqué, avec ou sans ascenseur (ex. plan de travail monté à pied) : l’exploitant ajuste
+  for(var i = 0; i < ordre.length; i++){
+    var f = ordre[i], F = fams[f];
+    if(F.sansPoids) manques.push(F.nom+' : poids inconnu pour '+F.sansPoids+' ligne'+(F.sansPoids > 1 ? 's' : '')+(F.poids > 0 ? ' (tarif calculé sur les poids connus)' : ''));
+    if(f !== 'electromenager' && !(F.poids > 0)) continue;
+    var r = calculerGrille(g, { famille:f, prestation:'LV', poids:(f==='electromenager' ? (F.poids || 1) : F.poids), km:dist.km, etage:etage, pieces:F.pieces });   // un supplément d’étage par nature, au prix de sa grille
+    if(r.statut !== 'ok'){ manques.push(F.nom+' : '+r.raison); continue; }
+    r.lignes.forEach(function(l){ out.push(l); total += l.montant; });
+  }
+  var ram = lignes.filter(function(l){ return l.type==='ramasse'; });
+  for(var j = 0; j < ram.length; j++){
+    if(!(ram[j].poidsKg > 0)){ manques.push('Ramasse chez '+ram[j].fournisseur+' : poids inconnu (enlèvement non chiffré)'); continue; }
+    var dF = await estimerDistanceFournisseur(ram[j].adresse); if(dF.km == null){ manques.push('Ramasse chez '+ram[j].fournisseur+' : '+dF.raison); continue; }
+    var re = calculerEnlevementGrille(g, { poids:ram[j].poidsKg, km:dF.km }); if(re.statut !== 'ok'){ manques.push('Ramasse chez '+ram[j].fournisseur+' : '+re.raison); continue; }
+    re.lignes.forEach(function(l, k){ out.push({ libelle:'Ramasse chez '+ram[j].fournisseur+' : '+l.libelle.replace(/^Enlèvement /, '')+(k===0 ? ' ('+dF.km+' km)' : ''), montant:l.montant }); total += l.montant; });
+  }
+  if(!out.length) return { statut:'a_confirmer', raison:'Pas assez d’informations (poids) pour chiffrer : STLS vous confirmera le tarif.', manques:manques };
+  return { statut:'ok', lignes:out, totalHT:total, km:dist.km, depart:dist.depart, manques:manques };
+}
+async function depotAfficherTarif(){
+  var z = el('tarifDepotResultat'); if(!z) return;
+  z.innerHTML = '<div class="aide">Calcul en cours…</div>';
+  var t; try{ t = await calculerTarifDepot(); }catch(e){ console.error('tarif dépôt', e); t = { statut:'a_confirmer', raison:'Calcul indisponible : STLS vous confirmera le tarif.' }; }
+  if(t.statut !== 'ok'){ z.innerHTML = '<div class="aide info">'+esc(t.raison)+'</div>'+((t.manques || []).length ? '<div class="aide">'+esc(t.manques.join(' ; '))+'</div>' : ''); return; }
+  z.setAttribute('data-ok', '1');
+  z.innerHTML = '<div style="font-size:14px;">'+t.lignes.map(function(l){ return '<div style="display:flex;justify-content:space-between;gap:10px;"><span>'+esc(l.libelle)+'</span><span>'+fmtE(l.montant)+'</span></div>'; }).join('')+'</div>'+
+    '<div style="display:flex;justify-content:space-between;font-weight:800;margin-top:8px;border-top:1px solid var(--line);padding-top:6px;"><span>Total indicatif</span><span>'+fmtE(t.totalHT)+' HT — '+fmtE(t.totalHT*1.2)+' TTC</span></div>'+
+    '<div class="aide">Distance '+(t.depart==='magasin' ? 'du magasin' : 'du dépôt')+' à l’adresse de livraison : '+t.km+' km.'+((parseInt(valeur('etage'), 10) || 0) > 0 ? ' Supplément d’étage compté pour chaque nature, même avec ascenseur : STLS l’ajuste si besoin.' : '')+'</div>'+
+    (t.manques.length ? '<div class="aide info" style="margin-top:6px;">Tarif incomplet : '+esc(t.manques.join(' ; '))+'</div>' : '');
 }
 // téléphone : France sur 10 chiffres (stocké comme les autres fiches), ou numéro international saisi avec « + »
 function depotTel(id){
@@ -1542,11 +1675,12 @@ function depotLignes(){
   ty.forEach(function(t){
     var n = parseInt(valeur(t[2]), 10) || 0;
     for(var i = 0; i < n; i++){
-      var p = t[1]+i+'-', l = { type:t[0], nature:valeur(p+'nature') };
+      var p = t[1]+i+'-', l = { type:t[0], nature:valeur('natureCommande') };   // une seule nature par fiche
       if(valeur(p+'fournisseur')) l.fournisseur = valeur(p+'fournisseur');
       if(valeur(p+'commande')) l.numeroCommande = valeur(p+'commande');
       if(valeur(p+'semaine')) l.semaine = valeur(p+'semaine');
       if(t[0]==='ramasse') l.adresse = (valeur(p+'adresse')+', '+valeur(p+'cp')+' '+valeur(p+'ville')).slice(0, 200);
+      var kg = parseFloat(valeur(p+'poids').replace(',', '.')); if(kg > 0) l.poidsKg = Math.round(kg*10)/10;
       out.push(l);
     }
   });
@@ -1556,6 +1690,7 @@ function validerSaisieDepot(){
   var n = 0, premier = null, pr = depotParams();
   document.querySelectorAll('.field.err').forEach(function(f){ f.classList.remove('err'); });
   function ko(id, t){ erreur(id, t); n++; if(!premier) premier = id; }
+  if(!valeur('natureCommande')) ko('natureCommande', 'Champ obligatoire');
   if(!valeur('civilite')) ko('civilite', 'Champ obligatoire');
   if(valeur('civilite')==='Autre' && !valeur('civilitePrecision')) ko('civilitePrecision', 'Champ obligatoire');
   ['nom', 'adresse1', 'ville'].forEach(function(id){ if(!valeur(id)) ko(id, 'Champ obligatoire'); });
@@ -1579,14 +1714,19 @@ function validerSaisieDepot(){
     var p = 'k'+i+'-';
     if(!valeur(p+'fournisseur')) ko(p+'fournisseur', 'Champ obligatoire');
     if(!valeur(p+'adresse')) ko(p+'adresse', 'Champ obligatoire');
+    var dpr = valeur(p+'dep').toUpperCase();
+    if(!dpr) ko(p+'dep', 'Champ obligatoire'); else if(!DEP_VALIDE_RE.test(dpr)) ko(p+'dep', 'Département invalide (ex. 83)');
     if(!/^\d{5}$/.test(valeur(p+'cp'))) ko(p+'cp', 'Code postal invalide (5 chiffres)');
+    else if(DEP_VALIDE_RE.test(dpr) && !cpDuDepartement(valeur(p+'cp'), dpr)) ko(p+'cp', 'Ce code postal ne correspond pas au département '+dpr+'.');
     if(!valeur(p+'ville')) ko(p+'ville', 'Champ obligatoire');
   }
+  ['r', 'k'].forEach(function(t){ var nn = parseInt(valeur(t==='r' ? 'nbReceptions' : 'nbRamasses'), 10) || 0; for(var j = 0; j < nn; j++){ var w = valeur(t+j+'-poids'); if(w && !(/^\d+([.,]\d)?$/.test(w) && parseFloat(w.replace(',', '.')) > 0 && parseFloat(w.replace(',', '.')) <= 99999)) ko(t+j+'-poids', 'Poids invalide (kg, ex. 180 ou 180,5)'); } });
   if(!coche('certifie')) ko('certifie', 'Merci de cocher la case');
   return { n:n, premier:premier, tel1:t1.v, tel2:t2.v };
 }
-var DEPOT_CHAMPS = ['numero','agence','ref','enseigne','modeleId','modeleBase','clientCode','clientNom','civilite','civilitePrecision','nom','prenom','adresse1','adresse2','departement','cp','ville',
-  'accesPrecisions','tel1','tel2','mail','etage','ascenseur','dateImperative','dateImperativeMotif','nbFournisseurs','lignesDepot','demandeur','certifie','statut','source','createdAt'];
+var DEPOT_CHAMPS = ['numero','agence','ref','enseigne','modeleId','modeleBase','clientCode','clientNom','nature','civilite','civilitePrecision','nom','prenom','adresse1','adresse2','departement','cp','ville',
+  'accesPrecisions','tel1','tel2','mail','etage','ascenseur','dateImperative','dateImperativeMotif','nbFournisseurs','lignesDepot','demandeur','certifie','statut','source','createdAt',
+  'alerteDateImperative','tarifHT','tarifTTC','tarifDetail','tarifDistanceKm','tarifDepart','tarifIncomplet'];   // v30 : alerte date impérative et tarif indicatif
 async function envoyerDepot(){
   if(envoye) return;
   var v = validerSaisieDepot(), al = el('alerte');
@@ -1594,15 +1734,20 @@ async function envoyerDepot(){
   al.style.display = 'none';
   if(valeur('siteweb')){ envoye = true; afficherConfirmationDepot('FL000000-X', null); return; }   // piège à robots
   var btn = el('btnEnvoyer'); btn.disabled = true; btn.textContent = 'Envoi en cours…';
-  var numero = numeroFiche(), pr = depotParams(), lignes = depotLignes();
+  var numero = numeroFiche(), pr = depotParams(), lignes = depotLignes(), tarifFinal = null;
+  if(depotTarifPossible()){ try{ tarifFinal = await calculerTarifDepot(); }catch(e){ console.error('tarif dépôt', e); } }   // le tarif enregistré correspond exactement à la fiche envoyée
   var doc = { numero:numero, agence:agence, ref:refCommande, enseigne:enseigne, modeleId:String(clientConf.modeleId || 'depot').slice(0, 40), modeleBase:'depot',
-    clientCode:clientCode, clientNom:String(clientConf.clientNom || '').slice(0, 80), civilite:valeur('civilite'), nom:valeur('nom'), prenom:valeur('prenom'),
+    clientCode:clientCode, clientNom:String(clientConf.clientNom || '').slice(0, 80), nature:valeur('natureCommande'), civilite:valeur('civilite'), nom:valeur('nom').toUpperCase(), prenom:valeur('prenom').toUpperCase(),
     adresse1:valeur('adresse1'), adresse2:valeur('adresse2'), departement:depCourant(), cp:valeur('cp'), ville:valeur('ville'), accesPrecisions:valeur('accesPrecisions'),
     tel1:v.tel1, tel2:v.tel2, mail:valeur('mail'), nbFournisseurs:lignes.length, lignesDepot:lignes, demandeur:valeur('demandeur'),
     certifie:true, statut:'nouvelle', source:'formulaire-en-ligne', createdAt:new Date().toISOString() };
   if(doc.civilite==='Autre') doc.civilitePrecision = valeur('civilitePrecision');
   if(pr.acces){ doc.etage = valeur('etage'); if((parseInt(doc.etage, 10) || 0) >= 1){ var a = document.querySelector('input[name="ascenseurDepot"]:checked'); doc.ascenseur = !!a && a.value==='oui'; } }
-  if(pr.dateImperative && valeur('dateImperative')){ doc.dateImperative = valeur('dateImperative'); doc.dateImperativeMotif = valeur('dateImperativeMotif'); }
+  if(pr.dateImperative && valeur('dateImperative')){ doc.dateImperative = valeur('dateImperative'); doc.dateImperativeMotif = valeur('dateImperativeMotif'); if(depotIncoherences().some(function(c){ return c.grave; })) doc.alerteDateImperative = true; }
+  if(tarifFinal && tarifFinal.statut==='ok'){
+    doc.tarifHT = Math.round(tarifFinal.totalHT*100)/100; doc.tarifTTC = Math.round(tarifFinal.totalHT*120)/100; doc.tarifDetail = tarifFinal.lignes.map(function(l){ return l.libelle+' : '+fmtE(l.montant); }).concat(tarifFinal.manques).join(' ; ').slice(0, 800);
+    if(tarifFinal.km != null) doc.tarifDistanceKm = tarifFinal.km; doc.tarifDepart = tarifFinal.depart; if(tarifFinal.manques.length) doc.tarifIncomplet = true;
+  }
   ['ref','enseigne','prenom','adresse2','accesPrecisions','tel2','mail','demandeur'].forEach(function(k){ if(!doc[k]) delete doc[k]; });
   Object.keys(doc).forEach(function(k){ if(DEPOT_CHAMPS.indexOf(k) < 0) delete doc[k]; });
   try{
@@ -1620,12 +1765,14 @@ function afficherConfirmationDepot(numero, d){
   var ln = function(l, v){ return v ? '<div class="ln"><b>'+esc(l)+'</b><span>'+esc(v)+'</span></div>' : ''; }, recap = '';
   if(d){
     var civ = (DEPOT_CIVILITES.filter(function(c){ return c[0]===d.civilite; })[0] || ['', ''])[1];
-    recap = '<div class="recap"><h3>Récapitulatif</h3>'+
+    recap = '<div class="recap"><h3>Récapitulatif</h3>'+ln('Nature de la commande', d.nature)+
       ln('Contremarque', (d.civilite==='Autre' ? d.civilitePrecision : civ)+' '+d.nom+(d.prenom ? ' '+d.prenom : ''))+ln('Téléphone', [d.tel1, d.tel2].filter(Boolean).map(function(t){ return /^0\d{9}$/.test(t) ? formaterTelFR(t) : t; }).join(' / '))+ln('Mail', d.mail)+
       ln('Adresse', d.adresse1+(d.adresse2 ? ', '+d.adresse2 : '')+' — '+d.cp+' '+d.ville)+ln('Indications', d.accesPrecisions)+
       ln('Étage', d.etage==null ? '' : (d.etage==='0' ? 'Rez-de-chaussée' : d.etage+(d.etage==='1' ? 'er' : 'e')+' étage'+(d.ascenseur===true ? ', avec ascenseur' : (d.ascenseur===false ? ', sans ascenseur' : ''))))+
       ln('Date impérative', d.dateImperative ? d.dateImperative.split('-').reverse().join('/')+' — '+d.dateImperativeMotif : '')+
-      '<h3>Commande</h3>'+d.lignesDepot.map(function(l, i){ var k = d.lignesDepot.slice(0, i+1).filter(function(x){ return x.type===l.type; }).length; return ln((l.type==='reception' ? 'Réception ' : 'Ramasse ')+k, [l.nature, l.fournisseur, l.numeroCommande ? 'commande '+l.numeroCommande : '', l.adresse, depotSemaineLib(l.semaine)].filter(Boolean).join(' — ')); }).join('')+
+      '<h3>Commande</h3>'+d.lignesDepot.map(function(l, i){ var k = d.lignesDepot.slice(0, i+1).filter(function(x){ return x.type===l.type; }).length; return ln((l.type==='reception' ? 'Réception ' : 'Ramasse ')+k, [l.fournisseur, l.numeroCommande ? 'commande '+l.numeroCommande : '', l.adresse, depotSemaineLib(l.semaine), l.poidsKg ? String(l.poidsKg).replace('.', ',')+' kg' : ''].filter(Boolean).join(' — ')); }).join('')+
+      (d.alerteDateImperative ? '<div class="aide rouge">⚠ Une semaine prévue est postérieure à la date impérative : STLS vous recontactera.</div>' : '')+
+      (d.tarifHT != null ? '<h3>Tarif indicatif</h3>'+ln('Montant', fmtE(d.tarifHT)+' HT — '+fmtE(d.tarifTTC)+' TTC'+(d.tarifIncomplet ? ' (incomplet)' : ''))+ln('Détail', d.tarifDetail)+'<div class="aide">'+DEPOT_MENTION_TARIF+'</div>' : '')+
       ln('Demandeur', d.demandeur)+'</div>';
   }
   aff('<div class="msg"><h1 style="font-size:24px;text-align:center;">✅ Fiche envoyée</h1><p class="sous">Numéro : <strong>'+esc(numero)+'</strong></p>'+
