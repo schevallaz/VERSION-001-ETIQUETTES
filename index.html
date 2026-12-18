@@ -6699,7 +6699,7 @@ function resumeFicheDepotHtml(f){
     ln('Étage', f.etage==null ? '' : (f.etage==='0' ? 'Rez-de-chaussée' : f.etage+(f.etage==='1' ? 'er' : 'e')+' étage'+(f.ascenseur===true ? ', avec ascenseur' : (f.ascenseur===false ? ', sans ascenseur' : ''))))+
     ln('Date impérative', f.dateImperative ? dateCourte(f.dateImperative)+(f.dateImperativeMotif ? ' — '+f.dateImperativeMotif : '') : '')+
     L.map(function(l, i){ var k = L.slice(0, i+1).filter(function(x){ return x.type===l.type; }).length; return ln((l.type==='ramasse' ? 'Ramasse ' : 'Réception au dépôt ')+k, [l.nature, l.fournisseur, l.numeroCommande ? 'commande '+l.numeroCommande : '', l.adresse, semaineDepotLib(l.semaine)].filter(Boolean).join(' — ')); }).join('')+
-    (L.length ? '<div class="sub" style="color:#9a6700;">Les commandes (ST 05) et les enlèvements (ST 08) de ces lignes seront créés au traitement à partir de l\'étape E3 ; pour l\'instant, le traitement crée ou met à jour la contremarque.</div>' : '');
+    '';
 }
 function resumeFicheHtml(f){
   var depotHtml = resumeFicheDepotHtml(f);
@@ -6772,6 +6772,7 @@ function nbLivraisonsAuDepot(f){
   return Math.max(0, (f.nbFournisseurs || 0) - fournisseursDistincts(f));
 }
 function creationFicheHtml(f){
+  if(f.modeleBase==='depot') return creationFicheDepotHtml(f);   // fiche Dépôt (étape E3)
   var enl = f.enlevements || [], nbDepot = nbLivraisonsAuDepot(f);
   if(!enl.length && !nbDepot) return '';
   var h = '<div class="fr-creer" style="margin-top:10px;padding:10px;border:1px solid var(--line-strong);border-radius:10px;background:#f9f8f3;"><div class="hint" style="font-weight:600;margin-bottom:6px;">À créer en même temps</div>';
@@ -6852,6 +6853,7 @@ async function creerCdeAttenteDepuisFiche(f, cm, fournisseur){
   return labelNumber;
 }
 async function creerDepuisFiche(f, cm, panel){
+  if(f.modeleBase==='depot') return creerDepuisFicheDepot(f, cm, panel);   // fiche Dépôt (étape E3)
   var res = { enlevementsCrees:[], cdeAttenteCrees:[], autorisations:[], erreurs:[] };
   var chkEnl = panel.querySelector('.fr-chk-enl'), chkCde = panel.querySelector('.fr-chk-cde');
   if(chkEnl && chkEnl.checked && blColRef){
@@ -6871,6 +6873,111 @@ async function creerDepuisFiche(f, cm, panel){
     }
     if(res.cdeAttenteCrees.length){ await saveBase(); await saveHistoryIndex(); refreshDatalists(); renderPendingList(); renderHistory(); renderToRangeList(); }
   }
+  return res;
+}
+
+// ================= Fiches de livraison, étape E3 : traitement d'une fiche Dépôt =================
+// Chaque ligne de la fiche devient une commande : une réception au dépôt → CDE en attente (ST 05), une ramasse chez un fournisseur
+// local → collecte « retour au dépôt » + CDE à ramasser (ST 08), avec son autorisation d'enlèvement (PDF archivé sous la collecte).
+// Mêmes chemins que les fiches actuelles (numérotation, base clients/fournisseurs, index) ; le client est le donneur d'ordre du lien.
+var NATURES_DEPOT_CODES = [[/cuisine/, 'cuisine'], [/salle|bain|sdb/, 'sdb'], [/dressing/, 'dressing'], [/electro|électro|appareil/, 'electro']];
+function natureCodeDepot(lib){ var n = String(lib||'').toLowerCase(); for(var i = 0; i < NATURES_DEPOT_CODES.length; i++){ if(NATURES_DEPOT_CODES[i][0].test(n)) return NATURES_DEPOT_CODES[i][1]; } return 'standard'; }
+function lundiSemaineDepot(s){   // « 2026-S52 » → date ISO du lundi de cette semaine
+  var m = /^(\d{4})-S(\d{2})$/.exec(s || ''); if(!m) return '';
+  var a = +m[1], w = +m[2], j4 = new Date(Date.UTC(a, 0, 4)), lundi1 = new Date(j4); lundi1.setUTCDate(j4.getUTCDate() - ((j4.getUTCDay() || 7) - 1));
+  var d = new Date(lundi1); d.setUTCDate(lundi1.getUTCDate() + 7*(w - 1)); return d.toISOString().slice(0, 10);
+}
+function lignesDepotDe(f, type){ return (Array.isArray(f.lignesDepot) ? f.lignesDepot : []).filter(function(l){ return l && l.type===type; }); }
+function clientDepotDeFiche(f){ var c = (state.base.clients||[]).find(function(x){ return x.code===f.clientCode; }); return c || null; }
+function creationFicheDepotHtml(f){
+  var rec = lignesDepotDe(f, 'reception'), ram = lignesDepotDe(f, 'ramasse'), cl = clientDepotDeFiche(f);
+  if(!rec.length && !ram.length) return '';
+  var h = '<div class="fr-creer" style="margin-top:10px;padding:10px;border:1px solid var(--line-strong);border-radius:10px;background:#f9f8f3;"><div class="hint" style="font-weight:600;margin-bottom:6px;">À créer en même temps — client : <strong>'+escapeHtml(cl ? cl.nom : (f.clientNom || f.clientCode || '?'))+'</strong>'+(cl ? '' : ' <span style="color:var(--danger);">(client introuvable dans la base : il sera créé à son nom)</span>')+'</div>';
+  if(rec.length){
+    h += '<label style="display:flex;gap:8px;align-items:flex-start;font-weight:600;margin:4px 0;"><input type="checkbox" class="fr-dep-chk-rec" checked style="width:18px;height:18px;margin-top:2px;"> <span>'+rec.length+' CDE en attente de réception (ST 05)</span></label>'+
+      '<div class="hint" style="margin:0 0 6px 26px;">Une commande par réception annoncée, avec sa nature, la semaine prévue et le n° de commande. Fournisseur facultatif : complète-le si tu le connais.</div>'+
+      rec.map(function(l, i){ return '<div style="margin:0 0 6px 26px;"><div class="sub">'+(i+1)+'. '+escapeHtml([l.nature, l.numeroCommande ? 'commande '+l.numeroCommande : '', semaineDepotLib(l.semaine)].filter(Boolean).join(' — '))+'</div>'+
+        '<input type="text" class="fr-dep-fourn" data-i="'+i+'" maxlength="80" value="'+escapeHtml(l.fournisseur||'')+'" placeholder="Fournisseur (facultatif)" style="width:calc(100% - 26px);padding:8px;border:1px solid var(--line-strong);border-radius:8px;"></div>'; }).join('');
+  }
+  if(ram.length){
+    h += '<label style="display:flex;gap:8px;align-items:flex-start;font-weight:600;margin:10px 0 4px;"><input type="checkbox" class="fr-dep-chk-ram" checked style="width:18px;height:18px;margin-top:2px;"> <span>'+ram.length+' enlèvement(s) retour dépôt (ST 08)</span></label>'+
+      '<div class="hint" style="margin:0 0 6px 26px;">Une collecte « retour au dépôt » par ramasse (Gestion Livraisons › Collecte marchandise) et sa CDE à ramasser ; elle passe « à ranger » quand le magasinier valide « À Quai ».</div>'+
+      ram.map(function(l, i){ return '<div class="sub" style="margin-left:26px;">'+(i+1)+'. '+escapeHtml([l.fournisseur, l.adresse, l.nature, l.numeroCommande ? 'commande '+l.numeroCommande : '', semaineDepotLib(l.semaine) ? 'dispo. '+semaineDepotLib(l.semaine) : ''].filter(Boolean).join(' — '))+'</div>'; }).join('')+
+      '<div class="hint" style="margin:4px 0 0 26px;">Une autorisation d\'enlèvement (PDF) est générée et archivée pour chaque ramasse.</div>';
+  }
+  return h + '</div>';
+}
+// infos communes portées par chaque commande créée depuis la fiche (nature et accès pour la taxation à l'entrée)
+function donneesCdeDepot(f, cm, l, client, clientMatch, fournisseur){
+  var d = { date:'', weekNumber:'', client:client, clientCode:clientMatch ? clientMatch.code : '', fournisseur:fournisseur||'', transporteur:'',
+    contremarque:cm.nom||'', contremarqueId:cm.id||'', nrecep:('Fiche '+f.numero+(l.numeroCommande ? ' · cde '+l.numeroCommande : '')+(f.dateImperative ? ' · date impérative '+autFr(f.dateImperative) : '')).slice(0, 120),
+    poids:'0', colis:'0', palettes:'', vrac:'', support:'', emplacement:'', origineFiche:f.numero, nature:natureCodeDepot(l.nature) };
+  var m = /^\d{4}-S(\d{2})$/.exec(l.semaine || ''); if(m) d.weekNumber = String(+m[1]);
+  if(l.numeroCommande) d.numeroCommandeFournisseur = l.numeroCommande;
+  if(f.dateImperative){ d.dateImperative = f.dateImperative; if(f.dateImperativeMotif) d.dateImperativeMotif = f.dateImperativeMotif; }
+  if(f.etage != null) d.etageLivraison = f.etage;
+  if(typeof f.ascenseur === 'boolean') d.ascenseurLivraison = f.ascenseur;
+  return d;
+}
+async function clientPourFicheDepot(f){
+  var cl = clientDepotDeFiche(f); if(cl) return { nom:cl.nom, match:cl };
+  var nom = f.clientNom || f.enseigne || 'Client à préciser'; await ensureBaseEntry('client', nom);
+  return { nom:nom, match:(state.base.clients||[]).find(function(c){ return String(c.nom||'').toLowerCase()===nom.toLowerCase(); }) || null };
+}
+async function creerCdeDepotDepuisFiche(f, cm, l, fournisseur, cli){
+  if(fournisseur) await ensureBaseEntry('fournisseur', fournisseur);
+  var labelNumber = await nextLabelNumber(), id = Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  var d = donneesCdeDepot(f, cm, l, cli.nom, cli.match, fournisseur); d.labelNumber = labelNumber;
+  var record = { id:id, savedAt:new Date().toISOString(), data:d };
+  await saveReceptionRecord(id, record);
+  state.historyIndex.unshift(recordToIndexEntry(record));
+  return labelNumber;
+}
+// ramasse : collecte « retour au dépôt » (même structure que Gestion Livraisons) + CDE à ramasser (sans date de réception → ST 08)
+async function creerRamasseDepotDepuisFiche(f, cm, l, k, cli){
+  var col = collectesCol(); if(!col) throw { code:'connexion' };
+  if(l.fournisseur) await ensureBaseEntry('fournisseur', l.fournisseur);
+  var numero = await nextCollecteNumeroDepot(), adr = decouperAdresse(l.adresse), now = new Date().toISOString();
+  var dispo = lundiSemaineDepot(l.semaine); if(!dispo || dispo < now.slice(0, 10)) dispo = now.slice(0, 10);
+  var e = { fournisseur:l.fournisseur, adresse:l.adresse, numeroCommande:l.numeroCommande||'', dateDisponibilite:dispo, autNumero:'AE-'+f.numero+'-R'+k, autEmisLe:now, autValideJusquau:autPlusJours(dispo, AUTORISATION_VALIDITE_JOURS) };
+  var labelNumber = await nextLabelNumber(), id = Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  var d = donneesCdeDepot(f, cm, l, cli.nom, cli.match, l.fournisseur); d.labelNumber = labelNumber; d.origineCollecte = numero;
+  var desc = 'Fiche '+f.numero+' — '+(l.nature||'')+(l.numeroCommande ? ' — cde '+l.numeroCommande : '')+' — pour '+((cm.nom||'')+' '+(cm.prenom||'')).trim();
+  var collecte = { numero:numero, sourceType:'occasionnel', sourceNom:l.fournisseur, sourceAdresse:{ adresse1:adr.adresse1, adresse2:'', cp:adr.cp, ville:adr.ville, tel1:'', tel2:'' },
+    sourceDepotCode:'', sourcePartenaireId:'', sourceClientCode:cli.match ? cli.match.code : '', destination:'retour_depot', poidsEstime:0, colisEstime:0, descriptionMarchandise:desc.slice(0, 300),
+    dateCollecte:'', creneauCollecte:'', depotCode:state.currentAgencyCode||'', createdAt:now, resultBlNumero:'', resultReceptionLabel:labelNumber, origineFiche:f.numero,
+    numeroCommande:l.numeroCommande||'', disponibleLe:dispo, autorisation:{ numero:e.autNumero, emisLe:e.autEmisLe, valideJusquau:e.autValideJusquau, docId:'', envoyeLe:'' } };
+  var record = { id:id, savedAt:now, data:d };
+  await saveReceptionRecord(id, record);
+  state.historyIndex.unshift(recordToIndexEntry(record));
+  try{ collecte.autorisation.docId = await archiverAutorisation(f, cm, e, collecte) || ''; }catch(err){ console.error('autorisation ramasse', err); }
+  await col.doc(numero).set(collecte);
+  return { collecte:numero, labelNumber:labelNumber, aut:{ collecte:numero, docId:collecte.autorisation.docId, autNumero:e.autNumero, fournisseur:l.fournisseur, commande:l.numeroCommande||'—', dispo:dispo } };
+}
+async function creerDepuisFicheDepot(f, cm, panel){
+  var res = { enlevementsCrees:[], cdeAttenteCrees:[], autorisations:[], erreurs:[] };
+  var chkRec = panel.querySelector('.fr-dep-chk-rec'), chkRam = panel.querySelector('.fr-dep-chk-ram');
+  if(!(chkRec && chkRec.checked) && !(chkRam && chkRam.checked)) return res;
+  var cli = await clientPourFicheDepot(f);
+  if(chkRec && chkRec.checked){
+    var rec = lignesDepotDe(f, 'reception'), fourn = {};
+    panel.querySelectorAll('.fr-dep-fourn').forEach(function(x){ fourn[x.getAttribute('data-i')] = x.value.trim(); });
+    for(var i = 0; i < rec.length; i++){
+      try{ res.cdeAttenteCrees.push(await creerCdeDepotDepuisFiche(f, cm, rec[i], (fourn[i] !== undefined ? fourn[i] : rec[i].fournisseur) || '', cli)); }
+      catch(e){ console.error('CDE fiche dépôt', e); res.erreurs.push('réception '+(i+1)+' ('+((e && e.code)||'erreur')+')'); }
+    }
+  }
+  if(chkRam && chkRam.checked){
+    var ram = lignesDepotDe(f, 'ramasse');
+    for(var j = 0; j < ram.length; j++){
+      try{
+        var r = await creerRamasseDepotDepuisFiche(f, cm, ram[j], j+1, cli);
+        res.enlevementsCrees.push(r.collecte); res.autorisations.push(r.aut);
+        if(!r.aut.docId) res.erreurs.push('autorisation de la ramasse '+(j+1)+' non archivée (générateur de PDF indisponible ?)');
+      }catch(e){ console.error('ramasse fiche dépôt', e); res.erreurs.push('ramasse '+(j+1)+' ('+((e && e.code)||'erreur')+')'); }
+    }
+  }
+  if(res.cdeAttenteCrees.length || res.enlevementsCrees.length){ await saveBase(); await saveHistoryIndex(); refreshDatalists(); renderPendingList(); renderHistory(); renderToRangeList(); }
   return res;
 }
 
@@ -15912,7 +16019,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0184';
+var APP_VERSION = '2026.0185';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
