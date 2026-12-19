@@ -944,6 +944,11 @@
       <p class="hint" style="margin:0 0 10px;">Clients de STLS = <strong>donneurs d'ordre</strong> (magasins, enseignes, dont <strong>Ma Maison Plaisir by STLS</strong>) : ils ont un tarif et sont facturés. Leurs propres clients, chez qui on livre, sont des <strong>contremarques</strong>.</p>
       <div class="base-list" id="listClients"></div>
       <div class="addrow">
+        <input type="text" id="add-client-siret" inputmode="numeric" maxlength="17" placeholder="SIRET du client pro (14 chiffres)">
+        <button class="btn ghost" id="add-client-siret-btn" style="width:auto;" title="Remplit le nom et la fiche depuis l'annuaire des entreprises">🔎 Rechercher</button>
+      </div>
+      <div id="add-client-siret-info" style="margin:6px 0;"></div>
+      <div class="addrow">
         <input type="text" id="add-client-nom" placeholder="Nouveau client">
         <button class="btn primary" id="add-client-btn" style="width:auto;">Ajouter</button>
       </div>
@@ -980,6 +985,13 @@
           <label for="cli-nomEntreprise">Nom enseigne</label>
           <input type="text" id="cli-nomEntreprise">
         </div>
+      </div>
+      <div style="margin:10px 0 4px;padding:10px;border:1px dashed var(--line-strong);border-radius:10px;">
+        <div style="font-weight:700;font-size:14px;margin-bottom:6px;">🔎 Remplir depuis le SIRET (client pro)</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;"><input type="text" id="cli-siret-q" inputmode="numeric" maxlength="17" placeholder="SIRET (14 chiffres) — vide = celui de la fiche" style="flex:1;min-width:200px;">
+        <button type="button" class="btn primary" id="cli-siret-btn" style="width:auto;">Rechercher</button></div>
+        <div class="hint" style="margin:4px 0 0;">Raison sociale, adresse, SIREN et n° de TVA repris de l'annuaire public des entreprises (INSEE).</div>
+        <div id="cli-siret-info" style="margin-top:6px;"></div>
       </div>
       <h2 style="margin-top:16px;font-size:15px;">Adresse et contact du site</h2>
       <div id="cli-profile-fields"></div>
@@ -5357,6 +5369,7 @@ function populateClientFicheSelect(){
 
 document.getElementById('clientFicheSelect').addEventListener('change', function(){
   var idx = this.value;
+  var sq = document.getElementById('cli-siret-q'), si = document.getElementById('cli-siret-info'); if(sq) sq.value = ''; if(si) si.innerHTML = '';
   var msg = document.getElementById('clientFicheMsg');
   msg.textContent = '';
   if(idx===''){
@@ -14183,6 +14196,101 @@ document.getElementById('add-client-nom').addEventListener('input', function(e){
   e.target.value = e.target.value.toUpperCase();
   try{ e.target.setSelectionRange(pos, pos); }catch(err){}
 });
+// ---------- Clients pro : recherche d'une entreprise par son SIRET (ou SIREN) dans l'annuaire public des entreprises (recherche-entreprises.api.gouv.fr, gratuit, sans clé) ----------
+function siretChiffres(t){ return String(t||'').replace(/\D/g, ''); }
+function siretLuhn(n){ var s = 0; for(var i = 0; i < n.length; i++){ var d = +n[n.length-1-i]; if(i % 2){ d *= 2; if(d > 9) d -= 9; } s += d; } return s % 10 === 0; }
+function tvaDepuisSiren(siren){ var n = parseInt(siren, 10); if(!(n > 0)) return ''; var k = (12 + 3 * (n % 97)) % 97; return 'FR'+String(k).padStart(2, '0')+siren; }
+function siretCasse(t){ return String(t||'').toLowerCase().replace(/(^|[\s\-'’])([a-zà-ÿ])/g, function(m, a, b){ return a+b.toUpperCase(); }); }
+async function rechercherSiret(saisie){
+  var q = siretChiffres(saisie);
+  if(q.length !== 14 && q.length !== 9) return { ok:false, erreur:'Saisis un SIRET à 14 chiffres (ou un SIREN à 9 chiffres).' };
+  if(q.length === 14 && !siretLuhn(q) && q.slice(0, 9) !== '356000000') return { ok:false, erreur:'Ce SIRET n\'est pas valide (clé de contrôle fausse) : vérifie les 14 chiffres.' };
+  var ctl = ('AbortController' in window) ? new AbortController() : null, tm = setTimeout(function(){ if(ctl) ctl.abort(); }, 12000), js;
+  try{
+    var r = await fetch('https://recherche-entreprises.api.gouv.fr/search?q='+q+'&page=1&per_page=1', { signal: ctl ? ctl.signal : undefined, headers:{ 'Accept':'application/json' } });
+    if(r.status === 429) return { ok:false, erreur:'Annuaire des entreprises saturé : réessaie dans quelques secondes.' };
+    if(!r.ok) return { ok:false, erreur:'Annuaire des entreprises indisponible (erreur '+r.status+').' };
+    js = await r.json();
+  }catch(e){ return { ok:false, erreur: (e && e.name === 'AbortError') ? 'L\'annuaire des entreprises ne répond pas : réessaie.' : 'Annuaire des entreprises inaccessible (connexion internet ?).' }; }
+  finally{ clearTimeout(tm); }
+  var u = js && js.results && js.results[0];
+  if(!u || (q.length === 9 ? u.siren !== q : String(u.siren) !== q.slice(0, 9))) return { ok:false, erreur:'Aucune entreprise trouvée pour ce numéro.' };
+  var et = (u.matching_etablissements || []).find(function(e){ return e.siret === q; }) || (q.length === 14 && u.siege && u.siege.siret === q ? u.siege : null) || (q.length === 9 ? u.siege : null);
+  if(!et) return { ok:false, erreur:'L\'entreprise '+(u.nom_complet||u.siren)+' existe, mais ce SIRET (établissement) est introuvable : vérifie les 5 derniers chiffres.' };
+  var TV = { AV:'AVENUE', BD:'BOULEVARD', CHE:'CHEMIN', CHEM:'CHEMIN', RTE:'ROUTE', IMP:'IMPASSE', ALL:'ALLEE', PL:'PLACE', QUA:'QUARTIER', QUAI:'QUAI', LOT:'LOTISSEMENT', TRA:'TRAVERSE', CRS:'COURS', SQ:'SQUARE', FG:'FAUBOURG', HAM:'HAMEAU', LD:'LIEU-DIT', RES:'RESIDENCE', PRO:'PROMENADE', MTE:'MONTEE', PAS:'PASSAGE', SEN:'SENTIER', CTRE:'CENTRE', ZA:'ZA', ZI:'ZI', ZAC:'ZAC' };
+  var voie = [et.numero_voie, et.indice_repetition, et.type_voie ? (TV[String(et.type_voie).toUpperCase()] || et.type_voie) : '', et.libelle_voie].filter(Boolean).join(' ').trim();
+  if(!voie && et.adresse) voie = String(et.adresse).replace(new RegExp('\\s*'+(et.code_postal||'#')+'.*$'), '').trim();
+  var ens = (et.liste_enseignes && et.liste_enseignes[0]) || (u.siege && u.siege.liste_enseignes && u.siege.liste_enseignes[0]) || '';
+  var cp = et.code_postal || '';
+  return { ok:true, e:{
+    siret: et.siret || (u.siege && u.siege.siret) || '', siren: u.siren, tva: tvaDepuisSiren(u.siren),
+    raisonSociale: u.nom_raison_sociale || u.nom_complet || '', nomComplet: u.nom_complet || '', enseigne: ens,
+    adresse1: voie.toUpperCase(), adresse2: (et.complement_adresse || '').toUpperCase(), cp: cp,
+    departement: cp ? (cp.slice(0, 2) === '97' ? cp.slice(0, 3) : cp.slice(0, 2)) : (et.departement || ''), ville: (et.libelle_commune || '').toUpperCase(),
+    ape: et.activite_principale || u.activite_principale || '', ferme: (et.etat_administratif || u.etat_administratif) === 'F' || (et.etat_administratif || u.etat_administratif) === 'C',
+    siege: !!et.est_siege, creation: et.date_creation || u.date_creation || ''
+  } };
+}
+function siretResumeHtml(e){
+  return '<div style="font-weight:700;">'+escapeHtml(e.raisonSociale)+(e.enseigne ? ' <span style="font-weight:400;">— enseigne '+escapeHtml(e.enseigne)+'</span>' : '')+'</div>'+
+    '<div>'+escapeHtml([e.adresse1, e.adresse2].filter(Boolean).join(', '))+' — '+escapeHtml(e.cp+' '+e.ville)+'</div>'+
+    '<div class="hint" style="margin:2px 0 0;">SIRET '+escapeHtml(e.siret)+(e.siege ? ' (siège)' : ' (établissement secondaire)')+' · SIREN '+escapeHtml(e.siren)+' · TVA '+escapeHtml(e.tva)+(e.ape ? ' · APE '+escapeHtml(e.ape) : '')+'</div>'+
+    (e.ferme ? '<div style="color:#c0392b;font-weight:700;margin-top:3px;">⚠ Établissement fermé selon l\'annuaire des entreprises</div>' : '');
+}
+function clientParSiret(siret, sauf){ return siret ? (state.base.clients || []).find(function(c){ return c !== sauf && siretChiffres(c.siret) === siret; }) || null : null; }
+
+// --- ajout d'un client : SIRET facultatif, qui remplit le nom et complète la fiche à la création ---
+var siretAjout = null;
+document.getElementById('add-client-siret-btn').addEventListener('click', async function(){
+  var b = this, info = document.getElementById('add-client-siret-info');
+  b.disabled = true; info.innerHTML = '<span class="hint">Recherche dans l\'annuaire des entreprises…</span>'; siretAjout = null;
+  var r = await rechercherSiret(document.getElementById('add-client-siret').value); b.disabled = false;
+  if(!r.ok){ info.innerHTML = '<span style="color:var(--danger);font-weight:600;">⚠ '+escapeHtml(r.erreur)+'</span>'; return; }
+  var dbl = clientParSiret(r.e.siret);
+  siretAjout = r.e;
+  document.getElementById('add-client-nom').value = r.e.raisonSociale;
+  info.innerHTML = '<div style="padding:8px 10px;border:1px solid var(--line-strong);border-radius:9px;background:#f7fbf8;font-size:13px;">'+siretResumeHtml(r.e)+
+    (dbl ? '<div style="color:#c0392b;font-weight:700;margin-top:4px;">⚠ Ce SIRET est déjà celui du client '+escapeHtml(dbl.nom)+' ('+escapeHtml(dbl.code)+').</div>' : '<div class="hint" style="margin:4px 0 0;">Vérifie le nom proposé puis clique sur « Ajouter » : adresse, SIRET, SIREN et TVA seront repris dans sa fiche.</div>')+'</div>';
+});
+function siretAjoutAppliquer(c){
+  var e = siretAjout, q = siretChiffres(document.getElementById('add-client-siret').value);
+  if(!e || !(q === e.siret || q === e.siren)) return;   // le SIRET a été changé après la recherche : on ne reprend rien
+  c.siret = e.siret; c.siren = e.siren; c.tva = e.tva; if(e.enseigne && !c.nomEntreprise) c.nomEntreprise = e.enseigne;
+  ['adresse1', 'adresse2', 'cp', 'ville', 'departement'].forEach(function(k){ if(e[k] && !c[k]) c[k] = e[k]; });
+  if(!c.pays) c.pays = 'FR-France';
+  c.siretMaj = new Date().toISOString().slice(0, 10);
+}
+
+// --- fiche client détaillée : remplir / mettre à jour depuis le SIRET ---
+var siretFiche = null;
+document.getElementById('cli-siret-btn').addEventListener('click', async function(){
+  var b = this, info = document.getElementById('cli-siret-info'), sel = document.getElementById('clientFicheSelect');
+  if(sel.value === ''){ info.innerHTML = '<span style="color:var(--danger);font-weight:600;">Choisis d\'abord un client.</span>'; return; }
+  var saisie = document.getElementById('cli-siret-q').value || document.getElementById('cli-siret').value;
+  b.disabled = true; info.innerHTML = '<span class="hint">Recherche dans l\'annuaire des entreprises…</span>'; siretFiche = null;
+  var r = await rechercherSiret(saisie); b.disabled = false;
+  if(!r.ok){ info.innerHTML = '<span style="color:var(--danger);font-weight:600;">⚠ '+escapeHtml(r.erreur)+'</span>'; return; }
+  siretFiche = r.e;
+  var c = state.base.clients[parseInt(sel.value, 10)], dbl = clientParSiret(r.e.siret, c);
+  info.innerHTML = '<div style="padding:8px 10px;border:1px solid var(--line-strong);border-radius:9px;background:#f7fbf8;font-size:13px;">'+siretResumeHtml(r.e)+
+    (dbl ? '<div style="color:#c0392b;font-weight:700;margin-top:4px;">⚠ Ce SIRET est déjà celui du client '+escapeHtml(dbl.nom)+' ('+escapeHtml(dbl.code)+').</div>' : '')+
+    '<div class="btn-row" style="margin-top:8px;gap:8px;flex-wrap:wrap;"><button type="button" class="btn primary" id="cli-siret-appliquer" style="width:auto;">Reprendre dans la fiche</button>'+
+    '<label style="display:flex;align-items:center;gap:6px;font-weight:400;font-size:12.5px;margin:0;"><input type="checkbox" id="cli-siret-adresse" checked style="width:16px;height:16px;"> remplacer aussi l\'adresse du site</label></div></div>';
+});
+document.getElementById('cli-siret-info').addEventListener('click', function(ev){
+  if(!ev.target.closest('#cli-siret-appliquer') || !siretFiche) return;
+  var e = siretFiche, mod = document.getElementById('btnCliModifier');
+  if(document.getElementById('cli-siret').disabled && mod) mod.click();   // fiche en lecture seule : passe en modification
+  var set = function(id, v){ var el = document.getElementById(id); if(el && v != null && v !== ''){ el.value = v; el.dispatchEvent(new Event('input', { bubbles:true })); } };
+  set('cli-siret', e.siret); set('cli-siren', e.siren); set('cli-tva', e.tva);
+  if(!document.getElementById('cli-nomEntreprise').value.trim()) set('cli-nomEntreprise', e.enseigne || e.nomComplet);
+  if(document.getElementById('cli-siret-adresse').checked){
+    set('cli-adresse1', e.adresse1); document.getElementById('cli-adresse2').value = e.adresse2 || '';
+    set('cli-departement', e.departement); set('cli-cp', e.cp); set('cli-ville', e.ville);
+    if(!document.getElementById('cli-pays').value.trim()) set('cli-pays', 'FR-France');
+  }
+  document.getElementById('cli-siret-info').innerHTML = '<span style="color:var(--accent);font-weight:600;">✓ Informations reprises : vérifie-les puis enregistre la fiche.</span>';
+});
 document.getElementById('add-client-btn').addEventListener('click', async function(){
   var nomInput = document.getElementById('add-client-nom');
   var emailInput = document.getElementById('add-client-email');
@@ -14191,13 +14299,16 @@ document.getElementById('add-client-btn').addEventListener('click', async functi
   var exists = state.base.clients.find(function(c){ return c.nom.toLowerCase() === nom.toLowerCase(); });
   if(!exists){
     var code = nextCode(state.base.clients, 'CL', 'code');
-    state.base.clients.push({ code: code, nom: nom, email: emailInput.value.trim() || currentAgencyEmail() });
+    var nouveau = { code: code, nom: nom, email: emailInput.value.trim() || currentAgencyEmail() };
+    try{ siretAjoutAppliquer(nouveau); }catch(e){ console.error('SIRET', e); }
+    state.base.clients.push(nouveau);
   } else if(emailInput.value.trim()){
     exists.email = emailInput.value.trim();
   }
   await saveBase();
   nomInput.value = '';
   emailInput.value = '';
+  document.getElementById('add-client-siret').value = ''; document.getElementById('add-client-siret-info').innerHTML = ''; siretAjout = null;
   renderBaseLists();
   refreshDatalists();
   banner('Ajouté à la base');
@@ -16214,7 +16325,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0192';
+var APP_VERSION = '2026.0193';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
