@@ -1761,7 +1761,7 @@
     </div>
     </div>
     <div class="submodule-content" id="sub-parametres-tournees" style="display:none;">
-    <div class="card">
+    <div class="card" id="demarrageParamCard">
       <h2>⏱ Démarrage des tournées</h2>
       <p class="hint" style="margin:0 0 10px;">Quand le chauffeur active sa tournée, l'heure réelle est comparée à l'heure de départ prévue sur la tournée. Un retard au-delà du seuil ou une avance ajoute une ligne visible dans Livraisons (suivi des tournées et tournées planifiées).</p>
       <div id="demarrageParamCorps"><div class="hint">Chargement…</div></div>
@@ -9978,10 +9978,14 @@ function showTourneeForm(title){
   document.getElementById('tourneeFormCard').style.display = 'block';
   document.getElementById('tourneeFormTitle').textContent = title;
   document.getElementById('tourneeFormMsg').textContent = '';
+  // le formulaire s'affiche seul : la carte « Démarrage des tournées » (au-dessus) est masquée pendant la saisie, et on remonte au formulaire
+  var dm = document.getElementById('demarrageParamCard'); if(dm) dm.style.display = 'none';
+  try{ document.getElementById('tourneeFormCard').scrollIntoView({ block:'start' }); }catch(e){ window.scrollTo(0, 0); }
 }
 function showTourneesList(){
   document.getElementById('tourneeFormCard').style.display = 'none';
   document.getElementById('tourneesListCard').style.display = 'block';
+  var dm = document.getElementById('demarrageParamCard'); if(dm) dm.style.display = '';
   var hint = document.getElementById('tourneesConnHint');
   if(!fsReady() || !tourneesColRef){
     hint.textContent = '⚠ Pas de connexion à la base de données en ce moment — les tournées créées ou modifiées ici ne seront pas conservées après rechargement de la page.';
@@ -16185,7 +16189,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0190';
+var APP_VERSION = '2026.0191';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
