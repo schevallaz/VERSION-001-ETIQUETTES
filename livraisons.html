@@ -299,16 +299,36 @@
 
   <!-- ===== TAB: TOURNÉES (BL disponibles pour tournée) ===== -->
   <section id="tab-tournees" style="display:none;">
+    <div id="tourTuiles" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin-bottom:14px;">
+      <button type="button" class="tour-tuile" data-vue="suivi"><span class="ic">📡</span><span class="tt">Suivi des tournées</span><span class="nb" id="tvNb-suivi"></span><span class="st">Envoi, en cours, retours à valider</span></button>
+      <button type="button" class="tour-tuile" data-vue="derog"><span class="ic">🔓</span><span class="tt">Dérogations en tournée</span><span class="nb" id="tvNb-derog"></span><span class="st">Demandes des chauffeurs bloqués</span></button>
+      <button type="button" class="tour-tuile" data-vue="dispo"><span class="ic">🚛</span><span class="tt">BL disponibles pour tournée</span><span class="nb" id="tvNb-dispo"></span><span class="st">Sélection et construction d'une tournée</span></button>
+      <button type="button" class="tour-tuile" data-vue="planif"><span class="ic">🗓️</span><span class="tt">Tournées planifiées</span><span class="nb" id="tvNb-planif"></span><span class="st">Tournées datées et leurs BL</span></button>
+    </div>
+    <style>
+      .tour-tuile{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:12px 14px;border:1px solid var(--line-strong);border-radius:12px;background:#fff;cursor:pointer;font-family:inherit;position:relative;min-height:86px;}
+      .tour-tuile .ic{font-size:22px;line-height:1;}
+      .tour-tuile .tt{font-weight:700;font-size:14.5px;color:var(--ink);margin-top:4px;}
+      .tour-tuile .st{font-size:12px;color:var(--ink-soft);}
+      .tour-tuile .nb{position:absolute;top:10px;right:12px;font-weight:700;font-size:13px;color:var(--ink-soft);}
+      .tour-tuile .nb.alerte{background:#c0392b;color:#fff;border-radius:10px;padding:1px 8px;}
+      .tour-tuile.active{border:2px solid var(--accent);background:#f1faf6;padding:11px 13px;}
+    </style>
+    <div class="tour-vue" data-vue="suivi">
     <div class="card">
       <h2>📡 Suivi des tournées</h2>
       <p class="hint" style="margin:0 0 10px;">Ce que les chauffeurs font sur leur téléphone remonte ici en direct : arrivée, photos, signatures, livraison validée ou échec. Les BL ne changent de statut qu'à la validation du retour.</p>
       <div id="suiviCorps"></div>
     </div>
+    </div>
+    <div class="tour-vue" data-vue="derog">
     <div class="card">
       <h2>🔓 Dérogations en tournée <span class="liv-badge" id="derogNb" style="display:none;background:#c0392b;"></span></h2>
       <p class="hint" style="margin:0 0 10px;">Un chauffeur bloqué (port retour sans reprise, chargement incomplet…) le signale depuis son lien. Tu décides et génères un code à usage unique, lié au BL, au type de dérogation et à la tournée du jour, que tu lui dictes.</p>
       <div id="derogCorps"></div>
     </div>
+    </div>
+    <div class="tour-vue" data-vue="dispo">
     <div class="card">
       <h2>🚛 BL disponibles pour tournée <span id="tourAvailCount" style="font-weight:400;color:var(--ink-soft);"></span></h2>
       <p class="hint" style="margin:0 0 12px;">Un BL n'est disponible que s'il est complet, avec RDV pris (sauf livraison impérative), validé par l'exploitant, non affecté, et compatible avec au moins une tournée. La compatibilité seule ne suffit jamais. Coche des BL éligibles puis « Construire une tournée » : chaque BL est contrôlé avant d'y entrer.</p>
@@ -343,7 +363,9 @@
       <div class="btn-row" style="margin-top:12px;"><button class="btn accent" id="tbCreate" style="width:100%;">CRÉER LA TOURNÉE</button></div>
       <div class="btn-row"><button class="btn ghost" id="tbCancel" style="width:100%;">Annuler</button></div>
     </div>
+    </div>
 
+    <div class="tour-vue" data-vue="planif">
     <div class="card" id="tourPlannedCard">
       <h2>🗓️ Tournées planifiées <span id="tourPlannedCount" style="font-weight:400;color:var(--ink-soft);"></span></h2>
       <p class="hint" style="margin:0 0 12px;">Tournées réellement planifiées (tournée type + date) avec leurs BL. Un BL peut être retiré tant que la tournée n'est pas validée : il redevient disponible.</p>
@@ -370,6 +392,7 @@
         <div class="btn-row" style="margin-top:8px;"><button class="btn ghost" id="planSupprSel" style="width:100%;color:#c0392b;border-color:#c0392b;" disabled>🗑 Supprimer les tournées cochées (0)</button></div>
       </div>
       <div id="tourPlannedList"></div>
+    </div>
     </div>
 
     <div class="card" id="frCard" style="display:none;"></div>
@@ -638,7 +661,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0095';
+var APP_VERSION = '2026.0096';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -2664,6 +2687,7 @@ document.addEventListener('click', function(ev){
     planScope = { mode: 'periode', du: inst.date, au: inst.date };
     try{ localStorage.setItem('stls-livr-planscope', JSON.stringify(planScope)); }catch(e){}
     renderTourneesPlanifiees();
+    tourVue('planif');
     var c = document.getElementById('plcard-'+inst.id); if(c){ c.scrollIntoView({ behavior: 'smooth', block: 'start' }); c.style.boxShadow = '0 0 0 3px var(--accent)'; setTimeout(function(){ c.style.boxShadow = ''; }, 2500); }
     return;
   }
@@ -5214,6 +5238,7 @@ function openTourBuild(){
   var sel = selectedBons();
   if(!sel.length){ banner('Sélectionne au moins un BL éligible'); return; }
   tourBuildOpen = true;
+  tourVue('dispo');
   document.getElementById('tourBuildCard').style.display = 'block';
   var targets = tbTargets(sel);
   var selEl = document.getElementById('tbTournee');
@@ -5299,6 +5324,7 @@ document.getElementById('tbCreate').addEventListener('click', async function(){
   tourSelection = {};
   closeTourBuild();
   refreshAllBonLists();
+  tourVue('planif');
   document.getElementById('tourPlannedCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
 
@@ -7755,6 +7781,27 @@ async function frEnregistrer(btn){
   }catch(e){ console.error('feuille de route', e); msg.style.color = '#c0392b'; msg.textContent = '⚠ Enregistrement impossible ('+((e && e.code)||'erreur')+')'; }
   btn.disabled = false;
 }
+// ---------- onglet Tournées : sous-menus en tuiles (une partie affichée à la fois) ----------
+var tourVueCourante = 'suivi';
+try{ var tvm = localStorage.getItem('stls-livr-tourvue'); if(['suivi','derog','dispo','planif'].indexOf(tvm) >= 0) tourVueCourante = tvm; }catch(e){}
+function tourVue(v){
+  if(v) tourVueCourante = v;
+  try{ localStorage.setItem('stls-livr-tourvue', tourVueCourante); }catch(e){}
+  Array.prototype.forEach.call(document.querySelectorAll('#tab-tournees .tour-vue'), function(el){ el.style.display = el.getAttribute('data-vue') === tourVueCourante ? '' : 'none'; });
+  Array.prototype.forEach.call(document.querySelectorAll('#tourTuiles .tour-tuile'), function(b){ b.classList.toggle('active', b.getAttribute('data-vue') === tourVueCourante); });
+}
+function tourTuilesMaj(){
+  var nb = function(id){ var e = document.getElementById(id); return e && e.style.display !== 'none' ? String(e.textContent||'').replace(/[()]/g, '').trim() : ''; };
+  var put = function(v, t, alerte){ var e = document.getElementById('tvNb-'+v); if(!e) return; e.textContent = t; e.classList.toggle('alerte', !!(alerte && t && t !== '0')); };
+  put('derog', nb('derogNb'), true); put('dispo', nb('tourAvailCount')); put('planif', nb('tourPlannedCount'));
+  var n = 0; try{ n = suiviInstances().length; }catch(e){}
+  put('suivi', n ? String(n) : '');
+}
+document.getElementById('tourTuiles').addEventListener('click', function(ev){ var b = ev.target.closest('.tour-tuile'); if(b) tourVue(b.getAttribute('data-vue')); });
+['derogNb', 'tourAvailCount', 'tourPlannedCount', 'suiviCorps'].forEach(function(id){
+  var e = document.getElementById(id); if(e && window.MutationObserver) new MutationObserver(function(){ tourTuilesMaj(); }).observe(e, { childList:true, characterData:true, subtree:id !== 'suiviCorps', attributes:true, attributeFilter:['style'] });
+});
+tourVue(); tourTuilesMaj();
 document.getElementById('frCard').addEventListener('click', function(ev){
   if(!FR) return;
   var t = ev.target, ret = t.closest('.fr-retirer');
