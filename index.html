@@ -12776,17 +12776,42 @@ function renderFichesWeb(){
     return '<div class="hist-item"><div class="hd"><span class="nom">'+(f.nature ? '<span style="color:var(--accent);">'+escapeHtml(String(f.nature).toUpperCase())+'</span> — ' : '')+escapeHtml((f.nom||'')+' '+(f.prenom||''))+'</span><span class="date">'+escapeHtml(dateHeureCourte(f.createdAt))+'</span></div>'+
       '<div class="sub">'+escapeHtml(f.numero||'')+' · '+escapeHtml((f.cp||'')+' '+(f.ville||''))+(f.clientNom ? ' · via le lien de <strong>'+escapeHtml(f.clientNom)+'</strong>' : ' · lien général')+(f.modeleBase==='depot' ? ' · 📦 Dépôt, '+nb+' ligne'+(nb > 1 ? 's' : '') : '')+'</div>'+
       (f.dateImperative ? '<div class="sub">Date impérative : <strong>'+escapeHtml(dateCourte(f.dateImperative))+'</strong>'+(f.alerteDateImperative ? ' <span style="color:#c0392b;font-weight:700;">⚠ incohérente avec une semaine prévue</span>' : '')+'</div>' : '')+
-      (f.tarifHT != null ? '<div class="sub">Tarif annoncé : '+escapeHtml(fmtE(f.tarifHT))+' HT'+(f.tarifIncomplet ? ' (incomplet)' : '')+'</div>' : '')+'</div>';
+      (f.tarifHT != null ? '<div class="sub">Tarif annoncé : '+escapeHtml(fmtE(f.tarifHT))+' HT'+(f.tarifIncomplet ? ' (incomplet)' : '')+'</div>' : '')+
+      (state.isAdmin ? '<div style="margin-top:6px;"><button type="button" class="btn ghost fw-suppr-fiche" data-num="'+escapeHtml(f.numero||'')+'" style="width:auto;padding:4px 10px;font-size:12.5px;color:#c0392b;border-color:#e3b3ad;">🗑 Supprimer</button></div>' : '')+'</div>';
   };
   var ligneCde = function(h){
     var st = statutCommande(h);
     return '<div class="sub" style="padding:5px 0;border-top:1px solid var(--line);"><strong>'+escapeHtml(h.labelNumber||'')+'</strong> · ST '+String(st.code).padStart(2, '0')+' · '+escapeHtml(h.client||'')+' · '+escapeHtml(h.contremarque||'')+(h.fournisseur ? ' · '+escapeHtml(h.fournisseur) : '')+(h.weekNumber ? ' · sem. '+escapeHtml(h.weekNumber) : '')+' · fiche '+escapeHtml(h.origineFiche)+
-      (h.dateImperative ? ' · <span style="color:#c0392b;font-weight:700;">impérative '+escapeHtml(dateCourte(h.dateImperative))+'</span>' : '')+'</div>';
+      (h.dateImperative ? ' · <span style="color:#c0392b;font-weight:700;">impérative '+escapeHtml(dateCourte(h.dateImperative))+'</span>' : '')+
+      (state.isAdmin ? ' <button type="button" class="btn ghost fw-suppr-cde" data-id="'+escapeHtml(String(h.id))+'" style="width:auto;padding:2px 9px;font-size:12px;margin-left:6px;color:#c0392b;border-color:#e3b3ad;">🗑 Supprimer</button>' : '')+'</div>';
   };
   el.innerHTML = '<h3 style="font-size:15px;margin:14px 0 6px;">📥 Fiches à traiter ('+L.length+')</h3>'+(L.length ? L.map(ligneFiche).join('') : '<div class="empty">Aucune fiche en attente</div>')+
     '<h3 style="font-size:15px;margin:16px 0 6px;">⏳ Commandes créées depuis une fiche, pas encore reçues ('+cdes.length+')</h3>'+(cdes.length ? cdes.map(ligneCde).join('') : '<div class="empty">Aucune commande en attente de réception</div>');
 }
 document.getElementById('btnFichesWebMaj').addEventListener('click', function(){ majTuileFichesWeb(true); });
+// suppression (administrateur, motif + code personnel, copie au journal des suppressions) d'une fiche reçue ou d'une commande créée depuis une fiche
+document.getElementById('planList-fichesweb').addEventListener('click', async function(ev){
+  var bc = ev.target.closest('.fw-suppr-cde'), bf = ev.target.closest('.fw-suppr-fiche');
+  if(bc){ bc.disabled = true; try{ if(await supprimerCommandeAdmin(bc.getAttribute('data-id'))) await majTuileFichesWeb(false); }finally{ bc.disabled = false; } return; }
+  if(!bf) return;
+  if(!state.isAdmin){ banner('Réservé aux administrateurs'); return; }
+  var num = bf.getAttribute('data-num'), f = fichesWeb.liste.find(function(x){ return x.numero === num; });
+  if(!f || !num){ banner('Fiche introuvable'); return; }
+  var rep = await demanderSuppressionAdmin({ titre:'Supprimer la fiche reçue', libelle:((f.nom||'')+' '+(f.prenom||'')).trim() || num,
+    lignes:[escapeHtml([num, [f.cp, f.ville].filter(Boolean).join(' '), f.clientNom ? 'lien de '+f.clientNom : 'lien général', f.nature].filter(Boolean).join(' · ')), 'La fiche disparaît des fiches à traiter. Aucune commande n\'est créée.'] });
+  if(!rep) return;
+  bf.disabled = true;
+  var ok = await journaliserSuppression({ type:'fiche_recue', objetId:num, libelle:num+' — '+((f.nom||'')+' '+(f.prenom||'')).trim()+(f.clientNom ? ' · '+f.clientNom : ''), motif:rep.motif,
+    details:{ client:f.clientNom||'', modele:f.modeleBase||'', premiereUtilisationDuCode:!!rep.premiereUtilisation }, snapshot:copieSansLourd(f) });
+  if(!ok){ banner('⚠ Suppression annulée : le journal des suppressions est inaccessible (rien n\'a été supprimé)'); bf.disabled = false; return; }
+  try{ await db.collection(FICHE_COL).doc(num).delete(); }
+  catch(e){ console.error('suppression fiche reçue', e); banner('⚠ Suppression refusée ('+((e && e.code)||'erreur')+')'); bf.disabled = false; return; }
+  fichesWeb.liste = fichesWeb.liste.filter(function(x){ return x.numero !== num; });
+  if(typeof fichesRecues !== 'undefined') fichesRecues = fichesRecues.filter(function(x){ return x.numero !== num; });
+  banner('Fiche '+num+' supprimée — motif enregistré au journal');
+  await majTuileFichesWeb(false);
+  try{ renderFichesRecues(); }catch(e){}
+});
 document.getElementById('btnFichesWebTraiter').addEventListener('click', function(){ switchTab('contremarques'); setTimeout(function(){ var x = document.getElementById('fichesRecuesList'); if(x) x.scrollIntoView({ behavior:'smooth', block:'start' }); }, 400); });
 // ---------- alerte dans le Planning : commandes à date impérative pas encore reçues (fiches de livraison Dépôt) ----------
 var DATE_IMPERATIVE_ALERTE_JOURS = 8;
@@ -16189,7 +16214,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0191';
+var APP_VERSION = '2026.0192';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
