@@ -746,6 +746,16 @@
       <h2>📞 RDV à proposer <span id="planNb-rdv" style="font-weight:400;color:var(--ink-soft);"></span></h2>
       <p class="hint" style="margin:0 0 12px;">Commandes planifiées sur une tournée depuis la carte, par tournée et par client. Rien n'est sorti du stock : propose le RDV au client. <strong>Accepté</strong> : la commande suit le circuit (préparation puis BL) et son BL entre seul dans la tournée planifiée. <strong>Refusé</strong> : la planification est annulée, la marchandise reste en stock.</p>
       <div class="field" style="margin-bottom:12px;"><input type="text" id="planSearch-rdv" placeholder="Rechercher : client, n° étiquette, tournée…"></div>
+      <div style="border:1px solid var(--line-strong);border-radius:12px;padding:10px;margin-bottom:14px;">
+        <div style="font-weight:700;font-size:15px;margin-bottom:8px;">📦 Commandes en stock ou à quai <span id="rdvStockNb" style="font-weight:400;color:var(--ink-soft);"></span></div>
+        <div id="rdvStockFiltres" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+          <button type="button" class="btn primary" data-f="date" style="width:auto;padding:6px 12px;font-size:13px;">📅 Avec date souhaitée ou impérative <span class="nb"></span></button>
+          <button type="button" class="btn ghost" data-f="sansdate" style="width:auto;padding:6px 12px;font-size:13px;">🕓 Sans date, en stock ou à quai <span class="nb"></span></button>
+          <button type="button" class="btn ghost" data-f="tout" style="width:auto;padding:6px 12px;font-size:13px;">📋 Toutes les commandes <span class="nb"></span></button>
+        </div>
+        <div class="hint" style="margin:0 0 8px;">Commandes en ST 10 (à quai) et ST 15 (en stock). Les impératives d'abord, puis par date souhaitée. Pour les planifier, sélectionne-les sur la carte de « Commande à livrer ».</div>
+        <div id="rdvStockListe"></div>
+      </div>
       <div id="planList-rdv"></div>
     </div>
     </div>
@@ -12601,7 +12611,46 @@ function planifSuiteCommande(x){
   if(c===30) return '🚛 sur la tournée';
   return '';
 }
+// ---------- « RDV à proposer » : toutes les commandes en stock (ST 15) ou à quai (ST 10), filtrées par date ----------
+var rdvStockFiltre = 'date';
+function rdvStockDate(h){ return h.dateImperative || h.deliveryDate || ''; }
+function rdvStockCommandes(){
+  return (state.historyIndex||[]).filter(function(h){ if(!h || h.deletedAt) return false; var c = statutCommande(h).code; return c === 10 || c === 15; });
+}
+function renderRdvStock(){
+  var el = document.getElementById('rdvStockListe'); if(!el) return;
+  var q = ((document.getElementById('planSearch-rdv')||{}).value||'').trim().toLowerCase();
+  var toutes = rdvStockCommandes().filter(function(h){ return planFiltre({ h:h, num:h.bonLivraisonId||'' }, q); });
+  var avec = toutes.filter(function(h){ return !!rdvStockDate(h); }), sans = toutes.filter(function(h){ return !rdvStockDate(h); });
+  var nb = { date:avec.length, sansdate:sans.length, tout:toutes.length };
+  Array.prototype.forEach.call(document.querySelectorAll('#rdvStockFiltres button'), function(b){
+    var f = b.getAttribute('data-f'); b.className = 'btn '+(f === rdvStockFiltre ? 'primary' : 'ghost'); b.querySelector('.nb').textContent = '('+nb[f]+')'; });
+  var liste = rdvStockFiltre === 'date' ? avec : (rdvStockFiltre === 'sansdate' ? sans : toutes);
+  liste = liste.slice().sort(function(a, b){
+    var ia = a.dateImperative ? 0 : 1, ib = b.dateImperative ? 0 : 1; if(ia !== ib) return ia - ib;
+    return String(rdvStockDate(a) || '9999').localeCompare(String(rdvStockDate(b) || '9999')) || String(a.receivedAt||'').localeCompare(String(b.receivedAt||''));
+  });
+  document.getElementById('rdvStockNb').textContent = '('+toutes.length+')';
+  var auj = new Date().toISOString().slice(0, 10);
+  el.innerHTML = liste.length ? liste.map(function(h){
+    var st = statutCommande(h), col = (STATUTS_COMMANDE[st.code]||[0,'#868e96'])[1], cm = planFicheDe(h), kg = poidsNum(h);
+    var ville = cm ? [cm.cp, cm.ville].filter(Boolean).join(' ') : '', tel = cm ? [cm.tel1, cm.tel2].filter(Boolean) : [];
+    var dates = [];
+    if(h.dateImperative) dates.push('<span style="color:#c0392b;font-weight:700;">⚠ Impérative '+escapeHtml(dateCourte(h.dateImperative))+(h.dateImperative < auj ? ' (dépassée)' : '')+'</span>');
+    if(h.deliveryDate && h.deliveryDate !== h.dateImperative) dates.push('<span style="font-weight:600;">Souhaitée '+escapeHtml(dateCourte(h.deliveryDate))+'</span>');
+    var pl = h.planif ? '<span style="color:#2563eb;font-weight:600;">📅 Planifiée '+escapeHtml(h.planif.tourneeId||'')+' le '+escapeHtml(fmtDate(h.planif.date))+' · '+escapeHtml((PLANIF_RDV[(h.planif.rdv||{}).etat]||PLANIF_RDV.a_proposer)[0])+'</span>' : '';
+    return '<div class="hist-item" style="padding:8px 10px;">'+
+      '<div class="hd"><span class="nom"><span style="display:inline-block;background:'+col+';color:#fff;border-radius:6px;padding:0 6px;font-size:11.5px;font-weight:700;margin-right:4px;">ST '+('0'+st.code).slice(-2)+'</span>'+escapeHtml(h.labelNumber||h.id)+' · '+escapeHtml(h.client||'')+'</span>'+
+      '<span style="font-size:12.5px;">'+(dates.length ? dates.join(' · ') : '<span style="color:var(--ink-soft);">Sans date</span>')+'</span></div>'+
+      '<div class="sub">👤 '+escapeHtml(h.contremarque || (cm ? ((cm.nom||'')+' '+(cm.prenom||'')).trim() : '') || '—')+(ville ? ' · '+escapeHtml(ville) : '')+
+      (tel.length ? ' · 📞 '+tel.map(function(n){ return '<a href="tel:'+escapeHtml(String(n).replace(/\s/g, ''))+'">'+escapeHtml(n)+'</a>'; }).join(' · ') : '')+'</div>'+
+      '<div class="sub">'+(kg ? escapeHtml(String(kg).replace('.', ','))+' kg' : '<span style="color:#c0392b;font-weight:700;">0 kg</span>')+(h.colis ? ' · '+escapeHtml(String(h.colis))+' colis' : '')+(h.emplacement ? ' · 📍 '+escapeHtml(h.emplacement) : (st.code === 10 ? ' · à quai' : ''))+(h.receivedAt ? ' · reçue le '+escapeHtml(dateCourte(h.receivedAt)) : '')+'</div>'+
+      (pl ? '<div class="sub">'+pl+'</div>' : '')+'</div>';
+  }).join('') : '<div class="empty">'+(q ? 'Aucun résultat' : (rdvStockFiltre === 'date' ? 'Aucune commande en stock avec une date souhaitée ou impérative.' : (rdvStockFiltre === 'sansdate' ? 'Aucune commande en stock sans date.' : 'Aucune commande en stock ou à quai.')))+'</div>';
+}
+document.getElementById('rdvStockFiltres').addEventListener('click', function(ev){ var b = ev.target.closest('button[data-f]'); if(!b) return; rdvStockFiltre = b.getAttribute('data-f'); renderRdvStock(); });
 function renderPlanifRdv(){
+  try{ renderRdvStock(); }catch(e){ console.error('RDV › commandes en stock', e); }
   var el = document.getElementById('planList-rdv'); if(!el) return;
   if(el.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;   // saisie en cours
   var q = (document.getElementById('planSearch-rdv').value||'').trim().toLowerCase(), gs = planifGroupes(q), aProposer = 0, nbClients = 0;
@@ -16136,7 +16185,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0189';
+var APP_VERSION = '2026.0190';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
