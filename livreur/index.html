@@ -215,7 +215,7 @@ function etatBL(num){
 
 // ---------- chargement ----------
 async function charger(){
-  if(chargementEnCours) return;
+  if(chargementEnCours || appliCoupee) return;
   chargementEnCours = true;
   try{
     var ref = db.collection('stls_livreur').doc(token);
@@ -357,7 +357,44 @@ function suiviClientsMaj(){
     });
   }, 800);
 }
+// ---------- tournée validée par le chauffeur : l'appli se coupe ----------
+// Écran de fin seul, plus de veille sur la base, copie de la tournée (adresses, téléphones) et jeton effacés du téléphone,
+// une fois toutes les preuves envoyées. Un lien rouvert n'affiche plus que « Tournée terminée ». Une remise en tournée par
+// l'exploitation après la fin (remise_tournee) rouvre la tournée.
+var appliCoupee = false, veilleStop = [], coupureMinuteur = null;
+function tourneeCoupee(){
+  var fin = dernierEv('tournee_terminee_livreur'); if(!fin) return false;
+  var f = String(fin.dateHeureAppareil || '');
+  return !S.events.some(function(e){ return e.type === 'remise_tournee' && String(e.dateHeureAppareil || '') > f; });
+}
+function couperAppli(){
+  veilleStop.forEach(function(u){ try{ u(); }catch(e){} }); veilleStop = [];
+  appliCoupee = true;
+  var reste = typeof nbPending === 'function' ? nbPending() : 0;
+  if(!reste){
+    clearTimeout(coupureMinuteur);
+    if(!DEMO){ ls(cleCache(), null); ls(LS_TOKEN, null); }   // plus rien de la tournée sur le téléphone
+  } else {
+    try{ tenterSyncPending(); }catch(e){}
+    clearTimeout(coupureMinuteur); coupureMinuteur = setTimeout(function(){ couperAppli(); ecranFinTournee(); }, 5000);   // on réessaie jusqu'à tout envoyer
+  }
+}
+function ecranFinTournee(){
+  var fin = dernierEv('tournee_terminee_livreur') || {}, liv = 0, ech = 0, reste = typeof nbPending === 'function' ? nbPending() : 0;
+  (S.bls || []).forEach(function(b){ var e = etatBL(b.numero); if(e === 'livre') liv++; else if(e === 'echec') ech++; });
+  document.getElementById('app').innerHTML = '<div class="msg" style="text-align:center;padding:40px 18px;">'+
+    '<div style="font-size:64px;line-height:1;">✅</div><h1 style="margin:14px 0 6px;">Tournée terminée</h1>'+
+    '<p class="sous">Merci'+(S.tournee && S.tournee.livreurNom ? ' '+esc(S.tournee.livreurNom) : '')+' ! Ta tournée est validée'+(fin.dateHeureAppareil ? ' à '+esc(hhmm(fin.dateHeureAppareil)) : '')+'.</p>'+
+    '<div class="card" style="text-align:left;margin:16px auto;max-width:360px;">'+
+      '<div class="ligne">📦 '+liv+' livraison'+(liv > 1 ? 's' : '')+' faite'+(liv > 1 ? 's' : '')+(ech ? ' · ❌ '+ech+' non aboutie'+(ech > 1 ? 's' : '') : '')+'</div>'+
+      (typeof fin.kmParcourus === 'number' ? '<div class="ligne">🚚 '+fin.kmParcourus+' km parcourus'+(fin.vehicule ? ' · '+esc(fin.vehicule) : '')+'</div>' : '')+'</div>'+
+    (reste ? '<div class="card" style="background:#fff8dc;max-width:360px;margin:0 auto;"><strong>⏳ '+reste+' envoi'+(reste > 1 ? 's' : '')+' en attente</strong><div class="ligne">Garde l\'application ouverte avec du réseau : elle se coupera toute seule une fois tout envoyé.</div></div>'
+           : '<p class="sous" style="margin-top:14px;">L\'application est coupée. Tu peux la fermer.</p>')+
+    '</div>';
+  if(!reste){ try{ window.close(); }catch(e){} }
+}
 function render(){
+  if(tourneeCoupee()){ couperAppli(); ecranFinTournee(); return; }
   suiviClientsMaj();
   var t = S.tournee, lieux = t.enlevements || [];
   if(!tourneeDemarree()){
@@ -650,22 +687,22 @@ function renderEcranFeuille(){
 function demarrerVeille(){
   var ref = db.collection('stls_livreur').doc(token);
   try{
-    ref.onSnapshot(function(s){
-      if(!s.exists || !S.lien) return;
+    veilleStop.push(ref.onSnapshot(function(s){
+      if(appliCoupee || !s.exists || !S.lien) return;
       var lien = s.data(), refus = verifierLien(lien);
       if(refus){ afficherMessage(refus.t, refus.m); return; }
       if(lien.version !== S.lien.version){ charger(); return; }
       var avant = JSON.stringify(S.lien.decisionsAvarie||{}), apres = JSON.stringify(lien.decisionsAvarie||{});
       if(avant !== apres){ S.lien = lien; sauverCache(); render(); try{ if(navigator.vibrate) navigator.vibrate([300,120,300]); }catch(e){} }
-    }, function(err){ if(err && err.code === 'permission-denied') lienRefuse(); });
-    ref.collection('tournee').doc('main').onSnapshot(function(s){
-      if(s.exists && S.tournee && s.data().version !== S.tournee.version){
+    }, function(err){ if(!appliCoupee && err && err.code === 'permission-denied') lienRefuse(); }));
+    veilleStop.push(ref.collection('tournee').doc('main').onSnapshot(function(s){
+      if(!appliCoupee && s.exists && S.tournee && s.data().version !== S.tournee.version){
         // tournée modifiée pendant que le chauffeur roule (ramasse ajoutée…) : le téléphone vibre pour attirer son attention
         charger().then(function(){ try{ if(S.tournee && modifsNonVues().length && navigator.vibrate) navigator.vibrate([400,150,400]); }catch(e){} });
       }
-    }, function(){});
+    }, function(){}));
   }catch(e){}
-  window.addEventListener('online', function(){ if(S.hors) charger(); });
+  window.addEventListener('online', function(){ if(S.hors && !appliCoupee) charger(); });
 }
 
 // ================= Étape 2 : exécution du BL (arrivée, photos, prise en charge, livraison, signatures, validation, échec) =================
@@ -2369,7 +2406,7 @@ async function demarrer(){
     return;
   }
   await charger();
-  demarrerVeille();
+  if(!appliCoupee) demarrerVeille();   // tournée déjà terminée : rien à surveiller
 }
 if(!DEMO && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)){
   window.addEventListener('load', function(){ navigator.serviceWorker.register('sw.js').catch(function(){}); });
