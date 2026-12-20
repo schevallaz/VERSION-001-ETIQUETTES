@@ -1122,7 +1122,6 @@
       <button type="button" class="kpi-vue v-soc" data-kv="soc"><span class="ic">👥</span><span>Tableau de Bord Social</span></button>
       <button type="button" class="kpi-vue v-todo" data-kv="todo"><span class="ic">✅</span><span>To Do - Liste</span></button>
     </div>
-    <div id="kpiVueAutre" style="display:none;"></div>
     <div class="card" id="kpiEntete">
       <h2>📊 Tableau de bord</h2>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
@@ -1162,6 +1161,7 @@
       </div>
       <div id="kpiAvert" class="hint" style="margin-top:8px;"></div>
     </div>
+    <div id="kpiVueAutre" style="display:none;"></div>
     <div id="kpiBody"></div>
   </section>
 
@@ -6560,23 +6560,236 @@ if(window.MutationObserver){
 }
 kpiMajPastilles();
 // ---------- tuiles d'en-tête : Logistique (tableau actuel), Financier, Social, To Do - Liste ----------
-var KPI_VUES = {
-  fin: { titre: '💶 Tableau de Bord Financier', texte: 'Écran en place : ses indicateurs restent à définir.' },
-  soc: { titre: '👥 Tableau de Bord Social', texte: 'Écran en place : ses indicateurs restent à définir.' },
-  todo: { titre: '✅ To Do - Liste', texte: 'Écran en place : le fonctionnement de la liste reste à définir.' }
-};
+var KPI_TVA = 0.20;   // TVA du transport, pour l'affichage TTC
+var kpiVueCourante = 'log';
 function kpiVue(v){
   if(v){ try{ localStorage.setItem('stls-kpi-vue', v); }catch(e){} }
   else { try{ v = localStorage.getItem('stls-kpi-vue') || 'log'; }catch(e){ v = 'log'; } }
-  if(v !== 'log' && !KPI_VUES[v]) v = 'log';
+  if(['log', 'fin', 'soc', 'todo'].indexOf(v) < 0) v = 'log';
+  kpiVueCourante = v;
   Array.prototype.forEach.call(document.querySelectorAll('#kpiVues .kpi-vue'), function(b){ b.classList.toggle('on', b.getAttribute('data-kv') === v); });
-  var log = v === 'log', autre = document.getElementById('kpiVueAutre');
-  document.getElementById('kpiEntete').style.display = log ? '' : 'none';
-  document.getElementById('kpiBody').style.display = log ? '' : 'none';
-  autre.style.display = log ? 'none' : '';
-  if(!log) autre.innerHTML = '<div class="card"><h2>'+escapeHtml(KPI_VUES[v].titre)+'</h2><p class="hint" style="margin:0;">'+escapeHtml(KPI_VUES[v].texte)+'</p></div>';
+  var autre = document.getElementById('kpiVueAutre');
+  document.getElementById('kpiEntete').style.display = v === 'todo' ? 'none' : '';   // la période sert aussi au Financier et au Social
+  document.getElementById('kpiBody').style.display = v === 'log' ? '' : 'none';
+  autre.style.display = v === 'log' ? 'none' : '';
+  if(v === 'fin') kpiRendreFinancier(); else if(v === 'soc') kpiRendreSocial(); else if(v === 'todo') todoRendre();
 }
 document.getElementById('kpiVues').addEventListener('click', function(ev){ var b = ev.target.closest('[data-kv]'); if(b) kpiVue(b.getAttribute('data-kv')); });
+if(window.MutationObserver) new MutationObserver(function(){   // changement de période : le tableau affiché suit
+  if(kpiVueCourante === 'fin') kpiRendreFinancier(); else if(kpiVueCourante === 'soc') kpiRendreSocial();
+}).observe(document.getElementById('kpiSemaineLabel'), { childList: true });
+function kpiEur(n){ return (Math.round((+n||0)*100)/100).toLocaleString('fr-FR', { minimumFractionDigits:2, maximumFractionDigits:2 })+' €'; }
+function kpiLigne(lib, ht, ttc, fort){ return '<tr'+(fort ? ' style="font-weight:800;"' : '')+'><td style="padding:5px 8px;">'+lib+'</td><td style="padding:5px 8px;text-align:right;white-space:nowrap;">'+kpiEur(ht)+'</td><td style="padding:5px 8px;text-align:right;white-space:nowrap;">'+kpiEur(ttc)+'</td></tr>'; }
+function kpiTable(tete, corps){ return '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:13.5px;"><thead><tr style="background:#f4f3ee;">'+tete.map(function(t, i){ return '<th style="padding:6px 8px;text-align:'+(i ? 'right' : 'left')+';font-size:12px;">'+t+'</th>'; }).join('')+'</tr></thead><tbody>'+corps+'</tbody></table></div>'; }
+function kpiAttente(titre){ document.getElementById('kpiVueAutre').innerHTML = '<div class="card"><h2>'+titre+'</h2><p class="hint" style="margin:0;">Chargement…</p></div>'; }
+
+// ================= 💶 Tableau de Bord Financier =================
+var finFrais = { cle: '', liste: null };
+async function kpiRendreFinancier(){
+  var jeton = {}; kpiRendreFinancier.jeton = jeton;
+  if(!document.getElementById('kpiVueAutre').innerHTML.trim()) kpiAttente('💶 Tableau de Bord Financier');
+  var per = kpiPeriode(), D = await chargerDonneesKpi(false);
+  var cle = per.debut+'|'+per.fin;
+  if(finFrais.cle !== cle){
+    finFrais = { cle: cle, liste: null, erreur: '' };
+    if(fsReady()){ try{ var sn = await db.collection('fraisRouteTickets').where('date', '>=', per.debut).where('date', '<=', per.fin).get(); finFrais.liste = []; sn.forEach(function(d){ finFrais.liste.push(d.data()); }); }catch(e){ console.error('frais de route', e); finFrais.erreur = (e && e.code) || 'erreur'; } }
+    else finFrais.erreur = 'hors connexion';
+  }
+  if(kpiRendreFinancier.jeton !== jeton || kpiVueCourante !== 'fin') return;
+  var cl = (state.base && state.base.clients) || [];
+  function nomClient(b){
+    var f = b.facturation || {};
+    if(f.clientCode){ var c = cl.find(function(x){ return x.code === f.clientCode; }); if(c) return c.nom || c.nomEntreprise || f.clientCode; return f.clientCode; }
+    var n = {}; (b.commandes||[]).forEach(function(x){ if(x && x.client) n[String(x.client).trim()] = true; });
+    return Object.keys(n).join(', ') || 'Client non renseigné';
+  }
+  var t = { ht:0, valorises:0, zero:0, sansMontant:0, prepares:0, preparesHt:0, aPreparer:0, aPreparerHt:0, cr:0, crMontant:0, crVerif:0 }, parClient = {};
+  (D.bls||[]).forEach(function(b){
+    var lv = jourLocal(b.livraison && b.livraison.le); if(!lv || lv < per.debut || lv > per.fin) return;
+    var f = b.facturation || {}, nom = nomClient(b), pc = parClient[nom] = parClient[nom] || { ht:0, bl:0, sans:0 };
+    pc.bl++;
+    if(f.etat === 'zero') t.zero++;
+    else if(f.etat === 'ok' && typeof f.totalHt === 'number'){ t.ht += f.totalHt; t.valorises++; pc.ht += f.totalHt; }
+    else { t.sansMontant++; pc.sans++; }
+    var mt = (f.etat === 'ok' && typeof f.totalHt === 'number') ? f.totalHt : 0;
+    if(f.preparation){ t.prepares++; t.preparesHt += mt; } else { t.aPreparer++; t.aPreparerHt += mt; }
+    if(b.cr){ t.cr++; if(b.cr.montant > 0) t.crMontant += +b.cr.montant; else t.crVerif++; }
+  });
+  var fr = { gazole:{ ht:0, ttc:0, n:0 }, adblue:{ ht:0, ttc:0, n:0 }, peage:{ ht:0, ttc:0, n:0 } };
+  (finFrais.liste||[]).forEach(function(x){ var k = x.kind === 'peage' ? 'peage' : (x.kind === 'adblue' || /adblue/i.test(x.kind||'') ? 'adblue' : 'gazole'); fr[k].n++; fr[k].ht += +x.ht || 0; fr[k].ttc += +x.ttc || 0; });
+  var frHt = fr.gazole.ht + fr.adblue.ht + fr.peage.ht, frTtc = fr.gazole.ttc + fr.adblue.ttc + fr.peage.ttc;
+  var T = 1 + KPI_TVA;
+  var h = '<div class="card"><h2>💶 Tableau de Bord Financier</h2><p class="hint" style="margin:0 0 10px;">Période affichée en haut. Montants enregistrés à la facturation des BL livrés sur la période ; TTC calculé avec une TVA de '+Math.round(KPI_TVA*100)+' %.</p>';
+  h += '<div class="kpi-trio" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr));">'+
+    carteKpi('Chiffre d\'affaires HT', kpiEur(t.ht), t.valorises+' BL valorisé(s)', '')+
+    carteKpi('Chiffre d\'affaires TTC', kpiEur(t.ht*T), 'HT + TVA '+Math.round(KPI_TVA*100)+' %', '')+
+    carteKpi('Préparé pour facturation', kpiEur(t.preparesHt)+' HT', kpiEur(t.preparesHt*T)+' TTC · '+t.prepares+' BL', '')+
+    carteKpi('Reste à préparer', kpiEur(t.aPreparerHt)+' HT', kpiEur(t.aPreparerHt*T)+' TTC · '+t.aPreparer+' BL', '')+
+    carteKpi('Contre-remboursements', kpiEur(t.crMontant)+' TTC', t.cr+' BL livré(s) avec CR'+(t.crVerif ? ' · '+t.crVerif+' montant(s) à vérifier' : ''), '')+
+    carteKpi('Frais de route', kpiEur(frHt)+' HT', kpiEur(frTtc)+' TTC', '')+
+    '</div>';
+  if(t.sansMontant || t.zero) h += '<p class="hint" style="margin:8px 0 0;">'+(t.sansMontant ? '<span style="color:var(--danger);">⚠ '+t.sansMontant+' BL livré(s) sans facturation enregistrée : chiffre d\'affaires incomplet.</span> ' : '')+(t.zero ? t.zero+' BL à 0 € (port payé, port retour, en service).' : '')+'</p>';
+  h += '</div>';
+  var noms = Object.keys(parClient).sort(function(a, b){ return parClient[b].ht - parClient[a].ht; });
+  h += '<div class="card"><h2 style="font-size:15px;">Chiffre d\'affaires par client</h2>'+(noms.length ? kpiTable(['Client', 'BL livrés', 'HT', 'TTC'],
+    noms.map(function(n){ var c = parClient[n]; return '<tr><td style="padding:5px 8px;">'+escapeHtml(n)+(c.sans ? ' <span style="color:var(--danger);font-size:12px;">('+c.sans+' sans montant)</span>' : '')+'</td><td style="padding:5px 8px;text-align:right;">'+c.bl+'</td><td style="padding:5px 8px;text-align:right;white-space:nowrap;">'+kpiEur(c.ht)+'</td><td style="padding:5px 8px;text-align:right;white-space:nowrap;">'+kpiEur(c.ht*T)+'</td></tr>'; }).join('')+
+    '<tr style="font-weight:800;border-top:2px solid var(--line);"><td style="padding:5px 8px;">Total</td><td style="padding:5px 8px;text-align:right;">'+noms.reduce(function(s, n){ return s+parClient[n].bl; }, 0)+'</td><td style="padding:5px 8px;text-align:right;white-space:nowrap;">'+kpiEur(t.ht)+'</td><td style="padding:5px 8px;text-align:right;white-space:nowrap;">'+kpiEur(t.ht*T)+'</td></tr>')
+    : '<p class="hint" style="margin:0;">Aucun BL livré sur la période.</p>')+'</div>';
+  h += '<div class="card"><h2 style="font-size:15px;">Frais de route</h2>'+(finFrais.erreur ? '<p class="hint" style="margin:0 0 8px;color:var(--danger);">⚠ Tickets indisponibles ('+escapeHtml(finFrais.erreur)+').</p>' : '')+
+    kpiTable(['Poste', 'HT', 'TTC'], kpiLigne('⛽ Carburant ('+fr.gazole.n+')', fr.gazole.ht, fr.gazole.ttc)+kpiLigne('💧 AdBlue ('+fr.adblue.n+')', fr.adblue.ht, fr.adblue.ttc)+kpiLigne('🛣️ Péages ('+fr.peage.n+')', fr.peage.ht, fr.peage.ttc)+kpiLigne('Total', frHt, frTtc, true))+
+    '<p class="hint" style="margin:8px 0 0;">Tickets enregistrés dans Frais de route, datés de la période.</p></div>';
+  h += '<div class="card"><h2 style="font-size:15px;">Résultat indicatif</h2>'+kpiTable(['', 'HT'],
+    '<tr><td style="padding:5px 8px;">Chiffre d\'affaires</td><td style="padding:5px 8px;text-align:right;">'+kpiEur(t.ht)+'</td></tr><tr><td style="padding:5px 8px;">− Frais de route</td><td style="padding:5px 8px;text-align:right;">'+kpiEur(frHt)+'</td></tr>'+
+    '<tr style="font-weight:800;border-top:2px solid var(--line);"><td style="padding:5px 8px;">= Marge avant salaires et autres charges</td><td style="padding:5px 8px;text-align:right;">'+kpiEur(t.ht - frHt)+'</td></tr>')+
+    '<p class="hint" style="margin:8px 0 0;">Indicatif : salaires, véhicules, loyer et autres charges ne sont pas dans le TMS.</p></div>';
+  document.getElementById('kpiVueAutre').innerHTML = h;
+}
+
+// ================= 👥 Tableau de Bord Social : équipes affectées aux tournées et heures départ / retour =================
+var socEv = {};   // token -> événements de début / fin de tournée (gardés le temps de la page)
+async function socEvenements(token){
+  if(socEv[token]) return socEv[token];
+  var l = [];
+  try{ var sn = await db.collection('stls_livreur').doc(token).collection('evenements').where('type', 'in', ['tournee_demarree_livreur', 'retour_agence', 'arrivee_agence', 'tournee_terminee_livreur']).get(); sn.forEach(function(d){ l.push(d.data()); }); }
+  catch(e){ console.error('social', token, e); l.erreur = true; }
+  socEv[token] = l; return l;
+}
+function socHeure(iso){ var d = new Date(iso||''); return isNaN(d.getTime()) ? '' : String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); }
+function socDuree(min){ return min == null ? '—' : Math.floor(min/60)+' h '+String(Math.round(min%60)).padStart(2,'0'); }
+async function kpiRendreSocial(){
+  var jeton = {}; kpiRendreSocial.jeton = jeton;
+  if(!document.getElementById('kpiVueAutre').innerHTML.trim()) kpiAttente('👥 Tableau de Bord Social');
+  var per = kpiPeriode(), D = await chargerDonneesKpi(false);
+  var inst = (D.instances||[]).filter(function(i){ return i.date && i.date >= per.debut && i.date <= per.fin && i.statut !== 'annulee'; })
+    .sort(function(a, b){ return (a.date||'').localeCompare(b.date||'') || String(a.tourneeId||'').localeCompare(String(b.tourneeId||'')); });
+  var lignes = [], erreurs = 0;
+  for(var k = 0; k < inst.length; k++){
+    var i = inst[k], toks = {};
+    (i.envois||[]).forEach(function(e){ if(e.token) toks[e.token] = true; }); if(i.lienActif) toks[i.lienActif] = true;
+    var evs = [];
+    if(fsReady()) for(var tk in toks){ var l = await socEvenements(tk); if(l.erreur) erreurs++; evs = evs.concat(l); }
+    evs.sort(function(a, b){ return String(a.dateHeureAppareil||'').localeCompare(String(b.dateHeureAppareil||'')); });
+    var dep = evs.find(function(e){ return e.type === 'tournee_demarree_livreur'; });
+    var finEv = evs.filter(function(e){ return e.type === 'arrivee_agence' || e.type === 'tournee_terminee_livreur'; });
+    var ret = finEv.find(function(e){ return e.type === 'arrivee_agence'; }) || finEv[0];
+    var finT = evs.filter(function(e){ return e.type === 'tournee_terminee_livreur'; }).pop();
+    var min = dep && ret ? Math.max(0, (new Date(ret.dateHeureAppareil) - new Date(dep.dateHeureAppareil)) / 60000) : null;
+    var membres = ((i.equipe && i.equipe.membres) || []).map(function(m){ return m && m.nom; }).filter(Boolean);
+    var chauffeur = (i.livreur && i.livreur.nom) || '';
+    if(chauffeur && membres.indexOf(chauffeur) < 0) membres.unshift(chauffeur);
+    lignes.push({ date: i.date, tournee: i.tourneeId || '', type: (i.equipe && i.equipe.type) || '', vehicule: i.vehicule || '', chauffeur: chauffeur, membres: membres,
+      depart: dep ? socHeure(dep.dateHeureAppareil) : '', retour: ret ? socHeure(ret.dateHeureAppareil) : '', min: min,
+      km: finT && typeof finT.kmParcourus === 'number' ? finT.kmParcourus : null });
+  }
+  if(kpiRendreSocial.jeton !== jeton || kpiVueCourante !== 'soc') return;
+  var parSal = {};
+  lignes.forEach(function(l){ l.membres.forEach(function(n){ var p = parSal[n] = parSal[n] || { tournees:0, jours:{}, min:0, sansHeure:0 }; p.tournees++; p.jours[l.date] = true; if(l.min != null) p.min += l.min; else p.sansHeure++; }); });
+  var noms = Object.keys(parSal).sort(function(a, b){ return a.localeCompare(b, 'fr'); });
+  var h = '<div class="card"><h2>👥 Tableau de Bord Social</h2><p class="hint" style="margin:0 0 10px;">Salariés affectés aux tournées de la période (chauffeur et équipe) et heures de travail relevées par l\'appli livreur : départ = activation de la tournée, retour = arrivée à l\'agence (sinon fin de tournée). Chaque membre de l\'équipe reçoit les heures de sa tournée.</p>';
+  if(erreurs) h += '<p class="hint" style="margin:0 0 8px;color:var(--danger);">⚠ Les heures de '+erreurs+' lien(s) chauffeur n\'ont pas pu être lues.</p>';
+  if(!fsReady()) h += '<p class="hint" style="margin:0 0 8px;color:var(--danger);">⚠ Hors connexion : heures indisponibles.</p>';
+  h += noms.length ? kpiTable(['Salarié', 'Jours', 'Tournées', 'Heures relevées'], noms.map(function(n){ var p = parSal[n];
+      return '<tr><td style="padding:5px 8px;font-weight:700;">'+escapeHtml(n)+'</td><td style="padding:5px 8px;text-align:right;">'+Object.keys(p.jours).length+'</td><td style="padding:5px 8px;text-align:right;">'+p.tournees+'</td><td style="padding:5px 8px;text-align:right;white-space:nowrap;">'+socDuree(p.min)+(p.sansHeure ? ' <span style="color:#9a6700;font-size:12px;">('+p.sansHeure+' tournée(s) sans heure)</span>' : '')+'</td></tr>'; }).join(''))
+    : '<p class="hint" style="margin:0;">Aucune tournée sur la période.</p>';
+  h += '</div>';
+  if(lignes.length){
+    var jours = {}; lignes.forEach(function(l){ (jours[l.date] = jours[l.date] || []).push(l); });
+    h += '<div class="card"><h2 style="font-size:15px;">Détail par jour</h2>'+Object.keys(jours).sort().map(function(d){
+      return '<div style="margin:10px 0 4px;font-weight:800;">'+escapeHtml(['Dimanche','Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi'][new Date(d+'T12:00:00').getDay()]+' '+autFr(d))+'</div>'+kpiTable(['Tournée', 'Équipe', 'Départ', 'Retour', 'Durée', 'Km'], jours[d].map(function(l){
+        return '<tr><td style="padding:5px 8px;">'+escapeHtml(l.tournee)+(l.type ? ' <span class="hint" style="font-size:12px;">'+escapeHtml(l.type)+'</span>' : '')+(l.vehicule ? '<div class="hint" style="font-size:12px;margin:0;">'+escapeHtml(l.vehicule)+'</div>' : '')+'</td>'+
+          '<td style="padding:5px 8px;text-align:right;">'+(l.membres.length ? escapeHtml(l.membres.join(', ')) : '<span style="color:#9a6700;">non affectée</span>')+'</td>'+
+          '<td style="padding:5px 8px;text-align:right;">'+(l.depart || '—')+'</td><td style="padding:5px 8px;text-align:right;">'+(l.retour || '—')+'</td>'+
+          '<td style="padding:5px 8px;text-align:right;white-space:nowrap;">'+socDuree(l.min)+'</td><td style="padding:5px 8px;text-align:right;">'+(l.km != null ? l.km : '—')+'</td></tr>'; }).join(''));
+    }).join('')+'</div>';
+  }
+  document.getElementById('kpiVueAutre').innerHTML = h;
+}
+
+// ================= ✅ To Do - Liste : chaque utilisateur ajoute une tâche (véhicule, amélioration de l'appli, information…) =================
+var TODO_TYPES = [
+  { code:'vehicule', lib:'Véhicule', ic:'🚚', aide:'bruit anormal, panne, voyant, carrosserie…' },
+  { code:'appli', lib:'Amélioration de l\'application', ic:'💡', aide:'constat, bug, demande d\'amélioration' },
+  { code:'info', lib:'Information diverse', ic:'ℹ️', aide:'à faire savoir à l\'équipe' },
+  { code:'depot', lib:'Dépôt / matériel', ic:'🏭', aide:'rayonnage, transpalette, locaux…' }
+];
+var TODO_STATUTS = { a_faire:{ lib:'À faire', c:'#2563eb' }, en_cours:{ lib:'En cours', c:'#e8792e' }, fait:{ lib:'Fait', c:'#0f9d58' } };
+var todo = { liste: [], charge: false, erreur: '', filtre: 'ouvertes', type: 'vehicule', ecoute: null };
+function todoDate(iso){ var d = new Date(iso||''); return isNaN(d.getTime()) ? '' : autFr(isoLocal(d))+' à '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); }
+function todoCol(){ return configDocRef ? configDocRef.collection('todo') : null; }
+function todoEcouter(){
+  if(todo.ecoute || !fsReady() || !todoCol()) return;
+  todo.ecoute = true;   // posé avant l'abonnement : la première réponse peut arriver tout de suite
+  todo.ecoute = todoCol().onSnapshot(function(sn){ todo.liste = []; sn.forEach(function(d){ todo.liste.push(Object.assign({ id: d.id }, d.data())); }); todo.charge = true; todo.erreur = ''; if(kpiVueCourante === 'todo') todoRendre(); },
+    function(e){ console.error('todo', e); todo.erreur = (e && e.code) || 'erreur'; todo.charge = true; if(kpiVueCourante === 'todo') todoRendre(); });
+}
+function todoRendre(){
+  todoEcouter();
+  var el = document.getElementById('kpiVueAutre'), brouillon = {};
+  ['todoTitre', 'todoDetail', 'todoVehicule'].forEach(function(id){ var x = document.getElementById(id); if(x) brouillon[id] = x.value; });
+  var urg = document.getElementById('todoUrgent'); if(urg) brouillon.urgent = urg.checked;
+  var typ = TODO_TYPES.find(function(t){ return t.code === todo.type; }) || TODO_TYPES[0];
+  var h = '<div class="card"><h2>✅ To Do - Liste</h2><p class="hint" style="margin:0 0 10px;">Chacun peut ajouter une tâche : un constat sur un véhicule, une demande d\'amélioration de l\'application, une information pour l\'équipe…</p>'+
+    '<div class="kpi-pills" style="margin-bottom:8px;">'+TODO_TYPES.map(function(t, i){ return '<button type="button" class="kpi-pill '+['p-sem', 'p-mois', 'p-prec', 'p-an'][i % 4]+(t.code === todo.type ? ' on' : '')+'" data-todo-type="'+t.code+'">'+t.ic+' '+escapeHtml(t.lib)+'</button>'; }).join('')+'</div>'+
+    '<div class="field" style="margin-bottom:8px;"><input type="text" id="todoTitre" maxlength="140" placeholder="'+escapeHtml(typ.ic+' '+typ.lib+' : '+typ.aide)+'" value="'+escapeHtml(brouillon.todoTitre||'')+'"></div>'+
+    (todo.type === 'vehicule' ? '<div class="field" style="margin-bottom:8px;"><input type="text" id="todoVehicule" maxlength="40" placeholder="Véhicule (immatriculation)" value="'+escapeHtml(brouillon.todoVehicule||'')+'"></div>' : '')+
+    '<div class="field" style="margin-bottom:8px;"><textarea id="todoDetail" maxlength="1500" placeholder="Détail (facultatif)" style="min-height:60px;">'+escapeHtml(brouillon.todoDetail||'')+'</textarea></div>'+
+    '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><label style="display:flex;align-items:center;gap:6px;font-weight:600;margin:0;"><input type="checkbox" id="todoUrgent"'+(brouillon.urgent ? ' checked' : '')+' style="width:18px;height:18px;"> 🔴 Urgent</label>'+
+    '<span style="flex:1;"></span><button type="button" class="btn accent" id="todoAjouter" style="width:auto;">➕ Ajouter la tâche</button></div><div id="todoMsg" class="hint" style="margin-top:6px;"></div></div>';
+  var nb = { ouvertes:0, a_faire:0, en_cours:0, fait:0, toutes: todo.liste.length };
+  todo.liste.forEach(function(t){ var s = t.statut || 'a_faire'; nb[s] = (nb[s]||0)+1; if(s !== 'fait') nb.ouvertes++; });
+  var filtres = [['ouvertes', 'À traiter'], ['a_faire', 'À faire'], ['en_cours', 'En cours'], ['fait', 'Faites'], ['toutes', 'Toutes']];
+  var liste = todo.liste.filter(function(t){ var s = t.statut || 'a_faire'; return todo.filtre === 'toutes' || (todo.filtre === 'ouvertes' ? s !== 'fait' : s === todo.filtre); })
+    .sort(function(a, b){ return (b.urgent ? 1 : 0) - (a.urgent ? 1 : 0) || String(b.creeLe||'').localeCompare(String(a.creeLe||'')); });
+  h += '<div class="card"><h2 style="font-size:15px;">Tâches</h2><div class="kpi-pills" style="margin-bottom:10px;">'+filtres.map(function(f, i){ return '<button type="button" class="kpi-pill '+['p-sem', 'p-sem', 'p-prec', 'p-mois', 'p-maj'][i]+(todo.filtre === f[0] ? ' on' : '')+'" data-todo-filtre="'+f[0]+'">'+f[1]+' ('+(nb[f[0]]||0)+')</button>'; }).join('')+'</div>';
+  if(!fsReady()) h += '<p class="hint" style="color:var(--danger);">⚠ Hors connexion : la liste n\'est pas disponible.</p>';
+  else if(todo.erreur) h += '<p class="hint" style="color:var(--danger);">⚠ Liste indisponible ('+escapeHtml(todo.erreur)+').</p>';
+  else if(!todo.charge) h += '<p class="hint">Chargement…</p>';
+  else if(!liste.length) h += '<p class="hint" style="margin:0;">Aucune tâche dans cette vue.</p>';
+  h += '<div id="todoListe">'+liste.map(function(t){
+    var ty = TODO_TYPES.find(function(x){ return x.code === t.type; }) || { ic:'📝', lib: t.type||'' }, s = t.statut || 'a_faire', st = TODO_STATUTS[s] || TODO_STATUTS.a_faire;
+    var hist = (t.historique||[]).slice(-1)[0];
+    return '<div class="hist-item" data-todo="'+escapeHtml(t.id)+'"'+(t.urgent && s !== 'fait' ? ' style="border-left:4px solid var(--danger);"' : '')+'>'+
+      '<div class="hd"><span class="nom">'+(t.urgent ? '🔴 ' : '')+ty.ic+' '+escapeHtml(t.titre||'')+'</span><span style="color:'+st.c+';font-weight:700;font-size:12.5px;white-space:nowrap;">'+st.lib+'</span></div>'+
+      '<div class="sub">'+escapeHtml(ty.lib)+(t.vehicule ? ' · 🚚 '+escapeHtml(t.vehicule) : '')+' · par '+escapeHtml(t.auteurNom||'?')+' le '+escapeHtml(todoDate(t.creeLe))+'</div>'+
+      (t.detail ? '<div class="sub" style="white-space:pre-wrap;color:var(--ink);">'+escapeHtml(t.detail)+'</div>' : '')+
+      (t.commentaire ? '<div class="sub">💬 '+escapeHtml(t.commentaire)+'</div>' : '')+
+      (hist ? '<div class="sub">Dernier changement : '+escapeHtml((TODO_STATUTS[hist.statut]||{}).lib||hist.statut)+' par '+escapeHtml(hist.par||'')+' le '+escapeHtml(todoDate(hist.le))+'</div>' : '')+
+      '<div class="actions" data-loupe-garde>'+
+        (s === 'a_faire' ? '<button class="btn ghost" data-todo-act="en_cours">▶ En cours</button>' : '')+
+        (s !== 'fait' ? '<button class="btn ghost" data-todo-act="fait">✅ Fait</button>' : '<button class="btn ghost" data-todo-act="a_faire">↩ Rouvrir</button>')+
+        '<button class="btn ghost" data-todo-act="commenter">💬 Commenter</button>'+
+        (state.isAdmin ? '<button class="btn ghost" data-todo-act="suppr" style="color:#c0392b;">🗑 Supprimer</button>' : '')+
+      '</div></div>';
+  }).join('')+'</div></div>';
+  el.innerHTML = h;
+}
+document.getElementById('kpiRefresh').addEventListener('click', function(){ socEv = {}; finFrais = { cle: '', liste: null }; });   // « Actualiser » relit aussi les heures et les frais
+document.getElementById('kpiVueAutre').addEventListener('click', async function(ev){
+  if(kpiVueCourante !== 'todo') return;
+  var bt = ev.target.closest('[data-todo-type]'); if(bt){ todo.type = bt.getAttribute('data-todo-type'); todoRendre(); return; }
+  var bf = ev.target.closest('[data-todo-filtre]'); if(bf){ todo.filtre = bf.getAttribute('data-todo-filtre'); todoRendre(); return; }
+  if(ev.target.closest('#todoAjouter')){
+    var titre = (document.getElementById('todoTitre').value||'').trim(), msg = document.getElementById('todoMsg');
+    if(!titre){ msg.textContent = 'Écris la tâche en une phrase.'; msg.style.color = 'var(--danger)'; return; }
+    if(!fsReady() || !todoCol()){ msg.textContent = 'Hors connexion : tâche non enregistrée.'; msg.style.color = 'var(--danger)'; return; }
+    var now = new Date().toISOString(), par = currentIdentity() || '', ve = document.getElementById('todoVehicule');
+    var doc = { type: todo.type, titre: titre.slice(0, 140), detail: (document.getElementById('todoDetail').value||'').trim().slice(0, 1500), vehicule: ve ? (ve.value||'').trim().slice(0, 40) : '',
+      urgent: document.getElementById('todoUrgent').checked, statut: 'a_faire', auteurNom: par, auteurUid: currentUid(), creeLe: now, historique: [{ statut: 'a_faire', par: par, le: now }] };
+    ev.target.disabled = true;
+    try{ await todoCol().add(doc); ['todoTitre', 'todoDetail', 'todoVehicule'].forEach(function(id){ var x = document.getElementById(id); if(x) x.value = ''; }); document.getElementById('todoUrgent').checked = false; banner('Tâche ajoutée'); todo.filtre = 'ouvertes'; todoRendre(); }
+    catch(e){ console.error('todo ajout', e); msg.textContent = '⚠ Enregistrement impossible ('+((e && e.code)||'erreur')+')'; msg.style.color = 'var(--danger)'; ev.target.disabled = false; }
+    return;
+  }
+  var ba = ev.target.closest('[data-todo-act]'); if(!ba) return;
+  var id = ba.closest('[data-todo]').getAttribute('data-todo'), t = todo.liste.find(function(x){ return x.id === id; }), act = ba.getAttribute('data-todo-act');
+  if(!t || !todoCol()) return;
+  var now2 = new Date().toISOString(), par2 = currentIdentity() || '';
+  try{
+    if(act === 'suppr'){ if(!state.isAdmin || !confirm('Supprimer définitivement la tâche « '+(t.titre||'')+' » ?')) return; await todoCol().doc(id).delete(); banner('Tâche supprimée'); return; }
+    if(act === 'commenter'){ var c = prompt('Commentaire (remplace le précédent) :', t.commentaire || ''); if(c === null) return; await todoCol().doc(id).update({ commentaire: c.trim().slice(0, 600), commentairePar: par2, commentaireLe: now2 }); return; }
+    await todoCol().doc(id).update({ statut: act, historique: (t.historique||[]).concat([{ statut: act, par: par2, le: now2 }]) });
+  }catch(e){ console.error('todo', e); banner('⚠ Action impossible ('+((e && e.code)||'erreur')+')'); }
+});
 kpiVue();
 
 
@@ -16403,7 +16616,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0201';
+var APP_VERSION = '2026.0202';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
