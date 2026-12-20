@@ -299,6 +299,8 @@ function blHtml(b){
   if(b.instructions) d += '<h4>Instructions / observations</h4><div class="instr">'+esc(b.instructions)+'</div>';
   d += '<h4>Client</h4><div>'+esc(b.client||'—')+'</div>';
   if(b.portRetour) d += '<div class="imperatif" style="background:#fff3e0;color:#8a5a00;border-color:#f0c36d;">🔁 PORT RETOUR : reprendre '+esc(b.portRetour.article || 'l\'article prévu')+' — pas de livraison sans reprise</div>';
+  if(b.retour && b.retour.reprise) d += '<div class="ligne" style="font-weight:700;">🔁 Reprise à déposer : '+esc(retourTexte(b.retour.reprise))+'</div>';
+  if(b.retour && b.retour.echec && b.retour.echec.dest !== 'depot') d += '<div class="ligne">❌ Si la livraison échoue : '+esc(retourTexte(b.retour.echec))+'</div>';
   if(b.cr) d += '<div class="imperatif" style="background:#fff8dc;color:#8a5a00;border-color:#e0b100;">💶 CONTRE-REMBOURSEMENT : encaisser '+(b.cr.montant > 0 ? crEur(b.cr.montant) : 'le montant à vérifier')+(b.cr.ordreLibelle ? ' — à l\'ordre de '+esc(b.cr.ordreLibelle) : '')+(b.cr.modes && b.cr.modes.length ? '<br>Modes acceptés : '+esc(b.cr.modes.map(function(m){ return CR_MODES_LIB[m] || m; }).join(', ')) : '')+(b.cr.texte ? '<br>Agenda : « '+esc(b.cr.texte)+' »' : '')+'<br>À encaisser avant la signature du client.</div>';
   if(b.incompleteBloquante) d += '<div class="ligne" style="color:#8a5a00;font-weight:700;">⚠ Client : commande incomplète bloquante (départ seulement avec tous les colis ou un code)</div>';
   var avB = avarieDuBL(b.numero), decB = decisionAvarie(b.numero);
@@ -1273,6 +1275,7 @@ function etatDechargement(p){
 // Le chauffeur la dépose à quai et la photographie ; s'il ne décharge pas, il lui faut l'accord de l'exploitation
 // (code de dérogation « retour_non_decharge » émis sur la tournée, cible « TOURNEE ») pour clôturer sa tournée.
 var DEROG_CIBLE_TOURNEE = 'TOURNEE', DEROG_RETOUR = 'retour_non_decharge';
+function retourTexte(o){ var a = o.adresse || {}; return (o.ic || '')+' '+(o.lib || '')+(o.nom && o.dest !== 'depot' && o.dest !== 'poubelle_depot' ? ' — '+o.nom+(a.ville ? ' ('+[a.cp, a.ville].filter(Boolean).join(' ')+')' : '') : ''); }
 function retoursBL(){
   return S.bls.filter(function(b){
     var e = etatBL(b.numero);

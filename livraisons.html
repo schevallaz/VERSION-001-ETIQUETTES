@@ -661,7 +661,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0104';
+var APP_VERSION = '2026.0105';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1219,6 +1219,80 @@ function renderBonList(opts){
 }
 
 // ---------- panneau de gestion complet d'un BL (contrôle, informations, cycle RDV/validation/tournée) ----------
+// ================= Marchandise de retour (E1) : destination d'une reprise et d'une livraison qui échoue =================
+// b.retourMarchandise = { reprise: { dest, clientCode? }, echec: { dest }, majPar, majLe } — défaut : retour au dépôt.
+// Le chauffeur reçoit la destination résolue (nom + adresse) dans son lien ; il pourra l'ajuster sur place (E3).
+var RETOUR_DESTS = {
+  depot: { ic: '🏭', lib: 'Retour au dépôt (stock ou autre tournée)' },
+  magasin: { ic: '🏬', lib: 'Retour au magasin d\'origine' },
+  benne: { ic: '♻️', lib: 'Benne de recyclage chez un donneur d\'ordres' },
+  poubelle_depot: { ic: '🗑️', lib: 'Poubelle du dépôt' }
+};
+var RETOUR_CHOIX = { reprise: ['depot', 'magasin', 'benne', 'poubelle_depot'], echec: ['depot', 'magasin'] };
+var retourBrouillons = {};
+function blAReprise(b){ var f = (factBrouillons && factBrouillons[b.numero]) || b.facturation || {}; return !!(b && (b.reprise || f.mode === 'port_retour')); }
+function retourClientsBenne(){ return (state.base.clients || []).filter(function(c){ return c.benneRecyclage && c.actif !== false; }); }
+function retourMagasinOrigine(b){
+  if(b.origineCollecte){ var col = (state.collectes || []).find(function(x){ return x.numero === b.origineCollecte; }); if(col) return { nom: col.sourceNom || '', adresse: col.sourceAdresse || null }; }
+  var cl = state.base.clients || [], f = b.facturation || {}, c = f.clientCode ? cl.find(function(x){ return x.code === f.clientCode; }) : null;
+  if(!c){ var noms = clientsDuBL(b).toLowerCase().split(', '); c = cl.find(function(x){ return x.nom && noms.indexOf(String(x.nom).toLowerCase()) >= 0; }); }
+  return c ? { nom: c.nom || c.code, adresse: { adresse1: c.adresse1 || '', cp: c.cp || '', ville: c.ville || '' } } : { nom: '', adresse: null };
+}
+function retourCible(b, kind, brouillon){
+  var r = (brouillon || b.retourMarchandise || {})[kind] || {}, dest = RETOUR_DESTS[r.dest] && RETOUR_CHOIX[kind].indexOf(r.dest) >= 0 ? r.dest : 'depot', d = RETOUR_DESTS[dest];
+  var o = { dest: dest, ic: d.ic, lib: d.lib, nom: '', adresse: null, manque: '' };
+  if(dest === 'magasin'){ var m = retourMagasinOrigine(b); o.nom = m.nom; o.adresse = m.adresse; if(!m.nom) o.manque = 'magasin d\'origine inconnu (client du BL ?)'; else if(!m.adresse || !(m.adresse.cp || m.adresse.ville)) o.manque = 'adresse du magasin inconnue (fiche client)'; }
+  else if(dest === 'benne'){ var c = (state.base.clients || []).find(function(x){ return x.code === r.clientCode; }); if(c){ o.clientCode = c.code; o.nom = c.nom || c.code; o.adresse = { adresse1: c.adresse1 || '', cp: c.cp || '', ville: c.ville || '' }; } else o.manque = 'choisis le donneur d\'ordres équipé d\'une benne'; }
+  else o.nom = state.agencyName || 'Dépôt';
+  return o;
+}
+function retourCibleTexte(o){ var a = o.adresse || {}; return o.ic+' '+o.lib+(o.nom && o.dest !== 'depot' && o.dest !== 'poubelle_depot' ? ' — '+o.nom+(a.ville ? ' ('+[a.cp, a.ville].filter(Boolean).join(' ')+')' : '') : ''); }
+function renderBLRetour(numero){
+  var box = document.getElementById('bl-retour-'+numero), b = state.bons.find(function(x){ return x.numero === numero; }); if(!box || !b) return;
+  var br = retourBrouillons[numero] = retourBrouillons[numero] || JSON.parse(JSON.stringify(b.retourMarchandise || {}));
+  var champ = 'width:100%;padding:8px 9px;border:1px solid var(--line-strong);border-radius:8px;font-size:14px;background:#fff;font-family:inherit;';
+  function bloc(kind, titre){
+    var o = retourCible(b, kind, br), h = '<div class="field" style="margin-top:8px;"><label>'+titre+'</label><select data-retour="'+kind+'" data-numero="'+escapeHtml(numero)+'" style="'+champ+'">'+
+      RETOUR_CHOIX[kind].map(function(k){ return '<option value="'+k+'"'+(o.dest === k ? ' selected' : '')+'>'+RETOUR_DESTS[k].ic+' '+escapeHtml(RETOUR_DESTS[k].lib)+'</option>'; }).join('')+'</select></div>';
+    if(o.dest === 'benne'){
+      var bennes = retourClientsBenne();
+      h += bennes.length ? '<div class="field"><label>Donneur d\'ordres équipé d\'une benne</label><select data-retour-benne="'+kind+'" data-numero="'+escapeHtml(numero)+'" style="'+champ+'"><option value="">Choisir…</option>'+
+        bennes.map(function(c){ return '<option value="'+escapeHtml(c.code)+'"'+(o.clientCode === c.code ? ' selected' : '')+'>'+escapeHtml((c.nom || c.code)+(c.ville ? ' ('+c.ville+')' : ''))+'</option>'; }).join('')+'</select></div>'
+        : '<div class="hint" style="color:var(--danger);">Aucun donneur d\'ordres n\'est équipé d\'une benne : coche « Équipé d\'une benne de recyclage » dans sa fiche (Gestion Dépôt › Clients).</div>';
+    }
+    h += '<div class="hint" style="margin:2px 0 0;">'+(o.manque ? '<span style="color:var(--danger);">⚠ '+escapeHtml(o.manque)+'</span>' : '→ '+escapeHtml(retourCibleTexte(o)))+'</div>';
+    return h;
+  }
+  var h = '<div style="margin-top:14px;padding:10px 12px;border:1px solid var(--line-strong);border-radius:10px;background:#fbfaf6;"><div style="font-weight:800;">↩️ Marchandise de retour</div>'+
+    '<div class="hint" style="margin:2px 0 0;">Où va la marchandise qui revient avec le chauffeur. Il pourra l\'ajuster sur place ; tu le verras dans le suivi.</div>';
+  if(blAReprise(b)) h += bloc('reprise', '🔁 Reprise'+((((factBrouillons && factBrouillons[numero]) || b.facturation || {}).articleRepris) ? ' : '+escapeHtml(((factBrouillons && factBrouillons[numero]) || b.facturation).articleRepris) : '')+' — à déposer');
+  h += bloc('echec', b.origineCollecte ? '❌ Si la livraison directe échoue' : '❌ Si la livraison échoue');
+  if(b.retourMarchandise && b.retourMarchandise.majLe) h += '<div class="hint" style="font-size:11.5px;">Dernière modification : '+escapeHtml(b.retourMarchandise.majPar || '')+' le '+escapeHtml(fmtDateHeure(b.retourMarchandise.majLe))+'</div>';
+  h += '<div class="btn-row"><button type="button" class="btn ghost" data-retour-enreg data-numero="'+escapeHtml(numero)+'" style="width:100%;">Enregistrer la marchandise de retour</button></div></div>';
+  box.innerHTML = h;
+}
+document.addEventListener('change', function(ev){
+  var t = ev.target; if(!t.getAttribute) return;
+  var k = t.getAttribute('data-retour'), kb = t.getAttribute('data-retour-benne'), n = t.getAttribute('data-numero');
+  if(!n || (!k && !kb)) return;
+  var br = retourBrouillons[n] = retourBrouillons[n] || {};
+  if(k){ br[k] = Object.assign({}, br[k] || {}, { dest: t.value }); if(t.value !== 'benne') delete br[k].clientCode; }
+  else br[kb] = Object.assign({}, br[kb] || {}, { clientCode: t.value });
+  renderBLRetour(n);
+});
+document.addEventListener('click', async function(ev){
+  var e = ev.target.closest && ev.target.closest('[data-retour-enreg]'); if(!e) return;
+  var n = e.getAttribute('data-numero'), b = state.bons.find(function(x){ return x.numero === n; }); if(!b) return;
+  var br = retourBrouillons[n] || {}, r = {};
+  ['reprise', 'echec'].forEach(function(k){ if(br[k] && br[k].dest){ r[k] = { dest: br[k].dest }; if(br[k].dest === 'benne' && br[k].clientCode) r[k].clientCode = br[k].clientCode; } });
+  if(r.reprise && r.reprise.dest === 'benne' && !r.reprise.clientCode){ banner('Choisis le donneur d\'ordres équipé d\'une benne'); return; }
+  r.majPar = currentIdentity ? (currentIdentity() || '') : ''; r.majLe = new Date().toISOString();
+  e.disabled = true;
+  await saveBonPatch(n, { retourMarchandise: r });
+  delete retourBrouillons[n];
+  renderBLRetour(n);
+  banner('Marchandise de retour du BL '+n+' enregistrée');
+});
 function renderBLManagePanel(numero, boxId){
   var box = document.getElementById(boxId);
   var b = state.bons.find(function(x){ return x.numero===numero; });
@@ -1282,11 +1356,14 @@ function renderBLManagePanel(numero, boxId){
   html += '<div class="btn-row"><button class="btn primary" id="bl-savectrl-'+numero+'" style="width:100%;">Enregistrer et contrôler</button></div>';
 
   html += '<div id="bl-fact-'+numero+'"></div>';
+  html += '<div id="bl-retour-'+numero+'"></div>';
   html += '<div id="bl-actions-'+numero+'" style="margin-top:14px;"></div>';
 
   box.innerHTML = html;
   majTempsPanneauBL(numero);
+  retourBrouillons[numero] = null;
   renderBLFacturation(numero);
+  renderBLRetour(numero);
   box.style.display = 'block';
   renderBLActions(numero);
   wireBlVilleAssist(numero);
@@ -1983,6 +2060,7 @@ function renderBLFacturation(numero){
   if(b.facturation && b.facturation.majLe) h += '<div class="hint" style="font-size:11.5px;">Dernière modification : '+escapeHtml(b.facturation.majPar||'')+' le '+escapeHtml(String(b.facturation.majLe).slice(0, 16).replace('T', ' à '))+'</div>';
   h += '<div class="btn-row"><button type="button" class="btn accent" data-fact-enreg data-numero="'+numero+'" style="width:100%;">Enregistrer la facturation</button></div>';
   box.innerHTML = h;
+  renderBLRetour(numero);   // la reprise apparaît dès que le mode « port retour » est choisi
 }
 document.addEventListener('input', function(ev){
   var k = ev.target.getAttribute && ev.target.getAttribute('data-fact'), numero = k && ev.target.getAttribute('data-numero');
@@ -5859,6 +5937,7 @@ function snapshotLivreur(inst, version, modifications){
         commandes: (b.commandes||[]).map(function(cm){ return { labelNumber: cm.labelNumber||'', colis: cm.colis||0, poids: cm.poids||0, emplacement: cm.emplacement||'' }; }),
         // port retour : article à reprendre ; client « commande incomplète bloquante » : départ bloqué si des colis manquent (dérogation par code)
         portRetour: (b.facturation && b.facturation.mode === 'port_retour') ? { article: b.facturation.articleRepris || '' } : null,
+        retour: { reprise: blAReprise(b) ? retourCible(b, 'reprise') : null, echec: retourCible(b, 'echec') },
         incompleteBloquante: !!((factClientDuBL(b) || {}).incompleteBloquante),
         cr: (function(){ var c = crDuBL(b); return c ? { montant: c.montant > 0 ? c.montant : null, aVerifier: !(c.montant > 0), modes: c.modes || [], ordreLibelle: c.ordreLibelle || '', texte: c.texte || '' } : null; })() };
     })
@@ -6736,6 +6815,8 @@ function renderCollecteDestFields(){
         '<label style="display:flex;align-items:center;gap:6px;font-weight:400;margin:0;"><input type="checkbox" id="col-dest-reprise" style="width:17px;height:17px;">Reprise</label>'+
         '<label style="display:flex;align-items:center;gap:6px;font-weight:400;margin:0;"><input type="checkbox" id="col-dest-montage" style="width:17px;height:17px;">Montage</label>'+
       '</div>'+
+      '<div class="field"><label>❌ Si la livraison directe échoue, la marchandise va…</label><select id="col-dest-echec" style="width:100%;padding:10px 11px;border:1px solid var(--line-strong);border-radius:9px;font-size:14px;background:#fff;font-family:inherit;">'+
+        '<option value="depot">🏭 Au dépôt (stock ou autre tournée)</option><option value="magasin">🏬 Au magasin d\'origine (lieu d\'enlèvement)</option></select></div>'+
       '<div class="field"><label>Instruction / Observation</label><textarea id="col-dest-instr" style="width:100%;min-height:56px;padding:8px;border:1px solid var(--line-strong);border-radius:8px;font-family:inherit;font-size:14px;"></textarea></div>';
   } else if(type==='retour_depot'){
     el.innerHTML = '<div class="field"><label>Client (pour la fiche de réception)</label><input type="text" id="col-dest-client" placeholder="Nom du client STLS"></div>';
@@ -7060,8 +7141,11 @@ document.getElementById('btnSaveCollecte').addEventListener('click', async funct
       rdv: { date:'', creneauDebut:'', creneauFin:'', prisPar:'', dateHeurePrise:'', observations:'' },
       validationExploitant: { valide:false, par:'', le:'' },
       reprise: document.getElementById('col-dest-reprise').checked, montage: document.getElementById('col-dest-montage').checked, instructions: document.getElementById('col-dest-instr').value.trim(),
-      tourneeId: '', type: 'collecte', origineCollecte: numero, createdAt: new Date().toISOString()
+      tourneeId: '', type: 'collecte', origineCollecte: numero, createdAt: new Date().toISOString(),
+      retourMarchandise: { echec: { dest: ((document.getElementById('col-dest-echec')||{}).value === 'magasin') ? 'magasin' : 'depot' } }
     };
+    if(bl.reprise) bl.retourMarchandise.reprise = { dest: 'depot' };
+    collecte.destinationEchec = bl.retourMarchandise.echec.dest;
     bl.statut = controlerBL(bl).complet ? 'complet' : 'incomplet';
     if(fsReady() && blColRef){
       try{ await blColRef.doc(blNumero).set(bl); }catch(e){ console.error('Firestore create BL collecte error', e); }
