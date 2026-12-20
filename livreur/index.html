@@ -974,7 +974,8 @@ var DEROG_TYPES_DEFAUT = [
   { code: 'port_retour_sans_reprise', libelle: 'Port retour : livrer sans reprendre l\'article', actif: true },
   { code: 'chargement_incomplet', libelle: 'Chargement incomplet : départ autorisé', actif: true },
   { code: 'cr_non_encaisse_livrer', libelle: 'Contre-remboursement non encaissé : livrer quand même', actif: true },
-  { code: 'cr_non_encaisse_retour', libelle: 'Contre-remboursement non encaissé : rentrer avec la marchandise', actif: true }
+  { code: 'cr_non_encaisse_retour', libelle: 'Contre-remboursement non encaissé : rentrer avec la marchandise', actif: true },
+  { code: 'retour_non_decharge', libelle: 'Marchandise de retour non déchargée : clôture de tournée autorisée', actif: true }
 ];
 var DEROG_ITERATIONS = 150000;   // dérivation lente : un code à 6 chiffres ne peut pas être retrouvé en essayant toutes les valeurs
 function derogTypes(liste){ var l = Array.isArray(liste) && liste.length ? liste : DEROG_TYPES_DEFAUT; return l.filter(function(t){ return t && t.code && t.actif !== false; }); }
@@ -1041,6 +1042,7 @@ document.addEventListener('click', async function(ev){
   if(a === 'envoyer'){
     b.disabled = true;
     var type = document.getElementById('derog-type-'+n).value, com = document.getElementById('derog-com-'+n).value.trim().slice(0, 300);
+    if(n === DEROG_CIBLE_TOURNEE && !com){ b.disabled = false; derogMsg[n] = { ok: false, t: 'Explique pourquoi tu ne décharges pas.' }; render(); return; }
     await enregistrerEvenement(n, 'demande_derogation', { derogationType: type, commentaire: com });
     derogOuvert[n] = null; derogMsg[n] = { ok: true, t: 'Demande envoyée. Appelle l\'exploitation si c\'est urgent.' };
     render(); reouvrirDetail(n); return;
@@ -1267,6 +1269,38 @@ function etatDechargement(p){
   var c = photosLigne(p, 'photo_camion_retour').length, q = photosLigne(p, 'photo_quai_retour').length;
   return c && q ? 'decharge' : (c ? 'camion' : 'a_decharger');
 }
+// ---------- marchandise de retour au dépôt : livraisons non abouties et reprises « port retour » ----------
+// Le chauffeur la dépose à quai et la photographie ; s'il ne décharge pas, il lui faut l'accord de l'exploitation
+// (code de dérogation « retour_non_decharge » émis sur la tournée, cible « TOURNEE ») pour clôturer sa tournée.
+var DEROG_CIBLE_TOURNEE = 'TOURNEE', DEROG_RETOUR = 'retour_non_decharge';
+function retoursBL(){
+  return S.bls.filter(function(b){
+    var e = etatBL(b.numero);
+    if(e === 'echec') return true;
+    return e === 'livre' && !!b.portRetour && !derogAccordee(b.numero, 'port_retour_sans_reprise');
+  });
+}
+function retourBLDepose(b){ return countEv(b.numero, 'photo_quai_retour_bl') > 0; }
+function clotureSansDechargement(){ return derogAccordee(DEROG_CIBLE_TOURNEE, DEROG_RETOUR); }
+function finDerogHtml(){
+  var n = DEROG_CIBLE_TOURNEE, o = derogOuvert[n];
+  var h = '<div class="bloc-signature" style="margin-top:10px;"><div class="lbl">🚫 Tu ne décharges pas ?</div>'+
+    '<div class="ligne" style="font-size:13px;">Sans déchargement, la fin de tournée demande l\'accord de l\'exploitation : envoie ta demande, puis saisis le code qu\'on te donne.</div>';
+  var dem = S.events.filter(function(e){ return e.bl === n && e.type === 'demande_derogation'; }).sort(function(a, b){ return String(a.dateHeureAppareil||'').localeCompare(String(b.dateHeureAppareil||'')); }).pop();
+  if(dem) h += '<div class="etape-fait" style="margin:6px 0;">⏳ Demande envoyée à '+esc(hhmm(dem.dateHeureAppareil))+(dem.commentaire ? ' : « '+esc(dem.commentaire)+' »' : '')+'. Appelle l\'exploitation si c\'est urgent.</div>';
+  if(o === 'demande'){
+    h += '<div data-centrer><select id="derog-type-'+n+'" style="display:none;"><option value="'+DEROG_RETOUR+'">'+DEROG_RETOUR+'</option></select>'+
+      '<textarea id="derog-com-'+n+'" placeholder="Pourquoi ne décharges-tu pas ? (obligatoire)" style="width:100%;min-height:60px;padding:10px;border-radius:10px;border:1px solid #ccc;font-size:15px;font-family:inherit;margin-bottom:8px;"></textarea>'+
+      '<button class="btn act" data-dact="envoyer" data-bl="'+n+'">Envoyer la demande</button><button class="btn ghost" data-dact="fermer" data-bl="'+n+'" style="margin-top:6px;">Annuler</button></div>';
+  } else if(o === 'code'){
+    h += '<div data-centrer><div class="lbl">Code donné par l\'exploitation</div><input id="derog-code-'+n+'" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123 456" style="width:100%;padding:14px;border-radius:10px;border:1px solid #ccc;font-size:24px;letter-spacing:4px;text-align:center;margin-bottom:8px;">'+
+      '<button class="btn act" data-dact="valider" data-bl="'+n+'">Valider le code</button><button class="btn ghost" data-dact="fermer" data-bl="'+n+'" style="margin-top:6px;">Annuler</button></div>';
+  } else {
+    h += '<div style="display:flex;gap:8px;margin-top:6px;"><button class="btn ghost" data-dact="demande" data-bl="'+n+'" style="flex:1;">🔓 Demander l\'accord</button><button class="btn ghost" data-dact="code" data-bl="'+n+'" style="flex:1;">🔑 J\'ai un code</button></div>';
+  }
+  if(derogMsg[n]) h += '<div style="margin-top:8px;font-weight:700;color:'+(derogMsg[n].ok ? 'var(--green, #1e8e3e)' : 'var(--red, #c0392b)')+';">'+esc(derogMsg[n].t)+'</div>';
+  return h+'</div>';
+}
 function finTourneeHtml(){
   var fin = dernierEv('tournee_terminee_livreur');
   if(fin) return '<div class="etape-ok" style="margin-top:8px;">🏁 Tournée validée à '+esc(hhmm(fin.dateHeureAppareil))+' · compteur '+esc(String(fin.kmFin))+' km'+(typeof fin.kmParcourus==='number' ? ' · '+esc(String(fin.kmParcourus))+' km parcourus' : '')+'</div>'+
@@ -1286,7 +1320,22 @@ function finTourneeHtml(){
       h += '</div>';
     });
   }
-  if(actif >= 0) return h+'<div class="ligne" style="margin-top:8px;font-weight:700;">Dépose toutes les ramasses pour valider la fin de ta tournée.</div>';
+  // livraisons non abouties et reprises « port retour » : la marchandise rentre au dépôt → photo sur le quai
+  var retours = retoursBL(), resteBL = retours.filter(function(b){ return !retourBLDepose(b); }).length;
+  if(retours.length){
+    h += '<div class="lbl" style="margin-top:10px;">↩️ Marchandise de retour à déposer à quai</div>'+
+      '<div class="ligne" style="font-size:13px;">Décharge la marchandise sur le quai du dépôt et prends-la en photo.</div>';
+    retours.forEach(function(b){
+      var ok = retourBLDepose(b), quoi = etatBL(b.numero) === 'echec' ? '❌ Livraison non aboutie' : '🔁 Reprise port retour'+(b.portRetour && b.portRetour.article ? ' : '+b.portRetour.article : '');
+      h += '<div class="pos-ligne" style="border-left:5px solid '+(ok ? '#1e8e3e' : 'var(--accent)')+';"><div><strong>BL '+esc(b.numero)+'</strong> · '+esc(b.destinataire||b.contremarque||'')+'<br><small>'+esc(quoi)+'</small></div>'+
+        (ok ? '<div class="ligne" style="color:#1e8e3e;font-weight:700;">✅ Déposée à quai · 📷 photo faite</div>'+photosSectionHtml(b.numero, 'photo_quai_retour_bl', 'Photo sur le quai', true)
+            : photosSectionHtml(b.numero, 'photo_quai_retour_bl', 'Photo sur le quai', true))+'</div>';
+    });
+  }
+  if(actif >= 0 || resteBL){
+    if(!clotureSansDechargement()) return h+'<div class="ligne" style="margin-top:8px;font-weight:700;">Dépose toute la marchandise de retour à quai pour valider la fin de ta tournée.</div>'+finDerogHtml();
+    h += '<div class="etape-ok" style="margin-top:8px;">🔓 Accord de l\'exploitation : fin de tournée autorisée sans décharger la marchandise de retour.</div>';
+  }
   var kd = kmDepartTournee();
   h += '<div class="bloc-signature" data-centrer style="margin-top:10px;"><div class="lbl">Kilométrage au compteur (fin de tournée)</div>'+
     (S.tournee.vehicule ? '<div class="ligne" style="font-size:13px;">Véhicule '+esc(S.tournee.vehicule)+'</div>' : '')+

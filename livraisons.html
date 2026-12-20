@@ -661,7 +661,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0103';
+var APP_VERSION = '2026.0104';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -2055,7 +2055,8 @@ var DEROG_TYPES_DEFAUT = [
   { code: 'port_retour_sans_reprise', libelle: 'Port retour : livrer sans reprendre l\'article', actif: true },
   { code: 'chargement_incomplet', libelle: 'Chargement incomplet : départ autorisé', actif: true },
   { code: 'cr_non_encaisse_livrer', libelle: 'Contre-remboursement non encaissé : livrer quand même', actif: true },
-  { code: 'cr_non_encaisse_retour', libelle: 'Contre-remboursement non encaissé : rentrer avec la marchandise', actif: true }
+  { code: 'cr_non_encaisse_retour', libelle: 'Contre-remboursement non encaissé : rentrer avec la marchandise', actif: true },
+  { code: 'retour_non_decharge', libelle: 'Marchandise de retour non déchargée : clôture de tournée autorisée', actif: true }
 ];
 var DEROG_ITERATIONS = 150000;   // dérivation lente : un code à 6 chiffres ne peut pas être retrouvé en essayant toutes les valeurs
 function derogTypes(liste){ var l = Array.isArray(liste) && liste.length ? liste : DEROG_TYPES_DEFAUT; return l.filter(function(t){ return t && t.code && t.actif !== false; }); }
@@ -3054,9 +3055,12 @@ var derog = { demandes: [], journal: [], ecoutes: {}, form: null, codeAffiche: n
 function derogCol(){ return fsReady() && state.currentAgencyCode ? db.collection('stls_depot').doc('agency_'+state.currentAgencyCode).collection('derogations') : null; }
 function derogTypesAgence(){   // types de l'agence + types par défaut ajoutés depuis (contre-remboursement) s'ils manquent à une liste déjà personnalisée
   var l = Array.isArray(state.base.derogationTypes) && state.base.derogationTypes.length ? state.base.derogationTypes.slice() : DEROG_TYPES_DEFAUT.slice();
-  DEROG_TYPES_DEFAUT.forEach(function(t){ if(/^cr_/.test(t.code) && !l.some(function(x){ return x && x.code === t.code; })) l.push(t); });
+  DEROG_TYPES_DEFAUT.forEach(function(t){ if(/^(cr_|retour_non_decharge$)/.test(t.code) && !l.some(function(x){ return x && x.code === t.code; })) l.push(t); });
   return derogTypes(l);
 }
+// « TOURNEE » : dérogation sur la tournée elle-même (fin de tournée sans décharger la marchandise de retour)
+var DEROG_CIBLE_TOURNEE = 'TOURNEE';
+function derogCible(bl){ return bl === DEROG_CIBLE_TOURNEE ? '<b>🏁 Fin de tournée</b>' : '<b>BL '+escapeHtml(bl||'?')+'</b>'; }
 function derogLibelleType(code){ var t = (state.base.derogationTypes && state.base.derogationTypes.length ? state.base.derogationTypes : DEROG_TYPES_DEFAUT).find(function(x){ return x.code === code; }); return t ? t.libelle : code; }
 // tournées dont le lien livreur est actif (aujourd'hui ou à venir, non terminées)
 function derogInstancesActives(){
@@ -3108,7 +3112,7 @@ function renderDerogations(){
   var h = '';
   if(derog.codeAffiche){
     var c = derog.codeAffiche;
-    h += '<div class="derog-code"><div>Code à dicter au chauffeur pour le <b>BL '+escapeHtml(c.bl)+'</b> · '+escapeHtml(derogLibelleType(c.type))+'</div><div class="chiffres">'+c.code.replace(/(\d{3})(\d{3})/, '$1 $2')+'</div>'+
+    h += '<div class="derog-code"><div>Code à dicter au chauffeur pour '+derogCible(c.bl)+' · '+escapeHtml(derogLibelleType(c.type))+'</div><div class="chiffres">'+c.code.replace(/(\d{3})(\d{3})/, '$1 $2')+'</div>'+
       '<div class="hint" style="margin:0;">Valable une seule fois, jusqu\'au '+fmtDate(c.valideJusqua.slice(0, 10))+' 23h59. Ce code ne sera plus affiché ensuite.</div>'+
       '<button type="button" class="btn ghost" data-derog-ok style="width:auto;margin-top:8px;padding:6px 14px;">J\'ai transmis le code</button></div>';
   }
@@ -3117,7 +3121,7 @@ function renderDerogations(){
     var j = derogEtatDemande(e);
     var etat = j ? (j.statut === 'utilisee' ? '<span style="color:var(--accent);">✓ code utilisé</span>' : (j.statut === 'refusee' ? '<span class="neg">refusée par '+escapeHtml(j.autorisePar||'')+'</span>' : '<span style="color:#2563eb;">code généré par '+escapeHtml(j.autorisePar||'')+'</span>')) : '<span class="neg">en attente</span>';
     var ouvert = derog.form && derog.form.demandeId === e.id;
-    return '<div class="derog-dem"><div class="hd"><span><b>BL '+escapeHtml(e.bl||'?')+'</b> · '+escapeHtml(derogLibelleType(e.derogationType))+'</span>'+etat+'</div>'+
+    return '<div class="derog-dem"><div class="hd"><span>'+derogCible(e.bl)+' · '+escapeHtml(derogLibelleType(e.derogationType))+'</span>'+etat+'</div>'+
       '<div class="sub">'+escapeHtml(e._livreur||'Chauffeur')+' · tournée '+escapeHtml(e._tourneeId||'')+' du '+fmtDate(e._date)+' · '+fmtDateHeure(e.dateHeureAppareil)+(e.commentaire ? '<br>« '+escapeHtml(e.commentaire)+' »' : '')+'</div>'+
       (!j ? (ouvert ? derogFormHtml(champ) : '<div class="btn-row" style="margin-top:6px;"><button type="button" class="btn accent" data-derog-repondre="'+escapeHtml(e.id)+'" style="width:100%;">Décider et générer un code</button></div>') : '')+'</div>';
   }).join('') : '<div class="hint">Aucune demande sur les tournées en cours.</div>';
@@ -3132,7 +3136,7 @@ function renderDerogations(){
   h += derog.journal.length ? '<table class="fact-tab"><thead><tr><th>Le</th><th>BL</th><th>Dérogation</th><th>Demandeur</th><th>Autorisé par</th><th>État</th></tr></thead><tbody>'+derog.journal.map(function(j){
     var et = { generee: 'code en attente', utilisee: '✓ utilisée', annulee: 'annulée', refusee: 'refusée' }[j.statut] || j.statut;
     if(j.statut === 'generee' && j.valideJusqua && j.valideJusqua < new Date().toISOString()) et = 'expirée';
-    return '<tr><td>'+fmtDateHeure(j.autoriseLe)+'</td><td>'+escapeHtml(j.bl)+'</td><td>'+escapeHtml(j.typeLibelle||j.type)+(j.commentaire ? '<br><small style="color:var(--ink-soft);">'+escapeHtml(j.commentaire)+'</small>' : '')+'</td><td>'+escapeHtml(j.demandeur||'—')+'</td><td>'+escapeHtml(j.autorisePar||'')+'</td><td>'+escapeHtml(et)+'</td></tr>';
+    return '<tr><td>'+fmtDateHeure(j.autoriseLe)+'</td><td>'+(j.bl === DEROG_CIBLE_TOURNEE ? 'Fin de tournée' : escapeHtml(j.bl))+'</td><td>'+escapeHtml(j.typeLibelle||j.type)+(j.commentaire ? '<br><small style="color:var(--ink-soft);">'+escapeHtml(j.commentaire)+'</small>' : '')+'</td><td>'+escapeHtml(j.demandeur||'—')+'</td><td>'+escapeHtml(j.autorisePar||'')+'</td><td>'+escapeHtml(et)+'</td></tr>';
   }).join('')+'</tbody></table>' : '<div class="hint">Aucune dérogation pour l\'instant.</div>';
   el.innerHTML = h;
 }
@@ -3143,7 +3147,7 @@ function derogFormHtml(champ){
   var bls = inst ? state.bons.filter(function(b){ return (b.affectation && b.affectation.instanceId === inst.id) || b.tourneeInstanceId === inst.id; }) : [];
   return '<div class="derog-form">'+
     (f.demandeId ? '' : '<div class="row2"><div class="field"><label>Tournée</label><select data-derogf="instanceId" style="'+champ+'width:100%;">'+actives.map(function(i){ return '<option value="'+escapeHtml(i.id)+'"'+(inst && i.id === inst.id ? ' selected' : '')+'>'+escapeHtml(i.tourneeId+' du '+fmtDate(i.date)+((i.livreur||{}).nom ? ' · '+i.livreur.nom : ''))+'</option>'; }).join('')+'</select></div>'+
-      '<div class="field"><label>BL</label><select data-derogf="bl" style="'+champ+'width:100%;"><option value="">Choisir…</option>'+bls.map(function(b){ return '<option value="'+escapeHtml(b.numero)+'"'+(b.numero === f.bl ? ' selected' : '')+'>'+escapeHtml(b.numero+' · '+(b.contremarque||''))+'</option>'; }).join('')+'</select></div></div>')+
+      '<div class="field"><label>BL</label><select data-derogf="bl" style="'+champ+'width:100%;"><option value="">Choisir…</option><option value="'+DEROG_CIBLE_TOURNEE+'"'+(f.bl === DEROG_CIBLE_TOURNEE ? ' selected' : '')+'>🏁 Fin de tournée (marchandise de retour)</option>'+bls.map(function(b){ return '<option value="'+escapeHtml(b.numero)+'"'+(b.numero === f.bl ? ' selected' : '')+'>'+escapeHtml(b.numero+' · '+(b.contremarque||''))+'</option>'; }).join('')+'</select></div></div>')+
     '<div class="field"><label>Type de dérogation</label><select data-derogf="type" style="'+champ+'width:100%;">'+derogTypesAgence().map(function(t){ return '<option value="'+escapeHtml(t.code)+'"'+(t.code === f.type ? ' selected' : '')+'>'+escapeHtml(t.libelle)+'</option>'; }).join('')+'</select></div>'+
     '<div class="field"><label>Commentaire (journal)</label><input type="text" data-derogf="commentaire" value="'+escapeHtml(f.commentaire||'')+'" placeholder="ex. client d\'accord pour reprise ultérieure" style="'+champ+'width:100%;"></div>'+
     '<div class="btn-row"><button type="button" class="btn ghost" data-derog-annuler style="width:100%;">Annuler</button>'+(f.demandeId ? '<button type="button" class="btn ghost" data-derog-refuser style="width:100%;">Refuser</button>' : '')+'<button type="button" class="btn accent" data-derog-generer style="width:100%;">Générer le code</button></div></div>';
@@ -6384,6 +6388,7 @@ EVT_LABELS_PDF.marchandise_abimee = 'Marchandise abîmée signalée à l\'enlèv
 EVT_LABELS_PDF.colis_manquants = 'Colis manquants signalés à l\'enlèvement'; EVT_LABELS_PDF.tournee_demarree_livreur = 'Tournée démarrée par le livreur';
 // chargement au dépôt : photo sur le quai puis dans le camion, par position de chargement
 EVT_LABELS.photo_camion_retour = '📷 Ramasse : photo dans le camion (arrivée au dépôt)'; EVT_LABELS_PDF.photo_camion_retour = 'Ramasse : photo dans le camion à l\'arrivée au dépôt';
+EVT_LABELS.photo_quai_retour_bl = '📷 Retour dépôt : marchandise déposée à quai'; EVT_LABELS_PDF.photo_quai_retour_bl = 'Retour au dépôt : photo de la marchandise déposée à quai';
 EVT_LABELS.photo_quai_retour = '📷 Ramasse : photo sur le quai (déposée au dépôt)'; EVT_LABELS_PDF.photo_quai_retour = 'Ramasse : photo sur le quai du dépôt';
 EVT_LABELS.ticket_frais = '🧾 Ticket de frais (péage / gasoil)'; EVT_LABELS_PDF.ticket_frais = 'Ticket de frais';
 EVT_LABELS.tournee_terminee_livreur = '🏁 Fin de tournée validée par le chauffeur'; EVT_LABELS_PDF.tournee_terminee_livreur = 'Fin de tournée validée par le chauffeur';
