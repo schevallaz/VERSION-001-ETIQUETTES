@@ -1096,7 +1096,34 @@
 
   <!-- ===== TAB: TABLEAU DE BORD HEBDOMADAIRE ===== -->
   <section id="tab-kpi" style="display:none;">
-    <div class="card">
+    <style>
+      /* ===== Tableaux de bord : tuiles d'en-tête et disposition gauche / graphique / droite ===== */
+      .kpi-vues{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin-bottom:14px;}
+      .kpi-vue{--c:#0f6e56;--f:#e9f5f1;display:flex;align-items:center;gap:10px;text-align:left;padding:12px 14px;border:1.5px solid var(--c);border-radius:14px;background:var(--f);color:var(--c);font-family:inherit;font-size:14.5px;font-weight:800;cursor:pointer;min-height:58px;transition:transform .1s,box-shadow .15s;}
+      .kpi-vue .ic{font-size:24px;line-height:1;}
+      .kpi-vue:hover{transform:translateY(-1px);}
+      .kpi-vue.on{background:var(--c);color:#fff;box-shadow:0 2px 8px rgba(0,0,0,.18);}
+      .kpi-vue.v-log{--c:#2563eb;--f:#eef3fe;} .kpi-vue.v-fin{--c:#0f9d58;--f:#e9f7ef;} .kpi-vue.v-soc{--c:#e8792e;--f:#fdf1e7;} .kpi-vue.v-todo{--c:#7c3aed;--f:#f3edfd;}
+      .kpi-trio{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr) minmax(0,1fr);gap:10px;align-items:start;}
+      .kpi-col{display:flex;flex-direction:column;gap:8px;}
+      .kpi-mini{border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:#fff;}
+      .kpi-mini .t{font-size:11.5px;color:var(--ink-soft);}
+      .kpi-mini .v{font-size:20px;font-weight:800;line-height:1.15;margin:1px 0;}
+      .kpi-mini .s{font-size:11.5px;color:var(--ink-soft);}
+      .kpi-mini .d{font-size:11.5px;margin-top:2px;}
+      .kpi-centre{display:flex;flex-direction:column;gap:10px;}
+      .kpi-centre .kpi-mini .v{font-size:28px;}
+      .kpi-centre .kpi-graph{border:1px solid var(--line);border-radius:10px;padding:10px;background:#fff;}
+      @media (max-width:820px){ .kpi-trio{grid-template-columns:1fr 1fr;} .kpi-centre{grid-column:1 / -1;order:-1;} }
+    </style>
+    <div class="kpi-vues" id="kpiVues">
+      <button type="button" class="kpi-vue v-log" data-kv="log"><span class="ic">📦</span><span>Tableau de Bord Logistique</span></button>
+      <button type="button" class="kpi-vue v-fin" data-kv="fin"><span class="ic">💶</span><span>Tableau de Bord Financier</span></button>
+      <button type="button" class="kpi-vue v-soc" data-kv="soc"><span class="ic">👥</span><span>Tableau de Bord Social</span></button>
+      <button type="button" class="kpi-vue v-todo" data-kv="todo"><span class="ic">✅</span><span>To Do - Liste</span></button>
+    </div>
+    <div id="kpiVueAutre" style="display:none;"></div>
+    <div class="card" id="kpiEntete">
       <h2>📊 Tableau de bord</h2>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
         <button class="btn ghost" id="kpiPrev" style="width:auto;padding:8px 14px;">‹</button>
@@ -6380,8 +6407,7 @@ function deltaKpi(cur, prev, o){
   return '<span class="kpi-d" style="color:'+c+';">'+(d>0?'▲ +':'▼ ')+fmtNb(d, o.dec||0)+u+' vs '+kpiLibPrec()+'</span>';
 }
 function carteKpi(titre, valeur, sous, delta){
-  return '<div style="border:1px solid var(--line);border-radius:12px;padding:12px;background:#fff;"><div class="hint" style="font-size:12px;margin:0;">'+escapeHtml(titre)+'</div>'+
-    '<div style="font-size:26px;font-weight:800;line-height:1.15;margin:2px 0;">'+valeur+'</div>'+(sous?'<div class="hint" style="margin:0;font-size:12px;">'+sous+'</div>':'')+(delta?'<div style="font-size:12px;margin-top:3px;">'+delta+'</div>':'')+'</div>';
+  return '<div class="kpi-mini"><div class="t">'+escapeHtml(titre)+'</div><div class="v">'+valeur+'</div>'+(sous?'<div class="s">'+sous+'</div>':'')+(delta?'<div class="d">'+delta+'</div>':'')+'</div>';
 }
 function graphiqueKpi(sem){
   if(sem.jours.length > 31) return '<p class="hint" style="margin:0;">Le détail jour par jour s\'affiche pour une période de 31 jours au plus ('+sem.jours.length+' jours sélectionnés).</p>';
@@ -6389,8 +6415,8 @@ function graphiqueKpi(sem){
   var nomsJ = ['Dim','Lun','Mar','Mer','Jeu','Ven','Sam'], coul = { recues:'#0f6b57', sorties:'#2563eb', livres:'#e8792e' };
   var noms = sem.jours.map(function(j){ var q = j.jour.split('-'); return nomsJ[new Date(+q[0], +q[1]-1, +q[2]).getDay()]; });
   var barres = sem.jours.map(function(j, i){
-    function b(k){ return '<div title="'+k+' : '+j[k]+'" style="width:9px;background:'+coul[k]+';height:'+Math.max(2, Math.round(j[k]/max*70))+'px;border-radius:2px 2px 0 0;"></div>'; }
-    return '<div style="flex:1;text-align:center;"><div style="display:flex;align-items:flex-end;justify-content:center;gap:2px;height:76px;">'+b('recues')+b('sorties')+b('livres')+'</div>'+
+    function b(k){ return '<div title="'+k+' : '+j[k]+'" style="width:'+(sem.jours.length > 10 ? 6 : 11)+'px;background:'+coul[k]+';height:'+Math.max(2, Math.round(j[k]/max*150))+'px;border-radius:2px 2px 0 0;"></div>'; }
+    return '<div style="flex:1;text-align:center;"><div style="display:flex;align-items:flex-end;justify-content:center;gap:2px;height:156px;">'+b('recues')+b('sorties')+b('livres')+'</div>'+
       '<div class="hint" style="margin:2px 0 0;font-size:11px;">'+noms[i]+'<br>'+fmtJourCourt(j.jour)+'</div><div style="font-size:11px;">'+j.recues+' · '+j.sorties+' · '+j.livres+'</div></div>';
   }).join('');
   return '<div style="display:flex;gap:2px;">'+barres+'</div><div class="hint" style="font-size:11.5px;margin-top:6px;"><span style="color:'+coul.recues+';">■</span> reçues &nbsp; <span style="color:'+coul.sorties+';">■</span> sorties &nbsp; <span style="color:'+coul.livres+';">■</span> BL livrés</div>';
@@ -6414,8 +6440,8 @@ async function afficherKpi(force){
   var caSous = sem.ca.valorises+' BL livré'+(sem.ca.valorises>1?'s':'')+' valorisé'+(sem.ca.valorises>1?'s':'')+(sem.ca.valorises ? ' · moyenne '+fmtEurKpi(sem.ca.ht / sem.ca.valorises) : '')+
     (sem.ca.aZero ? '<br>'+sem.ca.aZero+' à 0 € (port payé, en service…)' : '')+
     (sem.ca.sansMontant ? '<br><span style="color:var(--danger);">⚠ '+sem.ca.sansMontant+' BL livré'+(sem.ca.sansMontant>1?'s':'')+' sans facturation enregistrée : CA incomplet</span>' : '');
-  var cartes = [
-    '<div style="grid-column:1 / -1;">'+carteKpi('Chiffre d\'affaires € HT (BL livrés)', fmtEurKpi(sem.ca.ht), caSous, deltaKpi(sem.ca.ht, prec.ca.ht, { unite:' €', dec:2 }))+'</div>',
+  var lc = [
+    carteKpi('Chiffre d\'affaires € HT (BL livrés)', fmtEurKpi(sem.ca.ht), caSous, deltaKpi(sem.ca.ht, prec.ca.ht, { unite:' €', dec:2 })),
     carteKpi('Commandes reçues', sem.recues.n, fmtNb(sem.recues.colis)+' colis · '+fmtNb(sem.recues.poids, 1)+' kg', deltaKpi(sem.recues.n, prec.recues.n)),
     carteKpi('Commandes sorties', sem.sorties.n, librairieDest(sem.sorties.parDest), deltaKpi(sem.sorties.n, prec.sorties.n)),
     carteKpi('BL livrés', sem.blLivres, sem.blCrees+' BL créé(s)', deltaKpi(sem.blLivres, prec.blLivres)),
@@ -6426,7 +6452,11 @@ async function afficherKpi(force){
     carteKpi('Délai moyen de stockage', sem.delaiSortie.n ? fmtNb(sem.delaiSortie.somme / sem.delaiSortie.n, 1)+' j' : '—', 'des '+sem.delaiSortie.n+' commande(s) sortie(s)', sem.delaiSortie.n && prec.delaiSortie.n ? deltaKpi(sem.delaiSortie.somme / sem.delaiSortie.n, prec.delaiSortie.somme / prec.delaiSortie.n, { inverse:true, dec:1, unite:' j' }) : ''),
     carteKpi('Enlèvements créés', sem.collectesCreees, 'collectes marchandise', deltaKpi(sem.collectesCreees, prec.collectesCreees)),
     carteKpi(per.plage ? 'Tournées de la période' : 'Tournées de la semaine', sem.tournees.n, sem.tournees.bl+' BL affecté(s)', deltaKpi(sem.tournees.n, prec.tournees.n, { neutre:true }))
-  ].join('');
+  ];
+  // CA au centre au-dessus du graphique ; 5 cadres à gauche, 5 à droite
+  var cartes = '<div class="kpi-trio"><div class="kpi-col">'+lc.slice(1, 6).join('')+'</div>'+
+    '<div class="kpi-centre">'+lc[0]+'<div class="kpi-graph"><div style="font-weight:700;font-size:13.5px;margin-bottom:6px;">Activité jour par jour</div>'+graphiqueKpi(sem)+'</div></div>'+
+    '<div class="kpi-col">'+lc.slice(6).join('')+'</div></div>';
   var al = kpiAlertes(sem, inst), icone = { ko:'❌', warn:'⚠️' }, coul = { ko:'var(--danger)', warn:'#9a6700' };
   var alertes = al.length ? al.map(function(a){ return '<div class="base-row" style="display:block;border-left:4px solid '+coul[a.n]+';padding-left:10px;margin-bottom:8px;"><div><strong>'+icone[a.n]+' '+escapeHtml(a.t)+'</strong></div><div class="hint" style="margin-top:2px;">'+escapeHtml(a.c)+'</div></div>'; }).join('') : '<div class="hint">✅ Rien à signaler.</div>';
   var enCeMoment = [
@@ -6436,8 +6466,7 @@ async function afficherKpi(force){
   ].map(function(x){ return '<div class="base-row"><span>'+escapeHtml(x[0])+'</span><strong>'+escapeHtml(String(x[1]))+'</strong></div>'; }).join('');
   document.getElementById('kpiBody').innerHTML =
     '<div class="card"><h2 style="font-size:15px;">À surveiller</h2>'+alertes+'</div>'+
-    '<div class="card"><h2 style="font-size:15px;">Indicateurs '+(per.plage ? 'de la période' : 'de la semaine')+'</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">'+cartes+'</div></div>'+
-    '<div class="card"><h2 style="font-size:15px;">Activité jour par jour</h2>'+graphiqueKpi(sem)+'</div>'+
+    '<div class="card"><h2 style="font-size:15px;">Indicateurs '+(per.plage ? 'de la période' : 'de la semaine')+'</h2>'+cartes+'</div>'+
     '<div class="card"><h2 style="font-size:15px;">En ce moment</h2><p class="hint" style="margin:0 0 8px;">Photo à l\'instant, quelle que soit la période affichée.</p>'+enCeMoment+'</div>'+
     '<div class="card"><h2 style="font-size:15px;">Comment lire ces chiffres</h2><p class="hint" style="margin:0;">Une semaine va du lundi au dimanche. « Au dépôt » = commandes reçues et pas encore sorties à la fin de la semaine (un retour au dépôt est compté depuis la première réception : estimation). Les variations comparent à la semaine précédente ; ▲ vert = amélioration, ▼ rouge = dégradation (pour les retours, avaries et délais, une baisse est favorable).</p></div>';
 }
@@ -6530,6 +6559,25 @@ if(window.MutationObserver){
   new MutationObserver(kpiMajPastilles).observe(document.getElementById('kpiPlage'), { attributes: true, attributeFilter: ['style'] });
 }
 kpiMajPastilles();
+// ---------- tuiles d'en-tête : Logistique (tableau actuel), Financier, Social, To Do - Liste ----------
+var KPI_VUES = {
+  fin: { titre: '💶 Tableau de Bord Financier', texte: 'Écran en place : ses indicateurs restent à définir.' },
+  soc: { titre: '👥 Tableau de Bord Social', texte: 'Écran en place : ses indicateurs restent à définir.' },
+  todo: { titre: '✅ To Do - Liste', texte: 'Écran en place : le fonctionnement de la liste reste à définir.' }
+};
+function kpiVue(v){
+  if(v){ try{ localStorage.setItem('stls-kpi-vue', v); }catch(e){} }
+  else { try{ v = localStorage.getItem('stls-kpi-vue') || 'log'; }catch(e){ v = 'log'; } }
+  if(v !== 'log' && !KPI_VUES[v]) v = 'log';
+  Array.prototype.forEach.call(document.querySelectorAll('#kpiVues .kpi-vue'), function(b){ b.classList.toggle('on', b.getAttribute('data-kv') === v); });
+  var log = v === 'log', autre = document.getElementById('kpiVueAutre');
+  document.getElementById('kpiEntete').style.display = log ? '' : 'none';
+  document.getElementById('kpiBody').style.display = log ? '' : 'none';
+  autre.style.display = log ? 'none' : '';
+  if(!log) autre.innerHTML = '<div class="card"><h2>'+escapeHtml(KPI_VUES[v].titre)+'</h2><p class="hint" style="margin:0;">'+escapeHtml(KPI_VUES[v].texte)+'</p></div>';
+}
+document.getElementById('kpiVues').addEventListener('click', function(ev){ var b = ev.target.closest('[data-kv]'); if(b) kpiVue(b.getAttribute('data-kv')); });
+kpiVue();
 
 
 // ================= Suppression d'une fiche contremarque : motif, corbeille, restauration =================
@@ -16355,7 +16403,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0200';
+var APP_VERSION = '2026.0201';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
