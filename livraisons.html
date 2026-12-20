@@ -661,7 +661,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0106';
+var APP_VERSION = '2026.0107';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -5921,7 +5921,8 @@ function snapshotLivreur(inst, version, modifications){
     tournee: { tourneeId: inst.tourneeId, date: inst.date, referentiel: { type: ref.type||'', heureDebut: ref.heureDebut||'', heureFin: ref.heureFin||'' },
       statut: inst.statut, livreurNom: l.nom||'', vehicule: inst.vehicule||'', typeTournee: equipeType(inst), equipe: equipeMembres(inst).filter(function(m){ return m && m.nom; }).map(function(m){ return m.nom; }), nbBL: bons.length, version: version, publieLe: new Date().toISOString(), modifications: modifications||[],
       enlevements: calculerEnlevements(bons).concat(frLieuxRetour(inst)), etapes: frEtapesLivreur(inst, bons), kmPrevus: (inst.feuilleRoute && inst.feuilleRoute.kmPrevus) || null,
-      agence: snapAgence(), heureDepartPrevue: heureDepartPrevueInst(inst), lieuxDepart: snapLieuxDepart() },
+      agence: snapAgence(), heureDepartPrevue: heureDepartPrevueInst(inst), lieuxDepart: snapLieuxDepart(),
+      bennesRecyclage: retourClientsBenne().map(function(c){ return { code: c.code, nom: c.nom || c.code, adresse: { adresse1: c.adresse1 || '', cp: c.cp || '', ville: c.ville || '' } }; }) },
     bls: bons.map(function(b, i){
       var adr = b.contremarqueAdresse || {}, r = b.rdv || {}, c = b.contraintes || {};
       return { numero: b.numero, ordre: i+1, client: bonClient(b), destinataire: b.contremarque||'',
@@ -5937,7 +5938,7 @@ function snapshotLivreur(inst, version, modifications){
         commandes: (b.commandes||[]).map(function(cm){ return { labelNumber: cm.labelNumber||'', colis: cm.colis||0, poids: cm.poids||0, emplacement: cm.emplacement||'' }; }),
         // port retour : article à reprendre ; client « commande incomplète bloquante » : départ bloqué si des colis manquent (dérogation par code)
         portRetour: (b.facturation && b.facturation.mode === 'port_retour') ? { article: b.facturation.articleRepris || '' } : null,
-        retour: { reprise: blAReprise(b) ? retourCible(b, 'reprise') : null, echec: retourCible(b, 'echec') },
+        retour: { reprise: blAReprise(b) ? retourCible(b, 'reprise') : null, echec: retourCible(b, 'echec'), magasin: retourMagasinOrigine(b) },
         incompleteBloquante: !!((factClientDuBL(b) || {}).incompleteBloquante),
         cr: (function(){ var c = crDuBL(b); return c ? { montant: c.montant > 0 ? c.montant : null, aVerifier: !(c.montant > 0), modes: c.modes || [], ordreLibelle: c.ordreLibelle || '', texte: c.texte || '' } : null; })() };
     })
@@ -6467,6 +6468,11 @@ EVT_LABELS_PDF.marchandise_abimee = 'Marchandise abîmée signalée à l\'enlèv
 EVT_LABELS_PDF.colis_manquants = 'Colis manquants signalés à l\'enlèvement'; EVT_LABELS_PDF.tournee_demarree_livreur = 'Tournée démarrée par le livreur';
 // chargement au dépôt : photo sur le quai puis dans le camion, par position de chargement
 EVT_LABELS.photo_camion_retour = '📷 Ramasse : photo dans le camion (arrivée au dépôt)'; EVT_LABELS_PDF.photo_camion_retour = 'Ramasse : photo dans le camion à l\'arrivée au dépôt';
+EVT_LABELS.reprise_constat = '🔁 Reprise constatée par le livreur'; EVT_LABELS_PDF.reprise_constat = 'Reprise : constat du livreur';
+EVT_LABELS.destination_retour = '↩️ Destination de la marchandise de retour changée par le livreur'; EVT_LABELS_PDF.destination_retour = 'Marchandise de retour : destination choisie par le livreur';
+EVT_LABELS.photo_depose = '📷 Dépose de la reprise : photo'; EVT_LABELS_PDF.photo_depose = 'Dépose de la reprise : photo';
+EVT_LABELS.signature_depose = '✍️ Dépose de la reprise : signature'; EVT_LABELS_PDF.signature_depose = 'Dépose de la reprise : signature du destinataire';
+EVT_LABELS.photo_poubelle_depot = '📷 Reprise jetée à la poubelle du dépôt'; EVT_LABELS_PDF.photo_poubelle_depot = 'Reprise jetée à la poubelle du dépôt : photo';
 EVT_LABELS.depose_reprise = '♻️ Reprise déposée (benne / magasin d\'origine)'; EVT_LABELS_PDF.depose_reprise = 'Reprise déposée à sa destination (benne ou magasin d\'origine)';
 EVT_LABELS.photo_quai_retour_bl = '📷 Retour dépôt : marchandise déposée à quai'; EVT_LABELS_PDF.photo_quai_retour_bl = 'Retour au dépôt : photo de la marchandise déposée à quai';
 EVT_LABELS.photo_quai_retour = '📷 Ramasse : photo sur le quai (déposée au dépôt)'; EVT_LABELS_PDF.photo_quai_retour = 'Ramasse : photo sur le quai du dépôt';
@@ -6547,6 +6553,8 @@ function preuveHtml(ev){
   var extra = '';
   if(ev.type==='echec_confirme') extra = '<div class="sub">Motif : '+escapeHtml(ev.motif||'')+(ev.commentaire?' — '+escapeHtml(ev.commentaire):'')+(ev.clientContacte?' · Client contacté':' · Client non contacté')+'</div>';
   if(ev.type==='reserves') extra = ev.aReserves ? '<div class="sub">'+escapeHtml(ev.description||'')+'</div>' : '<div class="sub">Aucune réserve</div>';
+  if(ev.type==='destination_retour') extra = '<div class="sub">'+escapeHtml((ev.kind === 'echec' ? 'Livraison non aboutie' : 'Reprise')+' → '+(RETOUR_DESTS[ev.dest] ? RETOUR_DESTS[ev.dest].ic+' '+RETOUR_DESTS[ev.dest].lib : ev.dest)+(ev.nom && ev.dest !== 'depot' && ev.dest !== 'poubelle_depot' ? ' — '+ev.nom : ''))+'</div>';
+  if(ev.type==='reprise_constat') extra = '<div class="sub">'+(ev.reprise ? 'Article repris' : 'Article non repris')+'</div>';
   if(ev.type==='modification_livraison') extra = '<div class="sub">Motif : '+escapeHtml(ev.motif||'')+'</div>';
   if(ev.type==='signature_client' && ev.signataire) extra = '<div class="sub">Signataire : '+escapeHtml(ev.signataire)+'</div>';
   var media = '';

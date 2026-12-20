@@ -598,6 +598,7 @@ function renderEcranFeuille(){
     }
   });
   document.getElementById('app').innerHTML = h;
+  Array.prototype.forEach.call(document.querySelectorAll('.sigcanvas[data-depose]'), function(c){ initSignaturePad(c); });
   Array.prototype.forEach.call(document.querySelectorAll('.bl-resume'), function(el){
     el.addEventListener('click', function(){ el.parentNode.classList.toggle('ouvert'); });
   });
@@ -1145,6 +1146,7 @@ function panneauHtml(b){
   if(etape==='echec'){
     var eve = derniereObs(numero,'echec_confirme');
     return '<div class="etape-echec">🔴 Échec de livraison'+(eve&&eve.motif?' — '+esc(eve.motif):'')+'</div>'+
+      (function(){ var bE = S.bls.find(function(x){ return x.numero===numero; }); return bE ? destChoixHtml(bE, 'echec') : ''; })()+
       '<div class="btn-row"><button class="btn act" data-act="reactiver_livraison" data-bl="'+numero+'" style="width:100%;">↩ Réactiver la livraison</button></div>';
   }
   var html = '<div id="pan-'+numero+'">';
@@ -1249,9 +1251,9 @@ function retourAgenceHtml(){
   if(etat==='en_route'){
     return '<div class="etape-fait">🚚 En route vers l\'agence depuis '+esc(hhmm(r.dateHeureAppareil))+'</div>'+
       (destValide(d) ? gpsBtnHtml('agence', 'Relancer le GPS') : '')+
-      '<button class="btn act" data-act="arrivee_agence" style="margin-top:8px;">✅ ARRIVÉ À L\'AGENCE</button>'+aide;
+      retourDepotRappelHtml()+deposesHorsFeuilleHtml()+'<button class="btn act" data-act="arrivee_agence" style="margin-top:8px;">✅ ARRIVÉ À L\'AGENCE</button>'+aide;
   }
-  return '<button class="btn act" data-act="retour_agence" style="margin-top:8px;">🏠 '+(reprise ? 'REPRENDRE LE RETOUR AGENCE' : 'RETOUR AGENCE')+'</button>'+
+  return retourDepotRappelHtml()+deposesHorsFeuilleHtml()+'<button class="btn act" data-act="retour_agence" style="margin-top:8px;">🏠 '+(reprise ? 'REPRENDRE LE RETOUR AGENCE' : 'RETOUR AGENCE')+'</button>'+
     '<div class="ligne" style="font-size:13px;margin-top:4px;">'+(destValide(d) ? esc(appliGpsNom())+' te guide jusqu\'au dépôt.' : 'Adresse du dépôt inconnue : le GPS ne pourra pas être lancé.')+'</div>'+aide;
 }
 
@@ -1280,7 +1282,12 @@ function etatDechargement(p){
 // (code de dérogation « retour_non_decharge » émis sur la tournée, cible « TOURNEE ») pour clôturer sa tournée.
 var DEROG_CIBLE_TOURNEE = 'TOURNEE', DEROG_RETOUR = 'retour_non_decharge';
 // ---------- dépose d'une reprise (E2) : étape placée par l'exploitation (benne d'un donneur d'ordres, magasin d'origine) ----------
-function deposeFaite(e){ return etatBL(e.bl)==='echec' || bonEvents(e.bl).some(function(x){ return x.type==='depose_reprise'; }); }
+function deposeFaite(e){
+  var b = S.bls.find(function(x){ return x.numero===e.bl; });
+  if(!b || etatBL(e.bl)==='echec' || (etatBL(e.bl)==='livre' && !repriseFaite(b))) return true;   // pas de reprise à bord : sans objet
+  var d = destEffective(b, 'reprise'); if(d.dest !== 'benne' && d.dest !== 'magasin') return true;   // destination changée sur place
+  return bonEvents(e.bl).some(function(x){ return x.type==='depose_reprise'; });
+}
 function deposeCardHtml(e){
   var b = S.bls.find(function(x){ return x.numero===e.bl; }), et = etatBL(e.bl), a = e.adresse || {}, dest = e.dest==='magasin' ? '🏬 RETOUR AU MAGASIN D\'ORIGINE' : '♻️ BENNE DE RECYCLAGE';
   var h = '<div class="card" style="border-left:5px solid #7c3aed;"><strong>'+dest+'</strong><div class="ligne" style="font-weight:700;">'+esc(e.nom||'')+'</div>'+
@@ -1290,8 +1297,125 @@ function deposeCardHtml(e){
   if(fait) return h+'<div class="etape-ok" style="margin-top:8px;">✅ Reprise déposée à '+esc(hhmm(fait.dateHeureAppareil))+'</div></div>';
   if(et==='echec') return h+'<div class="ligne" style="margin-top:8px;color:var(--soft);">Livraison non aboutie : pas de reprise à déposer.</div></div>';
   if(et!=='livre') return h+'<div class="ligne" style="margin-top:8px;font-weight:700;">Livre d\'abord le BL '+esc(e.bl)+' : la reprise se fait chez le client.</div></div>';
+  if(b && !repriseFaite(b)) return h+'<div class="ligne" style="margin-top:8px;color:var(--soft);">Article non repris : rien à déposer.</div></div>';
+  var dEff = b ? destEffective(b, 'reprise') : { dest: e.dest };
+  if(dEff.dest !== 'benne' && dEff.dest !== 'magasin') return h+'<div class="ligne" style="margin-top:8px;color:var(--soft);">Destination changée : '+esc(destTexte(dEff))+'. Rien à déposer ici.</div>'+(b ? destChoixHtml(b, 'reprise') : '')+'</div>';
   if(destValide(destDe('dep:'+e.bl))) h += gpsBtnHtml('dep:'+e.bl, 'Y aller', true);
-  return h+'<button class="btn act" data-act="depose_reprise" data-bl="'+esc(e.bl)+'" style="margin-top:8px;">✅ REPRISE DÉPOSÉE</button></div>';
+  return h+(b ? destChoixHtml(b, 'reprise')+deposePreuvesHtml(b, dEff) : '')+'</div>';
+}
+// ================= Marchandise de retour (E3) : constat de reprise, destination ajustable sur place, preuves =================
+// Destinations : depot (photo à quai), poubelle_depot (photo à la poubelle du dépôt), benne (photo, signature facultative),
+// magasin (photo + signature du destinataire). Le dernier événement « destination_retour » d'un BL l'emporte sur le prévu.
+var RET_DESTS = {
+  depot: { ic:'🏭', lib:'Retour au dépôt (stock ou autre tournée)' },
+  magasin: { ic:'🏬', lib:'Retour au magasin d\'origine' },
+  benne: { ic:'♻️', lib:'Benne de recyclage chez un donneur d\'ordres' },
+  poubelle_depot: { ic:'🗑️', lib:'Poubelle du dépôt' }
+};
+var RET_CHOIX = { reprise:['depot', 'magasin', 'benne', 'poubelle_depot'], echec:['depot', 'magasin'] };
+var destOuvert = {}, destBrouillon = {}, sigDepose = {};
+function blReprise(b){ return !!(b && (b.portRetour || (b.retour && b.retour.reprise))); }
+function repriseConstat(numero){ return derniereObs(numero, 'reprise_constat'); }
+function repriseFaite(b){   // la reprise est à bord
+  if(!blReprise(b) || etatBL(b.numero) !== 'livre') return false;
+  var c = repriseConstat(b.numero); if(c) return !!c.reprise;
+  return !derogAccordee(b.numero, 'port_retour_sans_reprise');   // livraisons validées avant le constat
+}
+function destEffective(b, kind){
+  var ev = bonEvents(b.numero).filter(function(e){ return e.type === 'destination_retour' && e.kind === kind; }).pop();
+  if(ev) return { dest: ev.dest, nom: ev.nom || '', adresse: ev.adresse || null, clientCode: ev.clientCode || '', change: true };
+  var p = (b.retour && b.retour[kind]) || {};
+  return { dest: RET_DESTS[p.dest] ? p.dest : 'depot', nom: p.nom || '', adresse: p.adresse || null, clientCode: p.clientCode || '' };
+}
+function destTexte(o){ var d = RET_DESTS[o.dest] || RET_DESTS.depot, a = o.adresse || {}; return d.ic+' '+d.lib+(o.nom && (o.dest === 'benne' || o.dest === 'magasin') ? ' — '+o.nom+(a.ville ? ' ('+[a.cp, a.ville].filter(Boolean).join(' ')+')' : '') : ''); }
+// marchandise qui revient : { b, kind, dest }
+function itemsRetour(){
+  var r = [];
+  S.bls.forEach(function(b){
+    var e = etatBL(b.numero);
+    if(e === 'echec') r.push({ b: b, kind: 'echec', d: destEffective(b, 'echec') });
+    else if(repriseFaite(b)) r.push({ b: b, kind: 'reprise', d: destEffective(b, 'reprise') });
+  });
+  return r;
+}
+function itemFait(it){
+  var n = it.b.numero;
+  if(it.d.dest === 'depot') return countEv(n, 'photo_quai_retour_bl') > 0;
+  if(it.d.dest === 'poubelle_depot') return countEv(n, 'photo_poubelle_depot') > 0;
+  return bonEvents(n).some(function(x){ return x.type === 'depose_reprise'; });
+}
+function etapeDeposePrevue(numero){ return (S.tournee.etapes || []).find(function(x){ return x.type === 'depose' && x.bl === numero; }); }
+// choix de la destination sur place
+function destChoixHtml(b, kind){
+  var n = b.numero, cle = n+'|'+kind, d = destEffective(b, kind);
+  if(!destOuvert[cle]) return '<div class="ligne" style="margin-top:6px;">'+(kind === 'echec' ? 'La marchandise va : ' : 'La reprise va : ')+'<strong>'+esc(destTexte(d))+'</strong>'+(d.change ? ' <small>(choisi sur place)</small>' : '')+'</div>'+
+    '<button class="btn ghost btn-petit" data-act="dest_ouvrir" data-bl="'+esc(n)+'" data-kind="'+kind+'" style="margin-top:4px;">↪ Changer de destination</button>';
+  var br = destBrouillon[cle] = destBrouillon[cle] || { dest: d.dest, clientCode: d.clientCode };
+  var bennes = (S.tournee.bennesRecyclage || []);
+  var h = '<div class="bloc-signature" data-centrer style="margin-top:8px;"><div class="lbl">Où va '+(kind === 'echec' ? 'la marchandise' : 'la reprise')+' ?</div>'+
+    RET_CHOIX[kind].map(function(k){
+      var dis = (k === 'benne' && !bennes.length) || (k === 'magasin' && !(b.retour && b.retour.magasin && b.retour.magasin.nom));
+      return '<label style="display:flex;gap:8px;align-items:center;margin:6px 0;'+(dis ? 'opacity:.45;' : '')+'"><input type="radio" name="dest-'+esc(cle)+'" data-dest-radio="'+esc(cle)+'" value="'+k+'"'+(br.dest === k ? ' checked' : '')+(dis ? ' disabled' : '')+' style="width:20px;height:20px;"> '+RET_DESTS[k].ic+' '+esc(RET_DESTS[k].lib)+(k === 'magasin' && b.retour && b.retour.magasin && b.retour.magasin.nom ? ' — '+esc(b.retour.magasin.nom) : '')+'</label>';
+    }).join('');
+  if(br.dest === 'benne') h += '<select class="champ" data-dest-benne="'+esc(cle)+'"><option value="">Quel donneur d\'ordres ?</option>'+bennes.map(function(x){ return '<option value="'+esc(x.code)+'"'+(br.clientCode === x.code ? ' selected' : '')+'>'+esc(x.nom+(x.adresse && x.adresse.ville ? ' ('+x.adresse.ville+')' : ''))+'</option>'; }).join('')+'</select>';
+  return h+'<button class="btn act" data-act="dest_enregistrer" data-bl="'+esc(n)+'" data-kind="'+kind+'" style="margin-top:8px;">Enregistrer la destination</button>'+
+    '<button class="btn ghost" data-act="dest_fermer" data-bl="'+esc(n)+'" data-kind="'+kind+'" style="margin-top:6px;">Annuler</button></div>';
+}
+// constat de reprise, au moment de valider la livraison
+function repriseConstatHtml(numero){
+  var b = S.bls.find(function(x){ return x.numero === numero; }); if(!blReprise(b)) return '';
+  var c = repriseConstat(numero), art = (b.portRetour && b.portRetour.article) || '';
+  if(!c) return '<div class="bloc-reserves" data-centrer><div class="lbl">🔁 REPRISE'+(art ? ' : '+esc(art.toUpperCase()) : '')+'</div><div class="ligne">As-tu repris l\'article ?</div>'+
+    '<div class="btn-row"><button class="btn ghost" data-act="reprise_constat" data-bl="'+esc(numero)+'" data-val="non">NON</button><button class="btn ghost" data-act="reprise_constat" data-bl="'+esc(numero)+'" data-val="oui">OUI</button></div></div>';
+  var h = '<div class="bloc-reserves">';
+  if(c.reprise) h += '<div class="etape-fait">☑ Article repris</div>'+destChoixHtml(b, 'reprise');
+  else {
+    h += '<div class="etape-fait">☐ Article non repris</div>';
+    if(b.portRetour && !derogAccordee(numero, 'port_retour_sans_reprise')) h += '<div class="ligne" style="color:var(--red);font-weight:700;">Port retour : la reprise est obligatoire. Sans elle, il faut l\'accord de l\'exploitation (dérogation « livrer sans reprendre »).</div>';
+  }
+  return h+'<button class="btn ghost btn-petit" data-act="reprise_constat_refaire" data-bl="'+esc(numero)+'" style="margin-top:6px;">Modifier ma réponse</button></div>';
+}
+function repriseBloquante(numero){
+  var b = S.bls.find(function(x){ return x.numero === numero; }); if(!blReprise(b)) return '';
+  var c = repriseConstat(numero);
+  if(!c) return 'Réponds à la question sur la reprise.';
+  if(!c.reprise && b.portRetour && !derogAccordee(numero, 'port_retour_sans_reprise')) return 'Port retour sans reprise : il faut l\'accord de l\'exploitation.';
+  return '';
+}
+// preuves d'une dépose (benne, magasin) : photo obligatoire ; signature obligatoire au magasin, facultative à la benne
+function deposePreuvesHtml(b, d){
+  var n = b.numero, nbPh = countEv(n, 'photo_depose'), sig = bonEvents(n).filter(function(x){ return x.type === 'signature_depose'; }).pop(), sigOblig = d.dest === 'magasin';
+  var h = photosSectionHtml(n, 'photo_depose', 'Photo de la dépose', true);
+  if(sig) h += '<div class="etape-fait">✍️ Signé'+(sig.signataire ? ' par '+esc(sig.signataire) : '')+'</div>';
+  else if(sigDepose[n] === 'pad') h += '<div class="bloc-signature" data-centrer><div class="lbl">SIGNATURE '+esc((sigDepose[n+'_nom']||'').toUpperCase())+'</div><canvas id="sigd-'+esc(n)+'" class="sigcanvas" data-depose width="620" height="220"></canvas>'+
+    '<div class="btn-row"><button class="btn ghost" data-act="sigd_effacer" data-bl="'+esc(n)+'">Effacer</button><button class="btn act" data-act="sigd_valider" data-bl="'+esc(n)+'">OK</button></div></div>';
+  else if(sigDepose[n] === 'nom') h += '<div class="bloc-signature" data-centrer><div class="lbl">NOM DU SIGNATAIRE</div><input type="text" id="sigd-nom-'+esc(n)+'" class="champ" placeholder="Nom de la personne qui réceptionne" value="'+esc(sigDepose[n+'_nom']||'')+'">'+
+    '<button class="btn act" data-act="sigd_nom" data-bl="'+esc(n)+'">Faire signer</button></div>';
+  else h += '<button class="btn ghost" data-act="sigd_ouvrir" data-bl="'+esc(n)+'" style="margin-top:6px;">✍️ '+(sigOblig ? 'Faire signer le destinataire' : 'Faire signer (facultatif)')+'</button>';
+  var manque = !nbPh ? 'une photo de la dépose' : (sigOblig && !sig ? 'la signature du destinataire' : '');
+  return h+(manque ? '<div class="ligne" style="margin-top:8px;font-weight:700;">Il manque '+manque+'.</div>' : '<button class="btn act" data-act="depose_reprise" data-bl="'+esc(n)+'" style="margin-top:8px;">✅ '+(b && etatBL(n) === 'echec' ? 'MARCHANDISE DÉPOSÉE' : 'REPRISE DÉPOSÉE')+'</button>');
+}
+// déposes non prévues dans la feuille de route (destination changée sur place, livraison non aboutie vers le magasin)
+function deposesHorsFeuille(){
+  return itemsRetour().filter(function(it){ return (it.d.dest === 'benne' || it.d.dest === 'magasin') && !(it.kind === 'reprise' && etapeDeposePrevue(it.b.numero)); });
+}
+// avant d'arriver : rappel de la marchandise qui rentre au dépôt, avec possibilité d'en changer la destination
+function retourDepotRappelHtml(){
+  var l = itemsRetour().filter(function(it){ return (it.d.dest === 'depot' || it.d.dest === 'poubelle_depot') && !itemFait(it); }); if(!l.length) return '';
+  return '<div class="lbl" style="margin-top:10px;">↩️ Marchandise qui rentre au dépôt</div>'+l.map(function(it){
+    return '<div class="pos-ligne"><div><strong>BL '+esc(it.b.numero)+'</strong> · '+esc(it.b.destinataire||'')+'<br><small>'+(it.kind === 'echec' ? '❌ Livraison non aboutie' : '🔁 Reprise')+'</small></div>'+destChoixHtml(it.b, it.kind)+'</div>';
+  }).join('');
+}
+function deposesHorsFeuilleHtml(){
+  var l = deposesHorsFeuille(); if(!l.length) return '';
+  return '<div class="lbl" style="margin-top:10px;">↩️ À déposer sur le trajet du retour</div>'+l.map(function(it){
+    var a = it.d.adresse || {}, fait = itemFait(it);
+    var h = '<div class="pos-ligne" style="border-left:5px solid '+(fait ? '#1e8e3e' : '#7c3aed')+';"><div><strong>'+esc(destTexte(it.d))+'</strong><br><small>'+(it.kind === 'echec' ? '❌ Livraison non aboutie' : '🔁 Reprise')+' · BL '+esc(it.b.numero)+' · '+esc(it.b.destinataire||'')+'</small>'+
+      (a.adresse1 || a.ville ? '<br><small>'+esc([a.adresse1, [a.cp, a.ville].filter(Boolean).join(' ')].filter(Boolean).join(' — '))+'</small>' : '')+'</div>';
+    if(fait) return h+'<div class="ligne" style="color:#1e8e3e;font-weight:700;">✅ Déposée</div></div>';
+    if(destValide({ adresse1: a.adresse1, cp: a.cp, ville: a.ville })) h += '<button class="btn ghost" data-act="gps_adresse" data-bl="'+esc(it.b.numero)+'" data-kind="'+it.kind+'" style="margin-top:6px;">🧭 Y aller</button>';
+    return h+destChoixHtml(it.b, it.kind)+deposePreuvesHtml(it.b, it.d)+'</div>';
+  }).join('');
 }
 function retourTexte(o){ var a = o.adresse || {}; return (o.ic || '')+' '+(o.lib || '')+(o.nom && o.dest !== 'depot' && o.dest !== 'poubelle_depot' ? ' — '+o.nom+(a.ville ? ' ('+[a.cp, a.ville].filter(Boolean).join(' ')+')' : '') : ''); }
 function retoursBL(){
@@ -1342,18 +1466,21 @@ function finTourneeHtml(){
       h += '</div>';
     });
   }
-  // livraisons non abouties et reprises « port retour » : la marchandise rentre au dépôt → photo sur le quai
-  var retours = retoursBL(), resteBL = retours.filter(function(b){ return !retourBLDepose(b); }).length;
-  if(retours.length){
-    h += '<div class="lbl" style="margin-top:10px;">↩️ Marchandise de retour à déposer à quai</div>'+
-      '<div class="ligne" style="font-size:13px;">Décharge la marchandise sur le quai du dépôt et prends-la en photo.</div>';
-    retours.forEach(function(b){
-      var ok = retourBLDepose(b), quoi = etatBL(b.numero) === 'echec' ? '❌ Livraison non aboutie' : '🔁 Reprise port retour'+(b.portRetour && b.portRetour.article ? ' : '+b.portRetour.article : '');
-      h += '<div class="pos-ligne" style="border-left:5px solid '+(ok ? '#1e8e3e' : 'var(--accent)')+';"><div><strong>BL '+esc(b.numero)+'</strong> · '+esc(b.destinataire||b.contremarque||'')+'<br><small>'+esc(quoi)+'</small></div>'+
-        (ok ? '<div class="ligne" style="color:#1e8e3e;font-weight:700;">✅ Déposée à quai · 📷 photo faite</div>'+photosSectionHtml(b.numero, 'photo_quai_retour_bl', 'Photo sur le quai', true)
-            : photosSectionHtml(b.numero, 'photo_quai_retour_bl', 'Photo sur le quai', true))+'</div>';
+  // marchandise de retour selon sa destination : quai du dépôt (photo), poubelle du dépôt (photo), benne / magasin (dépose sur le trajet)
+  var items = itemsRetour(), auDepot = items.filter(function(it){ return it.d.dest === 'depot' || it.d.dest === 'poubelle_depot'; });
+  var resteBL = items.filter(function(it){ return !itemFait(it); }).length;
+  if(auDepot.length){
+    h += '<div class="lbl" style="margin-top:10px;">↩️ Marchandise de retour au dépôt</div>'+
+      '<div class="ligne" style="font-size:13px;">Décharge-la à quai (ou jette la reprise à la poubelle du dépôt) et prends-la en photo.</div>';
+    auDepot.forEach(function(it){
+      var b = it.b, ok = itemFait(it), poub = it.d.dest === 'poubelle_depot', quoi = it.kind === 'echec' ? '❌ Livraison non aboutie' : '🔁 Reprise'+(b.portRetour && b.portRetour.article ? ' : '+b.portRetour.article : '');
+      h += '<div class="pos-ligne" style="border-left:5px solid '+(ok ? '#1e8e3e' : 'var(--accent)')+';"><div><strong>BL '+esc(b.numero)+'</strong> · '+esc(b.destinataire||b.contremarque||'')+'<br><small>'+esc(quoi)+' → '+(poub ? '🗑️ poubelle du dépôt' : '🏭 quai du dépôt')+'</small></div>'+
+        (ok ? '<div class="ligne" style="color:#1e8e3e;font-weight:700;">✅ '+(poub ? 'Jetée à la poubelle' : 'Déposée à quai')+' · 📷 photo faite</div>' : '')+
+        photosSectionHtml(b.numero, poub ? 'photo_poubelle_depot' : 'photo_quai_retour_bl', poub ? 'Photo à la poubelle' : 'Photo sur le quai', true)+
+        (ok ? '' : destChoixHtml(b, it.kind))+'</div>';
     });
   }
+  h += deposesHorsFeuilleHtml();
   if(actif >= 0 || resteBL){
     if(!clotureSansDechargement()) return h+'<div class="ligne" style="margin-top:8px;font-weight:700;">Dépose toute la marchandise de retour à quai pour valider la fin de ta tournée.</div>'+finDerogHtml();
     h += '<div class="etape-ok" style="margin-top:8px;">🔓 Accord de l\'exploitation : fin de tournée autorisée sans décharger la marchandise de retour.</div>';
@@ -1454,6 +1581,9 @@ function reservesEtRecapHtml(numero){
   } else {
     html += '<div class="etape-fait">☑ Pas de réserve</div>';
   }
+  html += repriseConstatHtml(numero);
+  var blqR = repriseBloquante(numero);
+  if(blqR) return html+'<div class="ligne" style="margin-top:8px;font-weight:700;">'+esc(blqR)+'</div>';
   html += '<div class="recap"><div class="lbl">RÉCAPITULATIF</div>'+
     '<div>☑ Marchandise livrée</div><div>☑ Photos prises ('+countEv(numero,'photo_livraison')+')</div>'+
     '<div>☑ Signature client</div><div>☑ Signature livreur</div>'+(crDu(numero) ? '<div>'+crRecapLigne(numero)+'</div>' : '')+
@@ -1484,11 +1614,39 @@ document.getElementById('app').addEventListener('click', async function(ev){
   if(act==='gps'){ lancerGps(destDe(btn.getAttribute('data-dest'))); return; }
   if(act==='reglages'){ reglagesOuverts = !reglagesOuverts; render(); return; }
   if(act==='frais'){ fraisOuverts = !fraisOuverts; render(); if(fraisOuverts) centrerSaisie(); else window.scrollTo(0, 0); return; }
+  if(act==='reprise_constat'){ btn.disabled = true; await enregistrerEvenement(numero, 'reprise_constat', { reprise: btn.getAttribute('data-val')==='oui' }); render(); reouvrirDetail(numero); return; }
+  if(act==='reprise_constat_refaire'){ btn.disabled = true; await enregistrerEvenement(numero, 'reprise_constat', { reprise: !(repriseConstat(numero)||{}).reprise }); render(); reouvrirDetail(numero); return; }
+  if(act==='dest_ouvrir'){ destOuvert[numero+'|'+btn.getAttribute('data-kind')] = true; render(); reouvrirDetail(numero); return; }
+  if(act==='dest_fermer'){ var cf = numero+'|'+btn.getAttribute('data-kind'); delete destOuvert[cf]; delete destBrouillon[cf]; render(); reouvrirDetail(numero); return; }
+  if(act==='dest_enregistrer'){
+    var kd = btn.getAttribute('data-kind'), cd = numero+'|'+kd, brd = destBrouillon[cd] || {}, bD = S.bls.find(function(x){ return x.numero===numero; });
+    if(!brd.dest) return;
+    var info = { kind: kd, dest: brd.dest, nom: '', adresse: null, clientCode: '' };
+    if(brd.dest === 'benne'){ var bn = (S.tournee.bennesRecyclage||[]).find(function(x){ return x.code===brd.clientCode; }); if(!bn){ alert('Choisis le donneur d\'ordres équipé d\'une benne.'); return; } info.clientCode = bn.code; info.nom = bn.nom; info.adresse = bn.adresse; }
+    else if(brd.dest === 'magasin' && bD && bD.retour && bD.retour.magasin){ info.nom = bD.retour.magasin.nom || ''; info.adresse = bD.retour.magasin.adresse || null; }
+    btn.disabled = true;
+    await enregistrerEvenement(numero, 'destination_retour', info);
+    delete destOuvert[cd]; delete destBrouillon[cd];
+    render(); reouvrirDetail(numero); return;
+  }
+  if(act==='gps_adresse'){ var bG = S.bls.find(function(x){ return x.numero===numero; }), dG = bG && destEffective(bG, btn.getAttribute('data-kind')), aG = (dG && dG.adresse) || {}; lancerGps({ adresse1: aG.adresse1, cp: aG.cp, ville: aG.ville }); return; }
+  if(act==='sigd_ouvrir'){ sigDepose[numero] = 'nom'; render(); return; }
+  if(act==='sigd_nom'){ var nm = ((document.getElementById('sigd-nom-'+numero)||{}).value||'').trim(); if(!nm){ alert('Indique le nom de la personne qui signe.'); return; } sigDepose[numero+'_nom'] = nm; sigDepose[numero] = 'pad'; render(); return; }
+  if(act==='sigd_effacer'){ var cE = document.getElementById('sigd-'+numero); if(cE) effacerCanvas(cE); return; }
+  if(act==='sigd_valider'){
+    var cS = document.getElementById('sigd-'+numero);
+    if(!cS || cS._vide){ alert('Signature vide — fais signer avant de valider.'); return; }
+    btn.disabled = true;
+    await enregistrerEvenement(numero, 'signature_depose', { signataire: sigDepose[numero+'_nom']||'' }, null, cS.toDataURL('image/png'));
+    delete sigDepose[numero]; delete sigDepose[numero+'_nom'];
+    render(); return;
+  }
   if(act==='depose_reprise'){
-    if(!confirm('La reprise du BL '+numero+' est bien déposée ?')) return;
+    if(!confirm('La marchandise du BL '+numero+' est bien déposée ?')) return;
     btn.disabled = true;
     var etD = (S.tournee.etapes||[]).find(function(x){ return x.type==='depose' && x.bl===numero; });
-    await enregistrerEvenement(numero, 'depose_reprise', { dest: (etD && etD.dest) || '', lieu: (etD && etD.nom) || '' });
+    var bDp = S.bls.find(function(x){ return x.numero===numero; }), kDp = bDp && etatBL(numero)==='echec' ? 'echec' : 'reprise', dDp = bDp ? destEffective(bDp, kDp) : {};
+    await enregistrerEvenement(numero, 'depose_reprise', { kind: kDp, dest: dDp.dest || (etD && etD.dest) || '', lieu: dDp.nom || (etD && etD.nom) || '' });
     render(); return;
   }
   if(act==='valider_fin_tournee'){
@@ -1724,6 +1882,13 @@ document.getElementById('app').addEventListener('click', async function(ev){
 });
 
 // prise de photo : compression puis événement (avec file d'attente hors connexion automatique)
+document.getElementById('app').addEventListener('change', function(ev){
+  var t = ev.target; if(!t || !t.getAttribute) return;
+  var rr = t.getAttribute('data-dest-radio'), bn = t.getAttribute('data-dest-benne');
+  if(rr){ destBrouillon[rr] = Object.assign({}, destBrouillon[rr] || {}, { dest: t.value }); render(); reouvrirDetail(rr.split('|')[0]); }
+  else if(bn){ destBrouillon[bn] = Object.assign({}, destBrouillon[bn] || {}, { clientCode: t.value }); }
+  else if(t.id && /^sigd-nom-/.test(t.id)) sigDepose[t.id.slice(9)+'_nom'] = t.value;
+});
 document.getElementById('app').addEventListener('input', function(ev){ if(ev.target && ev.target.id==='kmFin') finKm = ev.target.value; if(ev.target && /^modif-motif-/.test(ev.target.id||'')) modifBrouillon[ev.target.id.slice(12)] = ev.target.value; });
 document.getElementById('app').addEventListener('change', async function(ev){
   var input = ev.target;
