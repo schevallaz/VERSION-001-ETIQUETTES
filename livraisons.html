@@ -661,7 +661,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0109';
+var APP_VERSION = '2026.0110';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -2945,6 +2945,7 @@ function trCarteHtml(t, d, inst, compat){
   var chauffeur = (inst && inst.livreur && inst.livreur.nom) ? [inst.livreur.nom] : equipe;
   var h = '<div class="tr-t'+(lock ? ' tr-lock' : '')+'" data-tr-t="'+escapeHtml(t.id)+'" data-tr-d="'+d+'">'+
     '<div class="tr-tt"><b>'+escapeHtml(t.id)+'</b><span>'+escapeHtml(trCreneau(t))+'</span></div>'+
+    (t.express ? '<div class="sub" style="font-size:11.5px;color:#c0392b;font-weight:700;">🚀 Tournée EXPRESS : départ immédiat, sans jours ni secteur</div>' : '')+
     (t.renfortDe ? '<div class="sub" style="font-size:11.5px;color:#e8792e;">➕ Tournée supplémentaire de '+escapeHtml(t.renfortDe)+' (ce jour seulement)</div>' : '')+
     '<div class="tr-cp" title="'+escapeHtml(cps.join(', '))+'">Secteur : '+escapeHtml(cps.slice(0, 10).join(', ') || '—')+(cps.length > 10 ? ' +'+(cps.length-10) : '')+'</div>'+
     '<div class="sub" style="font-size:12px;">'+(chauffeur.length ? '🧑‍✈️ '+escapeHtml(chauffeur.join(', ')) : '<span style="color:var(--ink-soft);">Chauffeur non affecté</span>')+
@@ -4213,6 +4214,64 @@ async function startForAgency(code){
   suiviEcouter();   // suivi des tournées : écoute des événements des chauffeurs
   navOngletDepuisHashLivr();
   ouvrirBLDepuisUrl();
+  expressTraiterDemandes();   // tournées EXPRESS demandées depuis le Planning
+}
+
+// ================= Tournée EXPRESS : faire partir tout de suite des BL prêts au dépôt, sans jours ni secteur de tournée =================
+// Demandée depuis Gestion Dépôt › Planning › BL en cours (document stls_depot/<agence>/demandesExpress, statut « en_attente ») ;
+// traitée à l'ouverture de Gestion Livraisons : tournée « <dpt>EXPRESS » du jour (une suivante -2, -3… si elle est déjà validée),
+// BL affectés sans contrôle de jour, de créneau ni de code postal, puis moyens et feuille de route par le circuit habituel.
+function expressCode(){ var ag = frAgence(), dep = String(ag.cp || '').replace(/\D/g, '').slice(0, 2) || String(state.currentAgencyCode || '').replace(/\D/g, '').slice(0, 2) || '83'; return dep+'EXPRESS'; }
+async function expressTournee(d){
+  var base = expressCode(), k = 1, id = base;
+  for(;;){ var ex = state.instances.find(function(i){ return i.id === instanceIdOf(id, d); }); if(!ex || ex.statut === 'annulee' || instanceModifiable(ex)) break; k++; id = base+'-'+k; }
+  var t = state.tournees.find(function(x){ return x.id === id; }), now = new Date().toISOString();
+  if(!t){
+    t = { id: id, departement: base.slice(0, 2), numero: 'EXPRESS'+(k > 1 ? '-'+k : ''), type: 'JO', heureDebut: '08:00', heureFin: '18:00', codesPostaux: [],
+      statut: 'active', express: true, createdAt: now, updatedAt: now, creePar: currentIdentity() };
+    JS_DAY_TO_KEY.forEach(function(j){ t[j] = true; });
+    if(fsReady() && tourneesColRef) await tourneesColRef.doc(id).set(t);
+    state.tournees.push(t);
+  } else if(t.statut !== 'active'){ t.statut = 'active'; t.updatedAt = now; if(fsReady() && tourneesColRef) await tourneesColRef.doc(id).set(t, { merge: true }); }
+  return t;
+}
+async function expressCreer(numeros){
+  var d = todayIso(), t = await expressTournee(d), idJour = instanceIdOf(t.id, d), bons = [], refus = [];
+  for(var i = 0; i < numeros.length; i++){
+    var n = numeros[i], b = state.bons.find(function(x){ return x.numero === n; });
+    if(!b){ refus.push('BL '+n+' introuvable'); continue; }
+    if(['livre', 'retourne', 'annule'].indexOf(b.statut) >= 0){ refus.push('BL '+n+' '+b.statut); continue; }
+    if(b.affectation && b.affectation.instanceId){
+      if(b.affectation.instanceId === idJour) continue;   // déjà dans cette tournée EXPRESS
+      var ai = state.instances.find(function(x){ return x.id === b.affectation.instanceId; });
+      if(ai && !instanceModifiable(ai)){ refus.push('BL '+n+' déjà dans la tournée validée '+(b.tourneeId || ai.tourneeId)); continue; }
+      if(!(await retirerBLDeTournee(n, 'Placé dans la tournée '+t.id))){ refus.push('BL '+n+' : retrait de '+(b.tourneeId||'sa tournée')+' impossible'); continue; }
+      b = state.bons.find(function(x){ return x.numero === n; }) || b;
+    }
+    bons.push(b);
+  }
+  var id = bons.length ? await construireTournee(bons, t, d, { mode: 'express' }) : '';
+  return { t: t, id: id, places: bons.map(function(b){ return b.numero; }), refus: refus };
+}
+async function expressTraiterDemandes(){
+  if(!fsReady() || !configDocRef) return;
+  var sn; try{ sn = await configDocRef.collection('demandesExpress').where('statut', '==', 'en_attente').get(); }catch(e){ console.error('tournée EXPRESS', e); return; }
+  if(sn.empty) return;
+  var bilan = [], derniere = null;
+  for(var i = 0; i < sn.docs.length; i++){
+    var doc = sn.docs[i], dm = doc.data() || {};
+    try{
+      await doc.ref.update({ statut: 'en_cours', priseLe: new Date().toISOString(), prisePar: currentIdentity() });   // une seule prise en charge
+      var r = await expressCreer(Array.isArray(dm.bls) ? dm.bls : []);
+      await doc.ref.update({ statut: 'traitee', traiteeLe: new Date().toISOString(), traiteePar: currentIdentity(), tourneeId: r.t.id, instanceId: r.id || '', places: r.places, refus: r.refus });
+      bilan.push(r.places.length+' BL dans la tournée '+r.t.id+(r.refus.length ? ' · non placés : '+r.refus.join(' ; ') : '')); derniere = r;
+    }catch(e){ console.error('tournée EXPRESS', e); bilan.push('⚠ demande non traitée ('+((e && e.code) || 'erreur')+')'); }
+  }
+  refreshAllBonLists(); renderTourneesDispo(); renderTourneesPlanifiees();
+  var bt = document.querySelector('.tab-btn[data-tab="tournees"]'); if(bt) bt.click(); else if(typeof navOuvrirOngletLivr === 'function') navOuvrirOngletLivr('tournees');
+  var po = document.getElementById('trOuvrir'); if(po && derniere) setTimeout(function(){ po.click(); }, 200);
+  banner('🚀 Tournée EXPRESS : '+bilan.join(' — '));
+  if(derniere && derniere.refus.length) alert('Tournée EXPRESS '+derniere.t.id+'\n\nBL non placés :\n• '+derniere.refus.join('\n• '));
 }
 
 // ouvre directement un BL précis si le lien contient ?bl=NUMERO (ex. depuis Gestion Contremarques,

@@ -735,7 +735,8 @@
     </div>
     <div class="submodule-content" id="sub-planning-blencours" style="display:none;">
     <div class="card">
-      <h2>🧾 BL en cours</h2>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between;"><h2 style="margin:0;">🧾 BL en cours</h2>
+        <button type="button" id="btnBlExpress" style="border:1.5px solid #c0392b;background:#fff4f2;color:#c0392b;border-radius:999px;padding:7px 15px;font-weight:800;font-size:14px;cursor:pointer;font-family:inherit;">🚀 Tournée EXPRESS</button></div>
       <p class="hint" style="margin:0 0 12px;">Bons de livraison non livrés, non retournés et non annulés. Un administrateur peut les modifier : dates, adresse, téléphones, colis, instructions, et le poids de chaque commande (étiquette). Une commande ne sort jamais du dépôt à 0 kg.</p>
       <div class="field" style="margin-bottom:12px;"><input type="text" id="planSearch-blencours" placeholder="Rechercher : n° BL, client, étiquette, tournée, ville…"></div>
       <div id="planList-blencours"></div>
@@ -13170,6 +13171,24 @@ document.getElementById('planAlerte0kg').addEventListener('click', async functio
 
 // ---------- tuile « BL en cours » ----------
 var blEditNum = null;
+// ---------- Tournée EXPRESS : sélection de BL prêts au dépôt, envoyée à Gestion Livraisons ----------
+var blExpress = { actif: false, sel: {} };
+function blExpressBarreHtml(){
+  if(!blExpress.actif) return '';
+  var n = Object.keys(blExpress.sel).length;
+  return '<div style="position:sticky;top:0;z-index:5;background:#fff4f2;border:2px solid #c0392b;border-radius:12px;padding:10px 12px;margin-bottom:10px;">'+
+    '<div style="font-weight:800;color:#c0392b;">🚀 Tournée EXPRESS — '+n+' BL sélectionné'+(n > 1 ? 's' : '')+'</div>'+
+    '<div class="hint" style="margin:2px 0 8px;">Coche les BL prêts à partir maintenant. Ils iront dans la tournée EXPRESS d\'aujourd\'hui (ex. 83EXPRESS), sans tenir compte des jours ni des secteurs de tournée. Un BL déjà sur une autre tournée (non validée) y sera retiré.</div>'+
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="btn accent" id="blExpValider" style="width:auto;"'+(n ? '' : ' disabled')+'>Valider la tournée EXPRESS</button>'+
+    '<button type="button" class="btn ghost" id="blExpTous" style="width:auto;">Tout cocher (liste affichée)</button><button type="button" class="btn ghost" id="blExpAnnuler" style="width:auto;">Annuler</button></div></div>';
+}
+function blExpressCode(){ var dep = String((state.agencyCp || '')).slice(0, 2) || String(state.currentAgencyCode || '').replace(/\D/g, '').slice(0, 2) || '83'; return dep+'EXPRESS'; }
+function blExpressCase(b){
+  if(!blExpress.actif) return '';
+  var ok = ['complet', 'valide_pour_tournee', 'affecte_tournee', 'incomplet', 'brouillon'].indexOf(b.statut) >= 0 || !b.statut;
+  return '<label data-loupe-garde style="display:flex;align-items:center;gap:8px;margin:0 0 6px;font-weight:700;color:#c0392b;"><input type="checkbox" data-bl-exp="'+escapeHtml(b.numero)+'"'+(blExpress.sel[b.numero] ? ' checked' : '')+' style="width:20px;height:20px;"> Dans la tournée EXPRESS'+
+    (b.statut === 'incomplet' ? ' <span style="color:#9a6700;font-weight:600;">(⚠ BL incomplet)</span>' : '')+(b.tourneeId && !/EXPRESS/.test(b.tourneeId) ? ' <span style="color:#9a6700;font-weight:600;">(quittera '+escapeHtml(b.tourneeId)+')</span>' : '')+(ok ? '' : '')+'</label>';
+}
 function renderBLEnCours(){
   var el = document.getElementById('planList-blencours'); if(!el) return;
   var liste = blEnCoursListe(), nbZero = liste.filter(function(b){ return (b.commandes||[]).some(function(c){ var h = state.historyIndex.find(function(x){ return x.id===c.id; }); return (h ? poidsNum(h) : (parseFloat(c.poids)||0)) <= 0; }) || !(b.poidsTotal > 0); }).length;
@@ -13179,12 +13198,12 @@ function renderBLEnCours(){
   var q = (document.getElementById('planSearch-blencours').value||'').trim().toLowerCase();
   liste = liste.filter(function(b){ return !q || [b.numero, b.contremarque, b.tourneeId, (b.contremarqueAdresse||{}).ville].concat((b.commandes||[]).map(function(c){ return c.labelNumber; })).join(' ').toLowerCase().indexOf(q) >= 0; })
     .sort(function(a, b){ return String(a.dateSouhaitee||a.dateImperative||'9999').localeCompare(String(b.dateSouhaitee||b.dateImperative||'9999')) || String(a.numero).localeCompare(String(b.numero)); });
-  if(!liste.length){ el.innerHTML = '<div class="empty">'+(q ? 'Aucun résultat' : 'Aucun BL en cours')+'</div>'; return; }
-  el.innerHTML = liste.map(function(b){ return blEditNum===b.numero ? blEditeurHtml(b) : blCarteHtml(b); }).join('');
+  if(!liste.length){ el.innerHTML = blExpressBarreHtml()+'<div class="empty">'+(q ? 'Aucun résultat' : 'Aucun BL en cours')+'</div>'; return; }
+  el.innerHTML = blExpressBarreHtml()+liste.map(function(b){ return blEditNum===b.numero ? blEditeurHtml(b) : blCarteHtml(b); }).join('');
 }
 function blCarteHtml(b){
   var adr = b.contremarqueAdresse || {}, zero = !(b.poidsTotal > 0), d = b.dateImperative && b.estImperative ? b.dateImperative : b.dateSouhaitee;
-  return '<div class="hist-item" data-bl="'+escapeHtml(b.numero)+'">'+
+  return '<div class="hist-item" data-bl="'+escapeHtml(b.numero)+'"'+(blExpress.actif && blExpress.sel[b.numero] ? ' style="border:2px solid #c0392b;"' : '')+'>'+blExpressCase(b)+
     '<div class="hd"><span class="nom" style="color:var(--accent);font-weight:700;">BL '+escapeHtml(b.numero)+' — '+escapeHtml(b.contremarque||'—')+'</span><span style="font-size:12.5px;font-weight:600;">'+escapeHtml(STATUT_BL_LIBELLE[b.statut]||b.statut||'')+'</span></div>'+
     '<div class="sub">'+escapeHtml([adr.adresse1, adr.cp, adr.ville].filter(Boolean).join(' ') || 'adresse à compléter')+(adr.tel1 ? ' · 📞 '+escapeHtml(adr.tel1) : '')+'</div>'+
     '<div class="sub">'+(d ? 'Livraison '+(b.estImperative ? 'impérative' : 'souhaitée')+' le '+fmtDate(d) : '<span style="color:#9a6700;">date à fixer</span>')+(b.tourneeId ? ' · 🚛 '+escapeHtml(b.tourneeId) : '')+' · <strong'+(zero ? ' style="color:#c0392b;"' : '')+'>'+(Math.round((b.poidsTotal||0)*10)/10)+' kg</strong> · '+(b.nbColisTotal||0)+' colis</div>'+
@@ -13192,6 +13211,28 @@ function blCarteHtml(b){
     (state.isAdmin ? '<div style="margin-top:6px;"><button class="btn ghost bl-edit" data-num="'+escapeHtml(b.numero)+'" style="width:auto;padding:5px 12px;font-size:13px;">✏️ Modifier</button></div>' : '<div class="hint" style="margin:4px 0 0;">Modification réservée aux administrateurs.</div>')+
   '</div>';
 }
+document.addEventListener('click', async function(ev){
+  var t = ev.target; if(!t || !t.closest) return;
+  if(t.closest('#btnBlExpress')){ blExpress.actif = !blExpress.actif; if(!blExpress.actif) blExpress.sel = {}; renderBLEnCours(); return; }
+  if(t.closest('#blExpAnnuler')){ blExpress = { actif: false, sel: {} }; renderBLEnCours(); return; }
+  if(t.closest('#blExpTous')){ Array.prototype.forEach.call(document.querySelectorAll('#planList-blencours [data-bl-exp]'), function(c){ blExpress.sel[c.getAttribute('data-bl-exp')] = true; }); renderBLEnCours(); return; }
+  if(t.closest('#blExpValider')){
+    var nums = Object.keys(blExpress.sel); if(!nums.length) return;
+    if(!confirm('Créer la tournée EXPRESS d\'aujourd\'hui avec '+nums.length+' BL ?\n\n'+nums.map(function(n){ return '• BL '+n; }).join('\n')+'\n\nGestion Livraisons va s\'ouvrir : tu y trouveras la tournée dans « Tournées réalisables » pour affecter chauffeur, véhicule et organiser la feuille de route.')) return;
+    if(!fsReady() || !configDocRef){ banner('⚠ Hors connexion : tournée EXPRESS impossible'); return; }
+    t.closest('#blExpValider').disabled = true;
+    try{
+      await configDocRef.collection('demandesExpress').add({ bls: nums, statut: 'en_attente', par: currentIdentity() || '', parUid: (typeof currentUid === 'function' ? currentUid() : '') || '', le: new Date().toISOString() });
+      blExpress = { actif: false, sel: {} };
+      location.href = 'livraisons.html#tab=tournees';
+    }catch(e){ console.error('tournée EXPRESS', e); banner('⚠ Demande impossible ('+((e && e.code) || 'erreur')+')'); t.closest('#blExpValider').disabled = false; }
+  }
+});
+document.addEventListener('change', function(ev){
+  var c = ev.target; if(!c || !c.getAttribute || !c.hasAttribute('data-bl-exp')) return;
+  var n = c.getAttribute('data-bl-exp'); if(c.checked) blExpress.sel[n] = true; else delete blExpress.sel[n];
+  c.blur(); renderBLEnCours();
+});
 function blEditeurHtml(b){
   var adr = b.contremarqueAdresse || {}, ch = 'width:100%;padding:8px 10px;border:1px solid var(--line-strong);border-radius:8px;font-size:14px;background:#fff;';
   var f = function(lbl, cls, val, type){ return '<label style="display:block;font-size:12.5px;font-weight:600;margin:6px 0 2px;">'+lbl+'</label><input type="'+(type||'text')+'" class="'+cls+'" value="'+escapeHtml(val||'')+'" style="'+ch+'">'; };
@@ -16620,7 +16661,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0203';
+var APP_VERSION = '2026.0204';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
