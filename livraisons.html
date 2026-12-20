@@ -661,7 +661,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0102';
+var APP_VERSION = '2026.0103';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -8982,5 +8982,26 @@ async function resumeSession(user){
 })();
 </script>
 <!-- ===== fin du moteur ST ===== -->
+<!-- ===== Pastilles de sélection — bloc commun 1.0 (copie identique dans chaque module) =====
+     Boutons de choix (filtres, périodes, onglets) en petites pastilles de couleur ; la couleur tourne d'un bouton
+     à l'autre dans un même groupe (bleu, vert, orange, violet, bleu-vert, rose) ; le choix actif est rempli.
+     Style seulement : aucun comportement n'est modifié. -->
+<style>
+  :is(.tour-chip, nav.tabs button, .liv-seg button, .chips > .chip:not(.chip-add), .seg button){--c:#2563eb;--f:#eef3fe;}
+  :is(.tour-chip, nav.tabs button, .liv-seg button, .chips > .chip:not(.chip-add), .seg button):nth-child(6n+2){--c:#0f9d58;--f:#e9f7ef;}
+  :is(.tour-chip, nav.tabs button, .liv-seg button, .chips > .chip:not(.chip-add), .seg button):nth-child(6n+3){--c:#e8792e;--f:#fdf1e7;}
+  :is(.tour-chip, nav.tabs button, .liv-seg button, .chips > .chip:not(.chip-add), .seg button):nth-child(6n+4){--c:#7c3aed;--f:#f3edfd;}
+  :is(.tour-chip, nav.tabs button, .liv-seg button, .chips > .chip:not(.chip-add), .seg button):nth-child(6n+5){--c:#0e8fa8;--f:#e7f6f9;}
+  :is(.tour-chip, nav.tabs button, .liv-seg button, .chips > .chip:not(.chip-add), .seg button):nth-child(6n+6){--c:#db2777;--f:#fdeef5;}
+  .tour-chip, nav.tabs button, .chips > .chip:not(.chip-add){border:1.5px solid var(--c);background:var(--f);color:var(--c);border-radius:999px;padding:6px 13px;font-family:inherit;font-size:13px;font-weight:700;line-height:1.25;cursor:pointer;transition:background .15s,color .15s,transform .1s;}
+  .tour-chip:hover, nav.tabs button:hover, .chips > .chip:not(.chip-add):hover, .liv-seg button:hover, .seg button:hover{transform:translateY(-1px);}
+  .tour-chip.active, nav.tabs button.active, .chips > .chip[aria-pressed="true"]{background:var(--c);color:#fff;border-color:var(--c);box-shadow:0 1px 4px rgba(0,0,0,.18);}
+  /* groupes « segmentés » : pastilles séparées */
+  .liv-seg, .seg{border:0;gap:6px;overflow:visible;flex-wrap:wrap;background:transparent;}
+  .liv-seg{display:flex;} .seg{display:inline-flex;}
+  .liv-seg button, .liv-seg button:last-child, .seg button, .seg button+button{border:1.5px solid var(--c);background:var(--f);color:var(--c);border-radius:999px;padding:6px 13px;font-family:inherit;font-size:13px;font-weight:700;line-height:1.25;cursor:pointer;transition:background .15s,color .15s,transform .1s;}
+  .liv-seg button.on, .seg button[aria-pressed="true"]{background:var(--c);color:#fff;border-color:var(--c);box-shadow:0 1px 4px rgba(0,0,0,.18);}
+</style>
+<!-- ===== fin des pastilles ===== -->
 </body>
 </html>
