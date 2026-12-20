@@ -661,7 +661,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0110';
+var APP_VERSION = '2026.0111';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1330,10 +1330,26 @@ function suiviClientHtml(numero){
   h += '<div class="kpi-pills" style="display:flex;flex-wrap:wrap;gap:8px;">'+
     (tels.length ? tels.map(function(t){ return '<button type="button" class="tour-chip" data-suivi-cl="wa" data-numero="'+escapeHtml(numero)+'" data-tel="'+escapeHtml(t)+'">🟢 WhatsApp '+escapeHtml(t)+'</button><button type="button" class="tour-chip" data-suivi-cl="sms" data-numero="'+escapeHtml(numero)+'" data-tel="'+escapeHtml(t)+'">💬 SMS '+escapeHtml(t)+'</button>'; }).join('') : '<span class="hint" style="margin:0;">Pas de téléphone mobile valide sur le BL : copie le lien.</span>')+
     '<button type="button" class="tour-chip" data-suivi-cl="copier" data-numero="'+escapeHtml(numero)+'">🔗 Copier le lien</button>'+
-    '<button type="button" class="tour-chip" data-suivi-cl="voir" data-numero="'+escapeHtml(numero)+'">👁 Voir la page</button></div>';
+    '<button type="button" class="tour-chip" data-suivi-cl="voir" data-numero="'+escapeHtml(numero)+'">👁 Voir la page</button>'+
+    '<button type="button" class="tour-chip" data-suivi-sim="'+escapeHtml(numero)+'">🎬 Simuler l\'aperçu pendant la tournée</button></div>';
   if(b.suiviClient && b.suiviClient.id) h += '<div class="hint" style="margin:6px 0 0;font-size:11.5px;">Lien créé le '+escapeHtml(fmtDateHeure(b.suiviClient.creeLe))+(b.suiviClient.envoyeLe ? ' · dernier envoi '+escapeHtml(fmtDateHeure(b.suiviClient.envoyeLe))+' ('+escapeHtml(b.suiviClient.envoyeVia||'')+')' : '')+'</div>';
   return h+'</div>';
 }
+// simulation de l'aperçu contremarque : la page de suivi en mode démo, avec l'adresse, le RDV et la place du BL dans sa tournée
+function suiviSimulationUrl(b){
+  var adr = b.contremarqueAdresse || {}, r = b.rdv || {}, ag = frAgence(), total = 3, iid = (b.affectation && b.affectation.instanceId) || '', inst = iid && state.instances.find(function(i){ return i.id === iid; });
+  if(inst){
+    var et = (inst.feuilleRoute && inst.feuilleRoute.etapes) || [], liv = et.filter(function(e){ return e.type === 'livraison'; }).map(function(e){ return e.bl; });
+    if(!liv.length) liv = bonsDeInstance(inst).map(function(x){ return x.numero; });
+    var k = liv.indexOf(b.numero); if(k >= 0) total = k;
+  }
+  var p = { demo: '1', n: b.numero, a: adr.adresse1 || '', cp: adr.cp || '', v: adr.ville || '', d: r.date || bonDateLivraison(b) || '', h1: r.creneauDebut || '', h2: r.creneauFin || '', t: String(total), ag: ag.name || state.agencyName || 'STLS', tel: ag.tel || ag.telephone || ag.tel1 || '' };
+  return SUIVI_URL.replace('?s=', '?')+Object.keys(p).map(function(k){ return k+'='+encodeURIComponent(p[k]); }).join('&');
+}
+document.addEventListener('click', function(ev){
+  var bs = ev.target.closest && ev.target.closest('[data-suivi-sim]'); if(!bs) return;
+  var b = state.bons.find(function(x){ return x.numero === bs.getAttribute('data-suivi-sim'); }); if(b) window.open(suiviSimulationUrl(b), '_blank');
+});
 document.addEventListener('click', async function(ev){
   var bt = ev.target.closest && ev.target.closest('[data-suivi-cl]'); if(!bt) return;
   var act = bt.getAttribute('data-suivi-cl'), n = bt.getAttribute('data-numero'), b = state.bons.find(function(x){ return x.numero === n; }); if(!b) return;

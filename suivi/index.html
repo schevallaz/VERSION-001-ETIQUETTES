@@ -51,6 +51,27 @@
   .pied{ text-align:center; color:var(--soft); font-size:13px; margin-top:16px; line-height:1.5; }
   .pied a{ color:var(--vert); font-weight:700; text-decoration:none; }
   .erreur{ text-align:center; padding:40px 10px; color:var(--soft); }
+  /* ===== mode simulation (aperçu contremarque depuis le TMS) ===== */
+  .sim-bandeau{ background:#fff4e0; border:1px solid #f0c36d; color:#8a5a00; border-radius:12px; padding:8px 12px; font-size:13.5px; font-weight:700; text-align:center; margin-bottom:12px; }
+  .sim-wrap{ display:grid; grid-template-columns:400px 1fr; gap:22px; align-items:start; max-width:1080px; margin:0 auto; padding:18px 14px; }
+  .sim-tel{ border:10px solid #1c1c1a; border-radius:36px; background:var(--fond); overflow:hidden; box-shadow:0 10px 30px rgba(0,0,0,.18); }
+  .sim-tel .page{ padding:16px 10px 24px; min-height:640px; }
+  .sim-tel .carte{ padding:18px 12px 16px; }
+  .sim-tel h1{ font-size:19px; } .sim-tel .et .lib{ font-size:12px; }
+  .sim-tel .frise{ grid-template-columns:1fr 1fr 1fr; } .sim-tel .et.e3::after{ display:none; }
+  .sim-tel .roadwrap{ grid-column:1 / -1; margin-top:22px; } .sim-tel .route{ margin-top:0; height:86px; } .sim-tel .dest{ top:54px; font-size:12px; }
+  .sim-ctrl{ background:#fff; border-radius:18px; box-shadow:0 2px 14px rgba(0,0,0,.07); padding:18px; }
+  .sim-ctrl h2{ font-size:17px; margin:0 0 4px; } .sim-ctrl .aide{ color:var(--soft); font-size:13px; margin:0 0 14px; }
+  .sim-ctrl .grp{ margin-bottom:16px; } .sim-ctrl .lbl{ font-weight:700; font-size:13.5px; margin-bottom:6px; }
+  .sim-btns{ display:flex; flex-wrap:wrap; gap:8px; }
+  .sim-btns button{ --c:#2563eb; border:1.5px solid var(--c); background:#fff; color:var(--c); border-radius:999px; padding:7px 13px; font-weight:700; font-size:13px; cursor:pointer; font-family:inherit; }
+  .sim-btns button.on{ background:var(--c); color:#fff; }
+  .sim-btns button:nth-child(2){ --c:#e8792e; } .sim-btns button:nth-child(3){ --c:#0f9d58; } .sim-btns button:nth-child(4){ --c:#7c3aed; } .sim-btns button:nth-child(5){ --c:#0b4d3c; } .sim-btns button:nth-child(6){ --c:#c0392b; }
+  .sim-ctrl input[type=range]{ width:100%; } .sim-ctrl input[type=text], .sim-ctrl input[type=number], .sim-ctrl input[type=time]{ padding:7px 9px; border:1px solid #ccc; border-radius:8px; font-size:14px; font-family:inherit; }
+  .sim-play{ width:100%; padding:12px; border:0; border-radius:12px; background:#0b4d3c; color:#fff; font-size:15px; font-weight:800; cursor:pointer; font-family:inherit; }
+  .sim-play.stop{ background:#c0392b; }
+  .sim-journal{ font-size:12.5px; color:var(--soft); margin-top:8px; min-height:18px; }
+  @media (max-width:860px){ .sim-wrap{ grid-template-columns:1fr; } .sim-tel{ max-width:400px; margin:0 auto; } }
   @media (max-width:520px){
     h1{ font-size:19px; }
     .et .lib{ font-size:12px; }
@@ -63,10 +84,12 @@
 </style>
 </head>
 <body>
+<div id="racine">
 <div class="page">
   <div class="marque" id="marque">Suivi de livraison</div>
   <div class="carte" id="carte"><div class="erreur">Chargement de votre suivi…</div></div>
   <div class="pied" id="pied"></div>
+</div>
 </div>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js"></script>
@@ -138,7 +161,55 @@ function rendre(d){
   document.getElementById('pied').innerHTML = (ag ? 'Une question ? Appelez-nous : '+ag+'<br>' : '')+(d.majLe ? 'Mis à jour à '+esc(new Date(d.majLe).toTimeString().slice(0, 5)) : '');
 }
 window.__rendreSuivi = rendre;   // aperçu
+// ---------- mode simulation : ?demo=1&n=…&a=…&cp=…&v=…&d=…&h1=…&h2=…&t=…&eta=…&ag=…&tel=… (rien n'est lu ni écrit en base) ----------
+function simulation(q){
+  var racine = document.getElementById('racine'), page = racine.innerHTML;
+  racine.innerHTML = '<div class="sim-wrap"><div><div class="sim-bandeau">🎬 Simulation : aperçu de ce que voit la contremarque. Rien n\'est envoyé au client.</div><div class="sim-tel">'+page+'</div></div>'+
+    '<div class="sim-ctrl"><h2>Commandes de la simulation</h2><p class="aide">Fais défiler la tournée comme le ferait l\'appli du chauffeur : la page de gauche se met à jour comme sur le téléphone du client.</p>'+
+    '<div class="grp"><button type="button" class="sim-play" id="simPlay">▶ Simuler toute la tournée</button><div class="sim-journal" id="simJournal"></div></div>'+
+    '<div class="grp"><div class="lbl">Étape</div><div class="sim-btns" id="simEtapes">'+
+      [['rdv', '📅 RDV confirmé'], ['chargement', '📦 Chargement'], ['en_route', '🚚 En route'], ['sur_place', '📍 Arrivé'], ['livre', '✅ Livré'], ['reporte', '↩️ Reporté']].map(function(e){ return '<button type="button" data-et="'+e[0]+'">'+e[1]+'</button>'; }).join('')+'</div></div>'+
+    '<div class="grp"><div class="lbl">Livraisons avant la sienne : <span id="simAvantV"></span> / <input type="number" id="simTotal" min="0" max="30" style="width:64px;"></div><input type="range" id="simAvant" min="0" max="5" step="1"></div>'+
+    '<div class="grp"><div class="lbl">Heure d\'arrivée estimée</div><input type="time" id="simEta"></div>'+
+    '<div class="grp"><div class="lbl">Destination</div><input type="text" id="simAdr" placeholder="Adresse" style="width:100%;margin-bottom:6px;"><div style="display:flex;gap:6px;"><input type="text" id="simCp" placeholder="CP" style="width:90px;"><input type="text" id="simVille" placeholder="Ville" style="flex:1;"></div></div>'+
+    '</div></div>';
+  var tot = Math.max(0, Math.min(30, parseInt(q.get('t'), 10) || 4));
+  var d = { etape: 'rdv', avant: tot, total: tot, eta: q.get('eta') || '14:30', numero: q.get('n') || '26120001', agenceNom: q.get('ag') || 'STLS', agenceTel: q.get('tel') || '',
+    majLe: new Date().toISOString(), rdv: { date: q.get('d') || new Date().toISOString().slice(0, 10), debut: q.get('h1') || '13:00', fin: q.get('h2') || '17:00' },
+    adresse: { adresse1: q.get('a') || '12 rue des Lilas', cp: q.get('cp') || '83000', ville: q.get('v') || 'Toulon' } };
+  var $ = function(id){ return document.getElementById(id); };
+  function maj(){
+    d.majLe = new Date().toISOString(); rendre(d);
+    $('simAvant').max = d.total; $('simAvant').value = d.avant; $('simAvantV').textContent = d.avant; $('simTotal').value = d.total;
+    Array.prototype.forEach.call(document.querySelectorAll('#simEtapes button'), function(b){ b.classList.toggle('on', b.getAttribute('data-et') === d.etape); });
+  }
+  $('simEta').value = d.eta; $('simAdr').value = d.adresse.adresse1; $('simCp').value = d.adresse.cp; $('simVille').value = d.adresse.ville;
+  $('simEtapes').addEventListener('click', function(ev){ var b = ev.target.closest('[data-et]'); if(!b) return; arreter(); d.etape = b.getAttribute('data-et'); if(d.etape === 'en_route' && d.avant > d.total) d.avant = d.total; maj(); });
+  $('simAvant').addEventListener('input', function(){ arreter(); d.avant = +this.value; if(d.etape !== 'en_route') d.etape = 'en_route'; maj(); });
+  $('simTotal').addEventListener('change', function(){ d.total = Math.max(0, Math.min(30, parseInt(this.value, 10) || 0)); d.avant = Math.min(d.avant, d.total); maj(); });
+  $('simEta').addEventListener('change', function(){ d.eta = this.value; maj(); });
+  ['simAdr', 'simCp', 'simVille'].forEach(function(id){ $(id).addEventListener('input', function(){ d.adresse = { adresse1: $('simAdr').value, cp: $('simCp').value, ville: $('simVille').value }; maj(); }); });
+  var minuteur = null;
+  function arreter(){ if(minuteur){ clearTimeout(minuteur); minuteur = null; } $('simPlay').textContent = '▶ Simuler toute la tournée'; $('simPlay').classList.remove('stop'); }
+  function journal(t){ $('simJournal').textContent = t; }
+  $('simPlay').addEventListener('click', function(){
+    if(minuteur){ arreter(); journal('Simulation arrêtée.'); return; }
+    var total = d.total, pas = [['rdv', total, 'RDV confirmé : le client reçoit le lien.'], ['chargement', total, 'Le chauffeur démarre sa tournée et charge au dépôt.']];
+    for(var k = total; k >= 0; k--) pas.push(['en_route', k, k === total ? 'Départ du dépôt : '+k+' livraison(s) avant celle du client.' : (k ? 'Une livraison faite : encore '+k+' avant la sienne.' : 'Le client est la prochaine livraison.')]);
+    pas.push(['sur_place', 0, 'Le chauffeur arrive chez le client.'], ['livre', 0, 'Livraison validée : la page affiche « livrée ».']);
+    var i = 0;
+    $('simPlay').textContent = '⏹ Arrêter la simulation'; $('simPlay').classList.add('stop');
+    (function suivant(){
+      if(i >= pas.length){ arreter(); journal('Fin de la simulation.'); return; }
+      d.etape = pas[i][0]; d.avant = pas[i][1]; d.total = total; journal('Étape '+(i+1)+'/'+pas.length+' — '+pas[i][2]); maj(); i++;
+      minuteur = setTimeout(suivant, d.etape === 'en_route' ? 2600 : 3200);
+    })();
+  });
+  maj();
+}
 (function(){
+  var q0 = new URLSearchParams(location.search);
+  if(q0.get('demo') === '1'){ simulation(q0); return; }
   var id = (new URLSearchParams(location.search).get('s') || '').trim();
   var carte = document.getElementById('carte');
   if(!/^[A-Za-z0-9]{16,40}$/.test(id)){ carte.innerHTML = '<div class="erreur">Lien de suivi incomplet. Vérifiez le message reçu.</div>'; return; }
