@@ -2416,11 +2416,41 @@ function ecranAccueilDrive(msg){
     '<p class="sous" style="margin:6px 0 22px;">Scanne le QR code de ta tournée, affiché par l\'exploitation.</p>'+
     (msg ? '<div class="card" style="background:#fdecea;color:#c0392b;font-weight:700;max-width:360px;margin:0 auto 14px;">'+esc(msg)+'</div>' : '')+
     '<button class="btn act" id="btnScan" style="max-width:360px;margin:0 auto;font-size:18px;padding:16px;">📷 Scanner le QR code de ma tournée</button>'+
-    '<details style="max-width:360px;margin:18px auto 0;text-align:left;"><summary class="sous" style="cursor:pointer;">Pas de caméra ? Coller le lien reçu</summary>'+
+    '<button class="btn ghost" id="btnCode" style="max-width:360px;margin:12px auto 0;font-size:16px;padding:13px;">🔢 Saisir le code de l\'exploitation</button>'+
+    '<div id="zoneCode" style="display:none;max-width:360px;margin:12px auto 0;">'+
+      '<input type="text" id="codeManuel" class="champ" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9" placeholder="ABCD-2345" style="font-family:monospace;font-size:26px;letter-spacing:.14em;text-align:center;text-transform:uppercase;">'+
+      '<button class="btn act" id="btnCodeOk" style="margin-top:8px;">Ouvrir ma tournée</button>'+
+      '<div class="sous" style="font-size:12.5px;margin-top:6px;">Code à 8 caractères donné par l\'exploitation ou imprimé en haut de la tournée papier.</div></div>'+
+    '<details style="max-width:360px;margin:18px auto 0;text-align:left;"><summary class="sous" style="cursor:pointer;">Coller le lien reçu</summary>'+
       '<input type="text" id="lienColle" class="champ" placeholder="Colle ici le lien de la tournée" style="margin-top:8px;"><button class="btn ghost" id="btnColle" style="margin-top:8px;">Ouvrir la tournée</button></details>'+
     '<p class="sous" style="margin-top:26px;font-size:12.5px;">Astuce : ajoute STLS DRIVE à l\'écran d\'accueil du téléphone (menu du navigateur › « Ajouter à l\'écran d\'accueil ») pour l\'ouvrir comme une application.</p></div>';
   document.getElementById('btnScan').addEventListener('click', scannerQr);
+  document.getElementById('btnCode').addEventListener('click', function(){ document.getElementById('zoneCode').style.display = 'block'; this.style.display = 'none'; document.getElementById('codeManuel').focus(); });
+  var ch = document.getElementById('codeManuel');
+  ch.addEventListener('input', function(){ var c = normaliserCode(ch.value); ch.value = c.length > 4 ? c.slice(0,4)+'-'+c.slice(4) : c; });
+  ch.addEventListener('keydown', function(e){ if(e.key === 'Enter') ouvrirParCode(); });
+  document.getElementById('btnCodeOk').addEventListener('click', ouvrirParCode);
   document.getElementById('btnColle').addEventListener('click', function(){ var t = tokenDepuisTexte(document.getElementById('lienColle').value); if(t) ouvrirTournee(t); else alert('Ce lien n\'est pas un lien de tournée STLS.'); });
+}
+// code manuel : 8 caractères (alphabet sans 0/O/1/I/L) ; saisie tolérante (minuscules, tiret, espaces, O→0 refusé)
+var CODE_ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+function normaliserCode(v){ return String(v||'').toUpperCase().split('').filter(function(ch){ return CODE_ALPHA.indexOf(ch) >= 0; }).join('').slice(0, 8); }
+async function ouvrirParCode(){
+  var ch = document.getElementById('codeManuel'), bt = document.getElementById('btnCodeOk'), code = normaliserCode(ch.value);
+  if(code.length !== 8){ alert('Le code fait 8 caractères (par exemple ABCD-2345).'); return; }
+  bt.disabled = true; bt.textContent = 'Recherche…';
+  try{
+    if(!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+    var d = await firebase.firestore().collection('stls_code').doc(code).get();
+    var tok = d.exists ? tokenDepuisTexte((d.data()||{}).token) : '';
+    if(!tok) throw new Error('inconnu');
+    try{ if(navigator.vibrate) navigator.vibrate(150); }catch(e){}
+    ouvrirTournee(tok);
+  }catch(e){
+    bt.disabled = false; bt.textContent = 'Ouvrir ma tournée';
+    var horsLigne = navigator.onLine === false || /unavailable|network/i.test(String(e && (e.code || e.message)));
+    alert(horsLigne ? 'Pas de réseau : réessaie quand le téléphone capte.' : 'Code inconnu, expiré ou désactivé. Vérifie le code ou demande-le à l\'exploitation.');
+  }
 }
 var scanFlux = null;
 function chargerJsQR(){

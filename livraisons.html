@@ -661,7 +661,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0112';
+var APP_VERSION = '2026.0113';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -5907,6 +5907,7 @@ function renderTourneesPlanifiees(){
     if(lien){ envoiOpen[inst.id] = false; banner('Lien créé pour '+liv.nom); renderTourneesPlanifiees(); }
   });
   on('.env-qr', function(btn){ afficherQrDrive(byId(btn.getAttribute('data-id'))); });
+  on('.env-papier', function(btn){ imprimerTourneePapier(byId(btn.getAttribute('data-id'))).catch(function(e){ console.error(e); banner('Tournée papier impossible : '+e.message); }); });
   on('.env-copier', async function(btn){
     var inst = byId(btn.getAttribute('data-id')), url = lienUrl(inst.lienActif);
     try{ await navigator.clipboard.writeText(url); banner('Lien copié'); }catch(e){ prompt('Copie le lien :', url); }
@@ -6000,6 +6001,125 @@ function genererToken(){
   var s = ''; for(var i=0; i<a.length; i++) s += String.fromCharCode(a[i]);
   return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 }
+// ===== STLS DRIVE : code manuel (8 caractères sans 0/O/1/I/L) donné par l'exploitation quand le chauffeur ne peut ni scanner ni recevoir le lien =====
+var CODE_ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+function genererCodeManuel(){ var a = new Uint8Array(8); crypto.getRandomValues(a); var c = ''; for(var i=0;i<8;i++) c += CODE_ALPHA[a[i] % CODE_ALPHA.length]; return c; }
+function codeAffiche(c){ return c ? String(c).slice(0,4)+'-'+String(c).slice(4) : ''; }
+async function ecrireCodeManuel(code, lien){
+  if(!fsReady()) return;
+  var d = { token: lien.token, agence: lien.agence||'', tourneeId: lien.tourneeId||'', date: lien.date||'', actif: true, creeLe: new Date().toISOString() };
+  var ts = dateExpirationLien(lien.expireLe); if(ts) d.expireAt = ts;
+  try{ await db.collection('stls_code').doc(code).set(d); }catch(e){ console.error('code manuel (règles v33 publiées ?)', e); banner('Code manuel non enregistré : publie les règles Firebase v33'); }
+}
+// lien envoyé avant le code manuel : on lui en attribue un à la première demande
+async function assurerCodeManuel(inst){
+  var env = (inst.envois||[]).filter(function(e){ return e.token===inst.lienActif; }).pop();
+  if(!env) return '';
+  if(env.code) return env.code;
+  var code = genererCodeManuel(); env.code = code;
+  await ecrireCodeManuel(code, { token: env.token, agence: state.currentAgencyCode||'', tourneeId: inst.tourneeId, date: inst.date, expireLe: env.expireLe });
+  var col = livreurCol(); if(col){ try{ await col.doc(env.token).set({ code: code }, { merge: true }); }catch(e){} }
+  await saveInstance(inst);
+  return code;
+}
+async function qrDataUrl(texte, taille){
+  await chargerQrLib();
+  var z = document.createElement('div'); z.style.cssText = 'position:fixed;left:-9999px;top:0;'; document.body.appendChild(z);
+  new window.QRCode(z, { text: texte, width: taille, height: taille, correctLevel: window.QRCode.CorrectLevel.M });
+  var cv = z.querySelector('canvas'), url = cv ? cv.toDataURL('image/png') : ''; z.remove(); return url;
+}
+
+// ===== Tournée papier (A4) : en-tête QR code + code manuel, enlèvements prévus, puis étapes de la journée dans l'ordre =====
+async function imprimerTourneePapier(inst){
+  if(!(window.jspdf && window.jspdf.jsPDF)){ banner('Générateur de PDF indisponible'); return; }
+  if(!inst || !inst.lienActif){ banner('Crée d\'abord le lien du livreur : le QR code et le code manuel en dépendent'); return; }
+  var code = await assurerCodeManuel(inst), url = lienUrl(inst.lienActif), qr = '';
+  try{ qr = await qrDataUrl(url, 360); }catch(e){}
+  var env = (inst.envois||[]).filter(function(e){ return e.token===inst.lienActif; }).pop() || {};
+  var snap = snapshotLivreur(inst, inst.version||1, []), T = snap.tournee, bls = snap.bls, parBL = {};
+  bls.forEach(function(b){ parBL[b.numero] = b; });
+  var doc = new window.jspdf.jsPDF({ unit:'mm', format:'a4' }), W = 210, M = 10, y = 0, page = 1;
+  function txt(t){ return String(t==null?'':t).replace(/[\u2012-\u2015]/g,'-').replace(/[\u2018\u2019]/g,"'").replace(/[\u201C\u201D]/g,'"').replace(/\u2026/g,'...').replace(/\u00B3/g,'3').replace(/\u00B2/g,'2').replace(/[^\x00-\xFF€]/g,''); }
+  function nBL(n){ n = String(n||''); return /^BL/i.test(n) ? n : 'BL '+n; }
+  function piedPage(){ doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.setTextColor(120); doc.text(txt('STLS DRIVE - '+T.tourneeId+' du '+fmtDate(T.date)+' - code '+codeAffiche(code)+' - page '+page), M, 290); doc.text(txt('Imprimé le '+fmtDateHeure(new Date().toISOString())), W-M, 290, { align:'right' }); doc.setTextColor(0); }
+  function place(h){ if(y + h > 282){ piedPage(); doc.addPage(); page++; y = 14; } }
+  // en-tête
+  doc.setFillColor(15,107,87); doc.rect(0,0,W,8,'F');
+  doc.setFont('helvetica','bold'); doc.setFontSize(20); doc.setTextColor(15,107,87); doc.text('STLS', M, 20); doc.setTextColor(192,57,43); doc.text('DRIVE', M+19, 20); doc.setTextColor(0);
+  doc.setFontSize(15); doc.text(txt('Tournée '+T.tourneeId), M, 29);
+  doc.setFont('helvetica','normal'); doc.setFontSize(10.5);
+  var infos = ['Date : '+fmtDate(T.date)+(T.heureDepartPrevue ? '   -   départ prévu '+T.heureDepartPrevue : ''),
+    'Chauffeur : '+(env.livreurNom || T.livreurNom || '-')+((T.equipe||[]).length > 1 ? '   (équipe : '+T.equipe.join(', ')+')' : ''),
+    'Véhicule : '+(env.vehicule || T.vehicule || '-'),
+    bls.length+' livraison'+(bls.length>1?'s':'')+' - '+bls.reduce(function(s,b){ return s+(+b.colis||0); },0)+' colis - '+Math.round(bls.reduce(function(s,b){ return s+(+b.poids||0); },0))+' kg'+(T.kmPrevus ? ' - '+Math.round(T.kmPrevus)+' km prévus' : '')];
+  infos.forEach(function(l, i){ doc.text(txt(l), M, 36+i*5.5); });
+  // bloc code manuel + QR
+  var qx = W-M-44; if(qr) doc.addImage(qr, 'PNG', qx, 11, 44, 44);
+  doc.setDrawColor(15,107,87); doc.setLineWidth(0.6); doc.roundedRect(qx-62, 13, 58, 34, 2, 2);
+  doc.setFontSize(8.5); doc.text(txt('Code manuel STLS DRIVE'), qx-33, 19, { align:'center' });
+  doc.setFont('courier','bold'); doc.setFontSize(21); doc.text(codeAffiche(code), qx-33, 30, { align:'center' });
+  doc.setFont('helvetica','normal'); doc.setFontSize(7.2);
+  doc.text(doc.splitTextToSize(txt('Scanner le QR code, ou saisir ce code dans STLS DRIVE > « Saisir le code de l\'exploitation ». Valable jusqu\'au '+(env.expireLe ? fmtDateHeure(env.expireLe) : '-')+'.'), 54), qx-60, 36);
+  y = 62; doc.setDrawColor(0); doc.setLineWidth(0.2);
+  function titre(t){ place(34); doc.setFillColor(238,242,240); doc.rect(M, y-4.5, W-2*M, 7, 'F'); doc.setFont('helvetica','bold'); doc.setFontSize(11.5); doc.text(txt(t), M+2, y); y += 7; }
+  function adr(a){ a = a||{}; return [a.adresse1, a.adresse2, [a.cp, a.ville].filter(Boolean).join(' ')].filter(Boolean).join(', '); }
+  function ligne(num, gauche, lignes, droite){   // une étape : n°, titre, lignes de détail, case à cocher
+    doc.setFont('helvetica','normal'); doc.setFontSize(9);
+    var detail = []; lignes.filter(Boolean).forEach(function(l){ doc.splitTextToSize(txt(l), W-2*M-52).forEach(function(x){ detail.push(x); }); });
+    var h = Math.max(11, 6 + detail.length*4.2 + 3); place(h);
+    doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.text(txt(num), M+1, y+1);
+    doc.setFontSize(10); doc.text(doc.splitTextToSize(txt(gauche), W-2*M-52)[0], M+11, y+1);
+    doc.setFont('helvetica','normal'); doc.setFontSize(9);
+    detail.forEach(function(l, i){ doc.text(l, M+11, y+5.5+i*4.2); });
+    doc.setFontSize(8); doc.text(txt(droite||''), W-M-40, y+1);
+    doc.rect(W-M-40, y+3, 4, 4); doc.text('Fait', W-M-34.5, y+6); doc.text(txt('Heure : ______'), W-M-22, y+6);
+    y += h; doc.setDrawColor(200); doc.line(M, y-1.5, W-M, y-1.5); doc.setDrawColor(0);
+  }
+  // 1. enlèvements prévus
+  var enl = T.enlevements || [];
+  titre('1. Enlèvements prévus ('+enl.length+')');
+  if(!enl.length){ doc.setFont('helvetica','italic'); doc.setFontSize(9); doc.text('Aucun enlèvement prévu.', M+2, y); y += 6; }
+  enl.forEach(function(g, i){
+    var refs = g.lignes.map(function(l){ return (l.bl ? nBL(l.bl) : '')+(l.labelNumber ? ' ['+l.labelNumber+']' : '')+(l.destinataire ? ' '+l.destinataire : '')+' : '+(l.colis||0)+' colis'+(l.poids ? ', '+Math.round(l.poids)+' kg' : ''); });
+    ligne('E'+(i+1), g.nom + (g.retourDepot ? ' (retour au dépôt)' : ''), [g.lieuKey==='depot' ? 'Au dépôt' : adr(g.adresse)].concat(refs), (g.totalColis||0)+' colis');
+  });
+  // 2. étapes de la journée
+  y += 3;
+  var etapes = (T.etapes||[]).filter(function(e){ return e.type !== 'agence'; });
+  if(!etapes.length) etapes = bls.map(function(b){ return { type:'livraison', bl:b.numero }; });
+  var nLiv = 0;
+  titre('2. Déroulé de la tournée ('+etapes.length+' étape'+(etapes.length>1?'s':'')+')');
+  etapes.forEach(function(e){
+    if(e.type === 'livraison'){
+      var b = parBL[e.bl]; if(!b) return; nLiv++;
+      var c = b.contraintes || {}, opts = [];
+      if(b.montage) opts.push('montage'); if(b.reprise) opts.push('reprise'); if(b.prestation) opts.push(b.prestation);
+      if(c.etage) opts.push('étage '+c.etage+(c.ascenseur ? ' (ascenseur)' : ' (sans ascenseur)')); if(c.accesDifficile) opts.push('accès difficile');
+      ligne(String(nLiv), (e.heure ? e.heure+'  ' : '')+(b.destinataire || b.client)+'  -  '+nBL(b.numero),
+        [adr(b), [b.tel1 ? 'Tél. '+b.tel1 : '', b.tel2 ? 'Tél. 2 '+b.tel2 : '', c.contactSurPlace ? 'Contact : '+c.contactSurPlace : ''].filter(Boolean).join('   '),
+         'Client : '+(b.client||'-')+'   -   '+(b.colis||0)+' colis'+(b.poids ? ', '+Math.round(b.poids)+' kg' : '')+(b.creneau ? '   -   créneau '+b.creneau : '')+(b.estImperative ? '   -   DATE IMPÉRATIVE' : ''),
+         opts.length ? 'Prestation : '+opts.join(', ') : '',
+         b.portRetour ? 'Port retour : reprendre '+(b.portRetour.article||'l\'article') : '',
+         b.cr ? 'Contre-remboursement : '+(b.cr.montant ? b.cr.montant.toFixed(2).replace('.',',')+' €' : 'montant à vérifier')+((b.cr.modes||[]).length ? ' ('+b.cr.modes.join(', ')+')' : '')+(b.cr.ordreLibelle ? ' - ordre : '+b.cr.ordreLibelle : '') : '',
+         b.instructions ? 'Instructions : '+b.instructions : '',
+         'Signature client : ______________________   Réserves : ____________________________'], 'Livraison');
+    } else if(e.type === 'chargement'){
+      var col = frCollecte(e.collecte) || {};
+      ligne('C', (e.heure ? e.heure+'  ' : '')+'Chargement : '+(col.sourceNom || 'Collecte '+e.collecte), [adr(col.sourceAdresse), col.contremarque ? 'Pour : '+col.contremarque : ''], 'Enlèvement');
+    } else if(e.type === 'depose'){
+      var lib = { benne:'Benne de recyclage', magasin:'Retour magasin d\'origine', poubelle_depot:'Poubelle du dépôt', depot:'Dépôt' }[e.dest] || 'Dépose';
+      ligne('D', (e.heure ? e.heure+'  ' : '')+lib+(e.nom ? ' : '+e.nom : '')+(e.bl ? '  -  '+nBL(e.bl) : ''), [adr(e.adresse), e.report ? 'Marchandise restée dans le camion'+(e.article ? ' : '+e.article : '')+(e.destinataire ? ' (pour '+e.destinataire+')' : '') : '', 'Photo'+(e.dest==='magasin' ? ' + signature' : '')+' à prendre dans STLS DRIVE si possible'], 'Dépose');
+    } else if(e.type === 'pause'){
+      ligne('P', (e.heure ? e.heure+'  ' : '')+'Pause'+(e.minutes ? ' ('+e.minutes+' min)' : ''), [], '');
+    }
+  });
+  // 3. retour
+  y += 3; titre('3. Retour au dépôt');
+  ligne('R', 'Retour : '+((T.agence||{}).nom || 'dépôt'), [adr(T.agence), 'Km départ : ________   Km retour : ________   Heure de retour : ________', 'Marchandise en retour déposée à quai : oui / non   -   Signature chauffeur : ________________'], '');
+  piedPage();
+  downloadPdf(doc, 'Tournee_'+T.tourneeId+'_'+String(T.date||'').slice(0,10)+'.pdf');
+}
+
 // ===== STLS DRIVE : QR code de tournée à scanner avec l'appli chauffeur (remplace l'envoi WhatsApp) =====
 function chargerQrLib(){
   return new Promise(function(ok, ko){
@@ -6019,19 +6139,22 @@ async function afficherQrDrive(inst){
     '<div style="font-weight:700;margin:6px 0 2px;">'+escapeHtml(titre)+'</div>'+
     '<div style="color:#666;font-size:13px;">'+escapeHtml([lien.livreurNom, lien.vehicule].filter(Boolean).join(' · '))+'</div>'+
     '<div id="qrDriveImg" style="display:flex;justify-content:center;margin:16px auto;min-height:280px;align-items:center;">Chargement…</div>'+
+    '<div style="margin:-4px 0 12px;"><div style="font-size:12px;color:#666;">Pas de caméra ? Code manuel à saisir dans STLS DRIVE</div><div id="qrDriveCode" style="font-family:monospace;font-size:30px;font-weight:900;letter-spacing:.12em;">…</div></div>'+
     '<div style="font-size:13px;color:#444;line-height:1.45;">Le chauffeur ouvre <b>STLS DRIVE</b> sur son téléphone,<br>touche « 📷 Scanner le QR code de ma tournée » et vise ce code.</div>'+
     '<div style="color:#888;font-size:11.5px;margin-top:6px;">Valable jusqu\'au '+escapeHtml(lien.expireLe ? fmtDateHeure(lien.expireLe) : '—')+'</div>'+
-    '<div class="btn-row qr-noprint" style="margin-top:14px;"><button class="btn ghost" id="qrDriveImprimer">🖨️ Imprimer</button><button class="btn" id="qrDriveFermer">Fermer</button></div></div>';
+    '<div class="btn-row qr-noprint" style="margin-top:14px;"><button class="btn ghost" id="qrDrivePapier">📄 Tournée papier</button><button class="btn ghost" id="qrDriveImprimer">🖨️ Imprimer</button><button class="btn" id="qrDriveFermer">Fermer</button></div></div>';
   document.body.appendChild(ov);
   function fermer(){ ov.remove(); }
   ov.addEventListener('click', function(e){ if(e.target === ov) fermer(); });
   ov.querySelector('#qrDriveFermer').addEventListener('click', fermer);
+  ov.querySelector('#qrDrivePapier').addEventListener('click', function(){ imprimerTourneePapier(inst); });
   ov.querySelector('#qrDriveImprimer').addEventListener('click', function(){
     var w = window.open('', '_blank'); if(!w) return;
     var c = ov.querySelector('#qrDriveCarte').cloneNode(true); c.querySelectorAll('.qr-noprint').forEach(function(n){ n.remove(); });
     w.document.write('<html><head><title>STLS DRIVE — '+escapeHtml(titre)+'</title></head><body style="font-family:sans-serif;display:flex;justify-content:center;padding-top:30px;">'+c.outerHTML+'</body></html>');
     w.document.close(); setTimeout(function(){ w.print(); }, 300);
   });
+  assurerCodeManuel(inst).then(function(c){ ov.querySelector('#qrDriveCode').textContent = codeAffiche(c) || '—'; }).catch(function(){ ov.querySelector('#qrDriveCode').textContent = '—'; });
   try{
     await chargerQrLib();
     var zone = ov.querySelector('#qrDriveImg'); zone.innerHTML = '';
@@ -6177,7 +6300,9 @@ async function creerLienLivreur(inst, opts){
   inst.envois = (inst.envois||[]).concat([{ token: token, livreurId: lien.livreurId, livreurNom: lien.livreurNom, telephone: lien.telephone, vehicule: lien.vehicule, creeLe: now, creePar: par, expireLe: lien.expireLe, actif: true, canal: 'whatsapp' }]);
   inst.lienActif = token;
   inst.historique = (inst.historique||[]).concat([{ action: 'envoi_livreur', livreur: lien.livreurNom, par: par, le: now }]);
+  var code = genererCodeManuel(); lien.code = code; inst.envois[inst.envois.length-1].code = code;
   await col.doc(token).set(lien);
+  await ecrireCodeManuel(code, lien);
   await publierSnapshotLivreur(inst, lien, [{ version: version, type: 'envoi', le: now }]);
   await saveInstance(inst);
   return lien;
@@ -6207,6 +6332,8 @@ async function desactiverLien(inst, motif){
   if(!token) return;
   var now = new Date().toISOString(), par = currentIdentity();
   if(col) await col.doc(token).set({ actif: false, desactiveLe: now, desactivePar: par, motifDesactivation: motif||'' }, { merge: true });
+  var envD = (inst.envois||[]).filter(function(e){ return e.token===token; }).pop();
+  if(envD && envD.code && fsReady()){ try{ await db.collection('stls_code').doc(envD.code).set({ actif: false, desactiveLe: now }, { merge: true }); }catch(e){ console.error('code manuel', e); } }
   inst.envois = (inst.envois||[]).map(function(e){ return e.token===token ? Object.assign({}, e, { actif: false, desactiveLe: now, motifDesactivation: motif||'' }) : e; });
   inst.lienActif = ''; inst._lienDesactive = true;
   inst.historique = (inst.historique||[]).concat([{ action: 'lien_desactive', par: par, le: now, motif: motif||'' }]);
@@ -6338,7 +6465,8 @@ function envoiHtml(inst){
       '<div style="color:'+(ok ? 'var(--ink-soft)' : '#c0392b')+';">Lien '+(ok ? 'actif' : 'EXPIRÉ')+' jusqu\'au '+escapeHtml(fmtDateHeure(lien.expireLe))+' · version '+(inst.version||1)+'</div>'+
       '<div id="env-open-'+idA+'" style="color:var(--ink-soft);">Lecture par le livreur : …</div>'+
       '<div style="word-break:break-all;margin:6px 0;font-size:12px;user-select:all;">'+escapeHtml(lienUrl(lien.token))+'</div>'+
-      '<div class="btn-row"><button class="btn accent env-qr" data-id="'+idA+'" style="width:100%;">📷 QR code STLS DRIVE</button></div>'+
+      (function(){ var e0 = (inst.envois||[]).filter(function(e){ return e.token===lien.token; }).pop() || {}; return e0.code ? '<div style="margin:4px 0;">Code manuel STLS DRIVE : <strong style="font-family:monospace;font-size:15px;letter-spacing:.08em;">'+escapeHtml(codeAffiche(e0.code))+'</strong></div>' : ''; })()+
+      '<div class="btn-row"><button class="btn accent env-qr" data-id="'+idA+'">📷 QR code STLS DRIVE</button><button class="btn accent env-papier" data-id="'+idA+'">📄 Tournée papier</button></div>'+
       '<div class="btn-row"><a class="btn ghost" href="'+escapeHtml(whatsappHref(inst, lien))+'" target="_blank" rel="noopener" style="text-decoration:none;text-align:center;width:100%;">💬 Ou envoyer par WhatsApp</a></div>'+
       '<div class="btn-row"><button class="btn ghost env-copier" data-id="'+idA+'">📋 Copier le lien</button><button class="btn ghost env-nouveau" data-id="'+idA+'">🔄 Nouveau lien</button></div>'+
       '<div class="btn-row"><button class="btn ghost env-desactiver" data-id="'+idA+'" style="width:100%;color:#c0392b;">🚫 Désactiver le lien</button></div>';
