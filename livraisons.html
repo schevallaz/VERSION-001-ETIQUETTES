@@ -661,7 +661,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0111';
+var APP_VERSION = '2026.0112';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -5906,6 +5906,7 @@ function renderTourneesPlanifiees(){
     var lien = await creerLienLivreur(inst, { livreurId: liv.id, livreurNom: liv.nom, telephone: tel, vehicule: card.querySelector('.env-vehicule').value, expireLe: calculerExpiration(inst.date, card.querySelector('.env-expire').value) });
     if(lien){ envoiOpen[inst.id] = false; banner('Lien créé pour '+liv.nom); renderTourneesPlanifiees(); }
   });
+  on('.env-qr', function(btn){ afficherQrDrive(byId(btn.getAttribute('data-id'))); });
   on('.env-copier', async function(btn){
     var inst = byId(btn.getAttribute('data-id')), url = lienUrl(inst.lienActif);
     try{ await navigator.clipboard.writeText(url); banner('Lien copié'); }catch(e){ prompt('Copie le lien :', url); }
@@ -5998,6 +5999,44 @@ function genererToken(){
   (window.crypto || window.msCrypto).getRandomValues(a);            // 128 bits d'aléa cryptographique
   var s = ''; for(var i=0; i<a.length; i++) s += String.fromCharCode(a[i]);
   return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+// ===== STLS DRIVE : QR code de tournée à scanner avec l'appli chauffeur (remplace l'envoi WhatsApp) =====
+function chargerQrLib(){
+  return new Promise(function(ok, ko){
+    if(window.QRCode) return ok();
+    var sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';
+    sc.onload = function(){ ok(); }; sc.onerror = ko; document.head.appendChild(sc);
+  });
+}
+async function afficherQrDrive(inst){
+  if(!inst || !inst.lienActif) return;
+  var lien = (inst.envois||[]).filter(function(e){ return e.token === inst.lienActif; }).pop() || {};
+  var url = lienUrl(inst.lienActif), titre = (inst.tourneeId || 'Tournée') + (inst.date ? ' — ' + fmtDate(inst.date) : '');
+  var ov = document.createElement('div');
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,20,25,.72);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+  ov.innerHTML = '<div id="qrDriveCarte" style="background:#fff;border-radius:16px;padding:22px;max-width:420px;width:100%;text-align:center;font-family:inherit;">'+
+    '<div style="font-size:22px;font-weight:900;letter-spacing:.04em;color:#0f6b57;">STLS <span style="color:#c0392b;">DRIVE</span></div>'+
+    '<div style="font-weight:700;margin:6px 0 2px;">'+escapeHtml(titre)+'</div>'+
+    '<div style="color:#666;font-size:13px;">'+escapeHtml([lien.livreurNom, lien.vehicule].filter(Boolean).join(' · '))+'</div>'+
+    '<div id="qrDriveImg" style="display:flex;justify-content:center;margin:16px auto;min-height:280px;align-items:center;">Chargement…</div>'+
+    '<div style="font-size:13px;color:#444;line-height:1.45;">Le chauffeur ouvre <b>STLS DRIVE</b> sur son téléphone,<br>touche « 📷 Scanner le QR code de ma tournée » et vise ce code.</div>'+
+    '<div style="color:#888;font-size:11.5px;margin-top:6px;">Valable jusqu\'au '+escapeHtml(lien.expireLe ? fmtDateHeure(lien.expireLe) : '—')+'</div>'+
+    '<div class="btn-row qr-noprint" style="margin-top:14px;"><button class="btn ghost" id="qrDriveImprimer">🖨️ Imprimer</button><button class="btn" id="qrDriveFermer">Fermer</button></div></div>';
+  document.body.appendChild(ov);
+  function fermer(){ ov.remove(); }
+  ov.addEventListener('click', function(e){ if(e.target === ov) fermer(); });
+  ov.querySelector('#qrDriveFermer').addEventListener('click', fermer);
+  ov.querySelector('#qrDriveImprimer').addEventListener('click', function(){
+    var w = window.open('', '_blank'); if(!w) return;
+    var c = ov.querySelector('#qrDriveCarte').cloneNode(true); c.querySelectorAll('.qr-noprint').forEach(function(n){ n.remove(); });
+    w.document.write('<html><head><title>STLS DRIVE — '+escapeHtml(titre)+'</title></head><body style="font-family:sans-serif;display:flex;justify-content:center;padding-top:30px;">'+c.outerHTML+'</body></html>');
+    w.document.close(); setTimeout(function(){ w.print(); }, 300);
+  });
+  try{
+    await chargerQrLib();
+    var zone = ov.querySelector('#qrDriveImg'); zone.innerHTML = '';
+    new window.QRCode(zone, { text: url, width: 280, height: 280, correctLevel: window.QRCode.CorrectLevel.M });
+  }catch(e){ ov.querySelector('#qrDriveImg').textContent = 'QR code indisponible (réseau) : utilise « Copier le lien ».'; }
 }
 function lienUrl(token){ return new URL('livreur/index.html', location.href).href.split('#')[0] + '#t=' + token; }   // jeton après le # : jamais envoyé aux serveurs ni aux aperçus
 function phoneWhatsApp(tel){
@@ -6299,7 +6338,8 @@ function envoiHtml(inst){
       '<div style="color:'+(ok ? 'var(--ink-soft)' : '#c0392b')+';">Lien '+(ok ? 'actif' : 'EXPIRÉ')+' jusqu\'au '+escapeHtml(fmtDateHeure(lien.expireLe))+' · version '+(inst.version||1)+'</div>'+
       '<div id="env-open-'+idA+'" style="color:var(--ink-soft);">Lecture par le livreur : …</div>'+
       '<div style="word-break:break-all;margin:6px 0;font-size:12px;user-select:all;">'+escapeHtml(lienUrl(lien.token))+'</div>'+
-      '<div class="btn-row"><a class="btn accent" href="'+escapeHtml(whatsappHref(inst, lien))+'" target="_blank" rel="noopener" style="text-decoration:none;text-align:center;width:100%;">💬 Ouvrir WhatsApp</a></div>'+
+      '<div class="btn-row"><button class="btn accent env-qr" data-id="'+idA+'" style="width:100%;">📷 QR code STLS DRIVE</button></div>'+
+      '<div class="btn-row"><a class="btn ghost" href="'+escapeHtml(whatsappHref(inst, lien))+'" target="_blank" rel="noopener" style="text-decoration:none;text-align:center;width:100%;">💬 Ou envoyer par WhatsApp</a></div>'+
       '<div class="btn-row"><button class="btn ghost env-copier" data-id="'+idA+'">📋 Copier le lien</button><button class="btn ghost env-nouveau" data-id="'+idA+'">🔄 Nouveau lien</button></div>'+
       '<div class="btn-row"><button class="btn ghost env-desactiver" data-id="'+idA+'" style="width:100%;color:#c0392b;">🚫 Désactiver le lien</button></div>';
   } else {

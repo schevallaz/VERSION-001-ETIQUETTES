@@ -6,8 +6,8 @@
 <meta name="theme-color" content="#0f6b57">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Ma tournée">
-<title>Ma tournée — STLS</title>
+<meta name="apple-mobile-web-app-title" content="STLS DRIVE">
+<title>STLS DRIVE</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <style>
@@ -56,6 +56,14 @@
   .instr{ background:#fff8e1; border:1px solid #f0d78c; border-radius:8px; padding:8px 10px; white-space:pre-wrap; }
   .msg{ text-align:center; padding:48px 12px; }
   .msg h1{ font-size:22px; margin:0 0 8px; }
+  /* ===== STLS DRIVE : accueil et scanner du QR code de tournée ===== */
+  .drive-logo{ font-size:30px; font-weight:900; letter-spacing:.04em; color:#0f6b57; margin:6px 0 2px; }
+  .drive-logo b{ color:#c0392b; }
+  .scan-ov{ position:fixed; inset:0; background:#000; z-index:100; display:flex; flex-direction:column; }
+  .scan-ov video{ flex:1; width:100%; object-fit:cover; }
+  .scan-cadre{ position:absolute; left:50%; top:42%; width:68vw; max-width:300px; aspect-ratio:1; transform:translate(-50%,-50%); border:4px solid #fff; border-radius:20px; box-shadow:0 0 0 2000px rgba(0,0,0,.45); }
+  .scan-bas{ position:absolute; left:0; right:0; bottom:0; padding:18px; text-align:center; color:#fff; background:linear-gradient(transparent, rgba(0,0,0,.8)); }
+  .scan-bas .btn{ margin-top:10px; }
   .maj{ font-size:12px; color:var(--soft); margin-top:6px; }
   .sync-badge{ display:none; background:#fff3e6; border:1px solid var(--orange); color:#8a4200; border-radius:10px; padding:8px 10px; font-size:13px; font-weight:600; margin:10px 0; }
   .btn.act{ background:var(--accent); border-color:var(--accent); }
@@ -389,9 +397,11 @@ function ecranFinTournee(){
       '<div class="ligne">📦 '+liv+' livraison'+(liv > 1 ? 's' : '')+' faite'+(liv > 1 ? 's' : '')+(ech ? ' · ❌ '+ech+' non aboutie'+(ech > 1 ? 's' : '') : '')+'</div>'+
       (typeof fin.kmParcourus === 'number' ? '<div class="ligne">🚚 '+fin.kmParcourus+' km parcourus'+(fin.vehicule ? ' · '+esc(fin.vehicule) : '')+'</div>' : '')+'</div>'+
     (reste ? '<div class="card" style="background:#fff8dc;max-width:360px;margin:0 auto;"><strong>⏳ '+reste+' envoi'+(reste > 1 ? 's' : '')+' en attente</strong><div class="ligne">Garde l\'application ouverte avec du réseau : elle se coupera toute seule une fois tout envoyé.</div></div>'
-           : '<p class="sous" style="margin-top:14px;">L\'application est coupée. Tu peux la fermer.</p>')+
+           : '<p class="sous" style="margin-top:14px;">L\'application est coupée. Tu peux la fermer.</p>'+
+             '<button class="btn ghost" id="btnNouvelleTournee" style="max-width:360px;margin:10px auto 0;">📷 Scanner une nouvelle tournée</button>')+
     '</div>';
-  if(!reste){ try{ window.close(); }catch(e){} }
+  var bn = document.getElementById('btnNouvelleTournee');
+  if(bn) bn.addEventListener('click', function(){ ls(LS_TOKEN, null); location.replace(location.pathname); location.reload(); });
 }
 function render(){
   if(tourneeCoupee()){ couperAppli(); ecranFinTournee(); return; }
@@ -2393,10 +2403,68 @@ function demarrerDemo(){
   render();
 }
 
+// ================= STLS DRIVE : la tournée s'ouvre en scannant son QR code (affiché dans le TMS), sans WhatsApp =================
+function tokenDepuisTexte(t){
+  t = String(t || '').trim();
+  var m = /[#&?]t=([A-Za-z0-9_-]{16,})/.exec(t); if(m) return m[1];
+  return /^[A-Za-z0-9_-]{16,}$/.test(t) ? t : '';
+}
+function ouvrirTournee(tok){ ls(LS_TOKEN, tok); location.replace(location.pathname + '#t=' + tok); location.reload(); }
+function ecranAccueilDrive(msg){
+  document.getElementById('app').innerHTML = '<div class="msg" style="padding-top:36px;">'+
+    '<div style="font-size:64px;line-height:1;">🚚</div><div class="drive-logo">STLS <b>DRIVE</b></div>'+
+    '<p class="sous" style="margin:6px 0 22px;">Scanne le QR code de ta tournée, affiché par l\'exploitation.</p>'+
+    (msg ? '<div class="card" style="background:#fdecea;color:#c0392b;font-weight:700;max-width:360px;margin:0 auto 14px;">'+esc(msg)+'</div>' : '')+
+    '<button class="btn act" id="btnScan" style="max-width:360px;margin:0 auto;font-size:18px;padding:16px;">📷 Scanner le QR code de ma tournée</button>'+
+    '<details style="max-width:360px;margin:18px auto 0;text-align:left;"><summary class="sous" style="cursor:pointer;">Pas de caméra ? Coller le lien reçu</summary>'+
+      '<input type="text" id="lienColle" class="champ" placeholder="Colle ici le lien de la tournée" style="margin-top:8px;"><button class="btn ghost" id="btnColle" style="margin-top:8px;">Ouvrir la tournée</button></details>'+
+    '<p class="sous" style="margin-top:26px;font-size:12.5px;">Astuce : ajoute STLS DRIVE à l\'écran d\'accueil du téléphone (menu du navigateur › « Ajouter à l\'écran d\'accueil ») pour l\'ouvrir comme une application.</p></div>';
+  document.getElementById('btnScan').addEventListener('click', scannerQr);
+  document.getElementById('btnColle').addEventListener('click', function(){ var t = tokenDepuisTexte(document.getElementById('lienColle').value); if(t) ouvrirTournee(t); else alert('Ce lien n\'est pas un lien de tournée STLS.'); });
+}
+var scanFlux = null;
+function chargerJsQR(){
+  return new Promise(function(ok, ko){
+    if(window.jsQR) return ok(window.jsQR);
+    var sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';
+    sc.onload = function(){ window.jsQR ? ok(window.jsQR) : ko(new Error('jsQR')); }; sc.onerror = ko; document.head.appendChild(sc);
+  });
+}
+async function scannerQr(){
+  var ov = document.createElement('div'); ov.className = 'scan-ov';
+  ov.innerHTML = '<video playsinline muted></video><div class="scan-cadre"></div><div class="scan-bas"><div style="font-weight:700;font-size:16px;">Vise le QR code de la tournée</div><div id="scanMsg" style="font-size:13px;opacity:.85;margin-top:4px;">Recherche…</div><button class="btn ghost" id="scanFermer" style="background:#fff;">Annuler</button></div>';
+  document.body.appendChild(ov);
+  var video = ov.querySelector('video'), fini = false;
+  function fermer(){ fini = true; if(scanFlux){ scanFlux.getTracks().forEach(function(t){ t.stop(); }); scanFlux = null; } ov.remove(); }
+  ov.querySelector('#scanFermer').addEventListener('click', fermer);
+  try{ scanFlux = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false }); }
+  catch(e){ fermer(); ecranAccueilDrive('Caméra inaccessible : autorise la caméra pour STLS DRIVE dans les réglages du téléphone, ou colle le lien reçu.'); return; }
+  video.srcObject = scanFlux; try{ await video.play(); }catch(e){}
+  var detecteur = null;
+  try{ if('BarcodeDetector' in window){ var f = await window.BarcodeDetector.getSupportedFormats(); if(f.indexOf('qr_code') >= 0) detecteur = new window.BarcodeDetector({ formats: ['qr_code'] }); } }catch(e){}
+  var lecteur = null; if(!detecteur){ try{ lecteur = await chargerJsQR(); }catch(e){ document.getElementById('scanMsg').textContent = 'Lecteur de QR code indisponible : vérifie le réseau.'; } }
+  var cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
+  (async function boucle(){
+    if(fini) return;
+    var txt = '';
+    try{
+      if(video.readyState >= 2){
+        if(detecteur){ var codes = await detecteur.detect(video); if(codes.length) txt = codes[0].rawValue; }
+        else if(lecteur){ var w = video.videoWidth, h = video.videoHeight, k = Math.min(1, 640 / Math.max(w, h)); cv.width = w*k; cv.height = h*k; cx.drawImage(video, 0, 0, cv.width, cv.height); var res = lecteur(cx.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height); if(res) txt = res.data; }
+      }
+    }catch(e){}
+    if(txt){
+      var tok = tokenDepuisTexte(txt);
+      if(tok){ try{ if(navigator.vibrate) navigator.vibrate(150); }catch(e){} document.getElementById('scanMsg').textContent = '✅ Tournée trouvée, ouverture…'; fermer(); ouvrirTournee(tok); return; }
+      document.getElementById('scanMsg').textContent = 'Ce QR code n\'est pas une tournée STLS.';
+    }
+    setTimeout(boucle, 180);
+  })();
+}
 async function demarrer(){
   if(DEMO){ demarrerDemo(); return; }
   token = lireToken();
-  if(!token){ afficherMessage('Lien absent', 'Ouvre le lien reçu par WhatsApp pour accéder à ta tournée.'); return; }
+  if(!token){ ecranAccueilDrive(); return; }   // STLS DRIVE : pas encore de tournée → scanner le QR code
   await initPending();   // file d'attente hors connexion relue avant tout envoi
   try{ firebase.initializeApp(firebaseConfig); db = firebase.firestore(); }
   catch(e){
