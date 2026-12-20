@@ -1103,22 +1103,34 @@
         <div id="kpiSemaineLabel" style="text-align:center;font-weight:700;flex:1;"></div>
         <button class="btn ghost" id="kpiNext" style="width:auto;padding:8px 14px;">›</button>
       </div>
-      <div class="btn-row" style="margin-top:0;">
-        <button class="btn ghost" id="kpiToday" style="width:auto;">Cette semaine</button>
-        <button class="btn ghost" id="kpiPlageBtn" style="width:auto;">📅 De date à date</button>
-        <button class="btn ghost" id="kpiRefresh" style="width:auto;">↻ Actualiser</button>
-        <button class="btn accent" id="btnKpiPdf" style="width:auto;">📄 Rapport PDF</button>
+      <style>
+        /* ===== Tableau de bord : boutons de période en pastilles de couleur ===== */
+        .kpi-pills{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 4px;}
+        .kpi-pills .sep{flex:1 1 auto;}
+        .kpi-pill{--c:#5f5e5a;--f:#f4f3ee;display:inline-flex;align-items:center;gap:5px;width:auto;margin:0;padding:6px 13px;border:1.5px solid var(--c);border-radius:999px;background:var(--f);color:var(--c);font-family:inherit;font-size:13px;font-weight:700;line-height:1.2;cursor:pointer;white-space:nowrap;transition:background .15s,color .15s,transform .1s;}
+        .kpi-pill:hover{transform:translateY(-1px);filter:brightness(.97);}
+        .kpi-pill.btn.accent,.kpi-pill.btn.ghost{background:var(--f);color:var(--c);border-color:var(--c);}   /* l'ancien état « accent » n'a plus d'effet */
+        .kpi-pill.on,.kpi-pill.on.btn.accent,.kpi-pill.on.btn.ghost{background:var(--c);color:#fff;border-color:var(--c);box-shadow:0 1px 4px rgba(0,0,0,.18);}
+        .kpi-pill:disabled{opacity:.5;cursor:default;transform:none;}
+        .kpi-pill.p-sem{--c:#2563eb;--f:#eef3fe;} .kpi-pill.p-mois{--c:#0f9d58;--f:#e9f7ef;} .kpi-pill.p-prec{--c:#e8792e;--f:#fdf1e7;}
+        .kpi-pill.p-an{--c:#7c3aed;--f:#f3edfd;} .kpi-pill.p-dd{--c:#0e8fa8;--f:#e7f6f9;} .kpi-pill.p-maj{--c:#5f5e5a;--f:#fff;}
+        .kpi-pill.p-pdf,.kpi-pill.p-pdf.btn.accent{--c:#0f6e56;--f:#0f6e56;color:#fff;}
+      </style>
+      <div class="kpi-pills">
+        <button type="button" class="btn ghost kpi-pill p-sem" id="kpiToday">📆 Cette semaine</button>
+        <button type="button" class="btn ghost kpi-pill p-mois" data-kpi-raccourci="mois">🗓️ Mois en cours</button>
+        <button type="button" class="btn ghost kpi-pill p-prec" data-kpi-raccourci="moisPrec">⏮️ Mois précédent</button>
+        <button type="button" class="btn ghost kpi-pill p-an" data-kpi-raccourci="annee">📈 Depuis le 1er janvier</button>
+        <button type="button" class="btn ghost kpi-pill p-dd" id="kpiPlageBtn">📅 De date à date</button>
+        <span class="sep"></span>
+        <button type="button" class="btn ghost kpi-pill p-maj" id="kpiRefresh">↻ Actualiser</button>
+        <button type="button" class="btn accent kpi-pill p-pdf" id="btnKpiPdf">📄 Rapport PDF</button>
       </div>
       <div id="kpiPlage" style="display:none;margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:10px;background:#faf9f4;">
         <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;">
           <div class="field" style="margin:0;"><label for="kpiDu">Du</label><input type="date" id="kpiDu"></div>
           <div class="field" style="margin:0;"><label for="kpiAu">Au</label><input type="date" id="kpiAu"></div>
           <button class="btn accent" id="kpiPlageOk" style="width:auto;">Afficher</button>
-        </div>
-        <div class="btn-row" style="margin-top:6px;">
-          <button class="btn ghost" data-kpi-raccourci="mois" style="width:auto;padding:6px 10px;font-size:13px;">Ce mois-ci</button>
-          <button class="btn ghost" data-kpi-raccourci="moisPrec" style="width:auto;padding:6px 10px;font-size:13px;">Mois précédent</button>
-          <button class="btn ghost" data-kpi-raccourci="annee" style="width:auto;padding:6px 10px;font-size:13px;">Depuis le 1er janvier</button>
         </div>
       </div>
       <div id="kpiAvert" class="hint" style="margin-top:8px;"></div>
@@ -6501,6 +6513,23 @@ Array.prototype.forEach.call(document.querySelectorAll('[data-kpi-raccourci]'), 
 }); });
 document.getElementById('kpiRefresh').addEventListener('click', function(){ afficherKpi(true); });
 document.getElementById('btnKpiPdf').addEventListener('click', genererRapportKpiPdf);
+// pastille allumée = période affichée (semaine en cours, mois en cours, mois précédent, depuis le 1er janvier, ou de date à date)
+function kpiMajPastilles(){
+  var a = isoLocal(new Date()), q = a.split('-'), k = '';
+  if(!kpiPlage) k = kpiLundi === lundiDe(a) ? 'sem' : '';
+  else if(kpiPlage.du === q[0]+'-'+q[1]+'-01' && kpiPlage.au === a) k = 'mois';
+  else if(kpiPlage.du === isoLocal(new Date(+q[0], +q[1]-2, 1)) && kpiPlage.au === isoLocal(new Date(+q[0], +q[1]-1, 0))) k = 'moisPrec';
+  else if(kpiPlage.du === q[0]+'-01-01' && kpiPlage.au === a) k = 'annee';
+  else k = 'plage';
+  document.getElementById('kpiToday').classList.toggle('on', k === 'sem');
+  document.getElementById('kpiPlageBtn').classList.toggle('on', k === 'plage' || document.getElementById('kpiPlage').style.display !== 'none');
+  Array.prototype.forEach.call(document.querySelectorAll('[data-kpi-raccourci]'), function(b){ b.classList.toggle('on', b.getAttribute('data-kpi-raccourci') === k); });
+}
+if(window.MutationObserver){
+  new MutationObserver(kpiMajPastilles).observe(document.getElementById('kpiSemaineLabel'), { childList: true, subtree: true, characterData: true });
+  new MutationObserver(kpiMajPastilles).observe(document.getElementById('kpiPlage'), { attributes: true, attributeFilter: ['style'] });
+}
+kpiMajPastilles();
 
 
 // ================= Suppression d'une fiche contremarque : motif, corbeille, restauration =================
@@ -16326,7 +16355,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0198';
+var APP_VERSION = '2026.0199';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
