@@ -527,7 +527,7 @@ const firebaseConfig = {
 const COLLECTION = "fichesSuivi";
 const PARAMS_COL = "fichesSuiviParams";
 const CATALOGUE_COL = "fichesSuiviCatalogue";
-const VERSION = "5.1";
+const VERSION = "5.2";
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail }
@@ -3556,7 +3556,7 @@ onAuthStateChanged(auth, user=>{
 });
 </script>
 <script>window.ST_CONTENEURS = ['#main'];   // vues de Suivi clients redessinées par le code</script>
-<!-- ===== Sous-menus en tuiles et listes réduites — moteur commun ST 1.2.0 (copie identique dans chaque module) =====
+<!-- ===== Sous-menus en tuiles et listes réduites — moteur commun ST 1.3.0 (copie identique dans chaque module) =====
      1) Dans chaque écran (section « tab-… » ou sous-module « .submodule-content ») qui compte au moins deux blocs visibles,
         une rangée de tuiles est créée automatiquement à partir des titres des blocs (icône, titre, compteur) ; un seul bloc
         est affiché à la fois. Règles de regroupement :
@@ -3569,6 +3569,8 @@ onAuthStateChanged(auth, user=>{
         Écrans redessinés par le code (vue entière remplacée) : window.ST_CONTENEURS = ['#main'] ; les tuiles sont
         reconstruites à chaque nouvel affichage et le choix est retenu par vue. Blocs reconnus : .card et section.block.
         Exclure un écran : data-st="non", ou son id dans window.ST_EXCLUS (« prefixe* » accepté).
+        Bloc long à rubriques : data-st-interne sur le bloc → une tuile par sous-titre (h2 après le titre du bloc) ;
+        data-st-toujours sur un élément (bouton Enregistrer…) : toujours affiché.
      2) Dans les listes, chaque ligne (.hist-item avec un en-tête .hd) est réduite à son en-tête et à sa première ligne
         de résumé ; 🔍 développe la ligne, ↩️ la réduit. Exclure : data-loupe="non" sur la ligne ou sur un parent.
      Rien n'est modifié dans les écrans eux-mêmes : le moteur ne fait qu'ajouter des tuiles et masquer par classe. -->
@@ -3587,7 +3589,7 @@ onAuthStateChanged(auth, user=>{
 </style>
 <script>
 (function(){
-  var ST_VERSION = '1.2.0';
+  var ST_VERSION = '1.3.0';
   var MODULE = (location.pathname.split('/').pop() || 'index.html').replace(/\.html?$/, '') || 'index';
   function lsGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
   function lsSet(k, v){ try{ localStorage.setItem(k, v); }catch(e){} }
@@ -3672,6 +3674,32 @@ onAuthStateChanged(auth, user=>{
     appliquer();
     sec._st = etat;
   }
+  // ---------- 1 bis) bloc long à rubriques : une tuile par sous-titre ----------
+  function initInterne(card){
+    if(card._stInt) return;
+    var enfants = Array.prototype.slice.call(card.children), titres = enfants.filter(function(e){ return e.tagName === 'H2' || e.tagName === 'H3'; });
+    if(titres.length < 3) return;   // le titre du bloc + au moins deux rubriques
+    var rubriques = [], cour = null;
+    enfants.forEach(function(e){
+      if(e === titres[0]) return;
+      if(e.tagName === titres[1].tagName && titres.indexOf(e) > 0){ cour = { tete: e, el: [e] }; rubriques.push(cour); return; }
+      if(cour && !e.hasAttribute('data-st-toujours')) cour.el.push(e);
+    });
+    var barre = document.createElement('div'); barre.className = 'st-barre'; barre.setAttribute('data-loupe', 'non');
+    card.insertBefore(barre, titres[1]);
+    var cleLs = 'stls-st-'+MODULE+'-int-'+(card.id || (card.closest('[id]') || {}).id || 'bloc'), courant = parseInt(lsGet(cleLs), 10);
+    if(!(courant >= 0 && courant < rubriques.length)) courant = 0;
+    function appliquer(){
+      rubriques.forEach(function(r, i){ r.el.forEach(function(e){ e.classList.toggle('st-cache', i !== courant); }); });
+      barre.innerHTML = rubriques.map(function(r, i){
+        var brut = texte(r.tete), m = brut.match(RE_ICONE);
+        return '<button type="button" class="st-tuile'+(i === courant ? ' active' : '')+'" data-i="'+i+'"><span class="ic">'+esc(m ? m[1] : '▪️')+'</span><span class="tt">'+esc(m ? brut.slice(m[0].length) : brut)+'</span></button>';
+      }).join('');
+    }
+    barre.addEventListener('click', function(ev){ var b = ev.target.closest('.st-tuile'); if(!b) return; courant = +b.getAttribute('data-i'); lsSet(cleLs, String(courant)); appliquer(); });
+    appliquer(); card._stInt = true;
+  }
+
   // ouvrir une tuile depuis le code : stSousMenu('tab-collecte', 'collecteFormCard')
   window.stSousMenu = function(secId, carteId){
     var sec = document.getElementById(secId), st = sec && sec._st; if(!st) return;
@@ -3719,6 +3747,7 @@ onAuthStateChanged(auth, user=>{
 
   function demarrer(){
     Array.prototype.forEach.call(document.querySelectorAll('section[id^="tab-"], .submodule-content'), function(s){ try{ initSection(s); }catch(e){ console.warn('ST', s.id, e); } });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-st-interne]'), function(c){ try{ initInterne(c); }catch(e){ console.warn('ST interne', e); } });
     (window.ST_CONTENEURS || []).forEach(function(sel){   // vues redessinées : tuiles refaites à chaque nouvel affichage
       Array.prototype.forEach.call(document.querySelectorAll(sel), function(c){
         c._stDyn = true;
