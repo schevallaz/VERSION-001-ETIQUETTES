@@ -661,7 +661,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0107';
+var APP_VERSION = '2026.0108';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -2134,7 +2134,8 @@ var DEROG_TYPES_DEFAUT = [
   { code: 'chargement_incomplet', libelle: 'Chargement incomplet : départ autorisé', actif: true },
   { code: 'cr_non_encaisse_livrer', libelle: 'Contre-remboursement non encaissé : livrer quand même', actif: true },
   { code: 'cr_non_encaisse_retour', libelle: 'Contre-remboursement non encaissé : rentrer avec la marchandise', actif: true },
-  { code: 'retour_non_decharge', libelle: 'Marchandise de retour non déchargée : clôture de tournée autorisée', actif: true }
+  { code: 'retour_non_decharge', libelle: 'Marchandise de retour non déchargée : clôture de tournée autorisée', actif: true },
+  { code: 'reste_camion', libelle: 'Reprise laissée dans le camion pour la tournée suivante', actif: true }
 ];
 var DEROG_ITERATIONS = 150000;   // dérivation lente : un code à 6 chiffres ne peut pas être retrouvé en essayant toutes les valeurs
 function derogTypes(liste){ var l = Array.isArray(liste) && liste.length ? liste : DEROG_TYPES_DEFAUT; return l.filter(function(t){ return t && t.code && t.actif !== false; }); }
@@ -2409,6 +2410,7 @@ function suiviCarteHtml(inst, phase){
       var etat = r ? (r.etat === 'livre' ? '<span style="color:var(--accent);font-weight:700;">✅ Livré'+(r.manuel ? ' (saisi au bureau)' : '')+'</span>' : '<span class="neg" style="font-weight:700;">🔴 Échec'+(r.ev && r.ev.motif ? ' : '+escapeHtml(r.ev.motif)+(r.ev.commentaire ? ' ('+escapeHtml(r.ev.commentaire)+')' : '') : '')+'</span>')
         : (der ? escapeHtml(EVT_LABELS[der.type])+' <small style="color:var(--ink-soft);">'+fmtDateHeure(der.dateHeureAppareil)+'</small>' : '<span style="color:var(--ink-soft);">pas commencé</span>');
       var det = [photos ? '📷 '+photos : '', sig ? '✍️ signé' : '', res ? '🟠 réserves : '+escapeHtml(res.description || 'oui') : ''].filter(Boolean).join(' · ');
+      var rmS = suiviRetourMarchandise(b, mine, r); if(rmS) det += (det ? '<br>' : '')+'<span style="color:'+(rmS.ok ? 'inherit' : '#c0392b')+';">'+escapeHtml(rmS.texte)+'</span>';
       var dec = '';
       if(phase === 'retour'){
         if(r && r.etat === 'echec'){
@@ -2718,6 +2720,19 @@ async function suiviAjouterRamasse(instId, num){
   }catch(e){ console.error('ramasse retour', e); banner('Ajout de la ramasse impossible ('+((e && e.code)||'erreur')+')'); }
   renderSuiviTournees(); if(typeof renderCollecteList === 'function') renderCollecteList();
 }
+// ---------- (E4) marchandise de retour vue par l'exploitant : destination finale et preuve, reprise restée dans le camion ----------
+function suiviRetourMarchandise(b, mine, r){
+  var kind = r && r.etat === 'echec' ? 'echec' : 'reprise';
+  var constat = mine.filter(function(e){ return e.type === 'reprise_constat'; }).slice(-1)[0];
+  if(kind === 'reprise'){ if(!blAReprise(b) || !r || r.etat !== 'livre') return null; if(constat && !constat.reprise) return { texte: '🔁 article non repris', ok: true }; }
+  var dEv = mine.filter(function(e){ return e.type === 'destination_retour' && e.kind === kind; }).slice(-1)[0];
+  var dest = dEv ? dEv.dest : retourCible(b, kind).dest, D = RETOUR_DESTS[dest] || RETOUR_DESTS.depot;
+  var camion = mine.some(function(e){ return e.type === 'derogation_utilisee' && e.derogationType === 'reste_camion'; });
+  var fait = dest === 'depot' ? mine.some(function(e){ return e.type === 'photo_quai_retour_bl'; }) : (dest === 'poubelle_depot' ? mine.some(function(e){ return e.type === 'photo_poubelle_depot'; }) : mine.some(function(e){ return e.type === 'depose_reprise'; }));
+  var t = (kind === 'echec' ? '↩️ marchandise' : '🔁 reprise')+' → '+D.ic+' '+D.lib+(dEv && dEv.nom && (dest === 'benne' || dest === 'magasin') ? ' — '+dEv.nom : '')+(dEv ? ' (choisi par le livreur)' : '');
+  if(camion) return { texte: t+' · 🚚 restée dans le camion (accord) : proposée à la prochaine tournée du véhicule', ok: true, camion: true, dest: dest, dEv: dEv };
+  return { texte: t+(fait ? ' · ✅ '+(dest === 'poubelle_depot' ? 'jetée (photo)' : dest === 'depot' ? 'à quai (photo)' : 'déposée') : ' · ⚠ pas encore déposée'), ok: fait };
+}
 async function suiviValiderRetour(instId){
   var inst = (state.instances||[]).find(function(i){ return i.id === instId; }); if(!inst) return;
   var evs = suiviEvents(inst), bons = bonsDeInstance(inst);
@@ -2746,6 +2761,21 @@ async function suiviValiderRetour(instId){
         await retirerBLDeTournee(b.numero, motif, { force: true });
       }
     }
+  }
+  // (E4) reprises restées dans le camion : rattachées au véhicule, proposées à sa prochaine tournée ; déposes reportées faites : soldées
+  var vInst = vehiculePrevuInst(inst);
+  for(var k = 0; k < res.length; k++){
+    var bk = res[k].b, mk = evs.filter(function(e){ return e.bl === bk.numero; }), rmk = suiviRetourMarchandise(bk, mk, res[k].r);
+    if(rmk && rmk.camion){
+      var cib = rmk.dEv ? { nom: rmk.dEv.nom || '', adresse: rmk.dEv.adresse || null } : retourCible(bk, 'reprise');
+      await saveBonPatch(bk.numero, { resteCamion: { dest: rmk.dest, nom: cib.nom || '', adresse: cib.adresse || null, article: (bk.facturation && bk.facturation.articleRepris) || '', vehiculeId: (vInst && vInst.id) || '', vehicule: inst.vehicule || '', instanceId: inst.id, date: inst.date, par: par, le: now } });
+    }
+  }
+  var reports = ((inst.feuilleRoute && inst.feuilleRoute.etapes) || []).filter(function(e){ return e.type === 'depose' && e.report; });
+  for(var q = 0; q < reports.length; q++){
+    var bq = state.bons.find(function(x){ return x.numero === reports[q].bl; });
+    if(bq && bq.resteCamion && !bq.resteCamion.deposeLe && evs.some(function(e){ return e.bl === bq.numero && e.type === 'depose_reprise'; }))
+      await saveBonPatch(bq.numero, { resteCamion: Object.assign({}, bq.resteCamion, { deposeLe: now, deposeInstanceId: inst.id }) });
   }
   var attenteQuai = typeof retoursAttendantQuai === 'function' ? await retoursAttendantQuai(inst) : [];
   if(attenteQuai.length){
@@ -3133,7 +3163,7 @@ var derog = { demandes: [], journal: [], ecoutes: {}, form: null, codeAffiche: n
 function derogCol(){ return fsReady() && state.currentAgencyCode ? db.collection('stls_depot').doc('agency_'+state.currentAgencyCode).collection('derogations') : null; }
 function derogTypesAgence(){   // types de l'agence + types par défaut ajoutés depuis (contre-remboursement) s'ils manquent à une liste déjà personnalisée
   var l = Array.isArray(state.base.derogationTypes) && state.base.derogationTypes.length ? state.base.derogationTypes.slice() : DEROG_TYPES_DEFAUT.slice();
-  DEROG_TYPES_DEFAUT.forEach(function(t){ if(/^(cr_|retour_non_decharge$)/.test(t.code) && !l.some(function(x){ return x && x.code === t.code; })) l.push(t); });
+  DEROG_TYPES_DEFAUT.forEach(function(t){ if(/^(cr_|retour_non_decharge$|reste_camion$)/.test(t.code) && !l.some(function(x){ return x && x.code === t.code; })) l.push(t); });
   return derogTypes(l);
 }
 // « TOURNEE » : dérogation sur la tournée elle-même (fin de tournée sans décharger la marchandise de retour)
@@ -7446,7 +7476,7 @@ function frSimuler(etapes, ctx){
         livrees[e.bl] = true; kg -= b.poids; m3 -= b.volume;
       }
     } else if(e.type==='depose'){   // dépose d'une reprise (benne, magasin d'origine) : la reprise est faite à la livraison du BL
-      if(!livrees[e.bl]) info.erreurs.push('dépose avant la livraison du BL '+e.bl+' (reprise pas encore à bord)');
+      if(!e.report && !livrees[e.bl]) info.erreurs.push('dépose avant la livraison du BL '+e.bl+' (reprise pas encore à bord)');
     }
     if(kg < 0.0001) kg = Math.max(0, kg);
     if(m3 < 0.0001) m3 = Math.max(0, m3);
@@ -7579,7 +7609,16 @@ function frContexte(inst){
   return ctx;
 }
 // dépose des reprises (E2) : une étape par BL dont la reprise va à une benne ou au magasin d'origine
-function frDeposeDe(b){ if(!b || !blAReprise(b)) return null; var o = retourCible(b, 'reprise'); return (o.dest === 'benne' || o.dest === 'magasin') ? o : null; }
+function frDeposeDe(b){
+  if(b && b.resteCamion && !b.resteCamion.deposeLe){ var rc = b.resteCamion, d = RETOUR_DESTS[rc.dest] || RETOUR_DESTS.magasin; return { dest: rc.dest, ic: d.ic, lib: d.lib, nom: rc.nom || '', adresse: rc.adresse || null, report: true }; }
+  if(!b || !blAReprise(b)) return null; var o = retourCible(b, 'reprise'); return (o.dest === 'benne' || o.dest === 'magasin') ? o : null;
+}
+// (E4) reprises restées dans le camion : proposées à la tournée suivante du même véhicule, à placer par l'exploitant
+function frVehiculeIdInst(inst){ var v = vehiculePrevuInst(inst); return (FR && FR.instId === inst.id && FR.vehiculeId) || (v && v.id) || ''; }
+function frReportsDispo(inst){
+  var vid = frVehiculeIdInst(inst);
+  return state.bons.filter(function(b){ var rc = b.resteCamion; return rc && !rc.deposeLe && rc.instanceId !== inst.id && (!vid || !rc.vehiculeId || rc.vehiculeId === vid); });
+}
 function frDeposes(bons){ return bons.filter(frDeposeDe).map(function(b){ return { type:'depose', bl:b.numero }; }); }
 // étapes obligatoires de la tournée : ses BL et les chargements qui les alimentent
 function frObligatoires(inst){
@@ -7596,6 +7635,7 @@ function frEtapesDe(inst){
       if(e.type==='agence') return e.role==='passage';
       if(e.type==='pause') return true;
       if(cles[frCle(e)]) return true;
+      if(e.type==='depose' && e.report){ var bR = frBon(e.bl); return !!(bR && bR.resteCamion && !bR.resteCamion.deposeLe); }
       var c = e.type==='chargement' && frCollecte(e.collecte);
       return !!(c && c.destination==='retour_depot');
     }).map(function(e){ return Object.assign({}, e); });
@@ -7610,11 +7650,12 @@ function frEtapesDe(inst){
     etapes = ob.chargements.concat(ordreRdv.map(function(b){ return { type:'livraison', bl:b.numero }; }), ob.deposes);   // déposes : en fin de tournée, avant le retour
   }
   frRetoursDispo(inst).forEach(function(c){ var e = { type:'chargement', collecte:c.numero }; if(!etapes.concat(pool).some(function(x){ return frCle(x)===frCle(e); })) pool.push(e); });
+  frReportsDispo(inst).forEach(function(b){ var e = { type:'depose', bl:b.numero, report:true }; if(!etapes.concat(pool).some(function(x){ return frCle(x)===frCle(e); })) pool.push(e); });
   var n = 0; etapes.concat(pool).forEach(function(e){ if(e.type==='agence' && !e.id) e.id = 'p'+(++n)+Date.now().toString(36); });
   return { etapes:etapes, pool:pool };
 }
 function frComplet(){ return [{ type:'agence', role:'depart' }].concat(FR.etapes, [{ type:'agence', role:'retour' }]); }
-function frRetourFacultatif(e){ var c = e.type==='chargement' && frCollecte(e.collecte); return !!(c && c.destination==='retour_depot'); }
+function frRetourFacultatif(e){ if(e.type==='depose' && e.report) return true; var c = e.type==='chargement' && frCollecte(e.collecte); return !!(c && c.destination==='retour_depot'); }
 // adresse d'une étape
 function frAdresse(e){
   if(e.type==='pause') return {};
@@ -7636,7 +7677,7 @@ async function frCoord(e){
 function frLibelle(e){
   if(e.type==='pause') return '☕ Pause '+frNum(e.minutes)+' min';
   if(e.type==='agence') return e.role==='depart' ? '🏠 Départ agence' : (e.role==='retour' ? '🏠 Retour agence' : '🏠 Passage agence');
-  if(e.type==='depose'){ var od = frDeposeDe(frBon(e.bl)); return (od ? od.ic : '♻️')+' Dépose reprise '+escapeHtml(od ? od.nom : '')+' <span style="font-weight:400;color:var(--ink-soft);">(BL '+escapeHtml(e.bl)+')</span>'; }
+  if(e.type==='depose'){ var od = frDeposeDe(frBon(e.bl)); return (od ? od.ic : '♻️')+' Dépose reprise '+escapeHtml(od ? od.nom : '')+' <span style="font-weight:400;color:var(--ink-soft);">(BL '+escapeHtml(e.bl)+(e.report ? ' · 🚚 restée dans le camion' : '')+')</span>'; }
   if(e.type==='chargement'){ var c = frCollecte(e.collecte); return '📦 Chargement '+(c ? c.sourceNom||'' : '')+' <span style="font-weight:400;color:var(--ink-soft);">('+escapeHtml(e.collecte)+(c && c.destination==='retour_depot' ? ' · retour dépôt' : '')+')</span>'; }
   var b = frBon(e.bl); return '🚚 BL '+escapeHtml(e.bl)+' — '+escapeHtml(b ? b.contremarque||'' : '');
 }
@@ -7866,7 +7907,7 @@ async function frEnregistrer(btn){
   var retoursAvant = avant.filter(function(e){ return e.type==='chargement' && frRetourFacultatif(e); }).map(function(e){ return e.collecte; });
   var retoursApres = FR.etapes.filter(frRetourFacultatif).map(function(e){ return e.collecte; });
   inst.feuilleRoute = {
-    etapes:FR.etapes.map(function(e){ return e.type==='pause' ? { type:'pause', minutes:frNum(e.minutes), id:e.id } : e.type==='agence' ? { type:'agence', role:'passage', id:e.id } : (e.type==='chargement' ? { type:'chargement', collecte:e.collecte } : (e.type==='depose' ? { type:'depose', bl:e.bl } : { type:'livraison', bl:e.bl })); }),
+    etapes:FR.etapes.map(function(e){ return e.type==='pause' ? { type:'pause', minutes:frNum(e.minutes), id:e.id } : e.type==='agence' ? { type:'agence', role:'passage', id:e.id } : (e.type==='chargement' ? { type:'chargement', collecte:e.collecte } : (e.type==='depose' ? (e.report ? { type:'depose', bl:e.bl, report:true } : { type:'depose', bl:e.bl }) : { type:'livraison', bl:e.bl })); }),
     vehiculeId:FR.vehiculeId||'', params:FR.params, kmPrevus:FR.route ? FR.route.km : null, minutesRoute:FR.route ? Math.round(frRouteAjustee().min) : null, modeItineraire:FR.route ? FR.route.mode : null,
     nbAlertes:sim.nbErreurs, majLe:now, majPar:par,
     heures:(function(){ var c = frComplet(), hh = frHeures(inst, c, null), o = {}; c.forEach(function(e, i){ if(hh.etas[i]) o[frCle(e)] = hh.etas[i]; }); return o; })(),
@@ -7955,7 +7996,7 @@ function frOrdreBLs(inst, bons){
 function frEtapesLivreur(inst, bons, enlevements){
   if(!inst.feuilleRoute || !Array.isArray(inst.feuilleRoute.etapes) || !inst.feuilleRoute.etapes.length) return [];
   var dans = {}; bons.forEach(function(b){ dans[b.numero] = true; });
-  var etapes = inst.feuilleRoute.etapes.filter(function(e){ return (e.type!=='livraison' && e.type!=='depose') || (dans[e.bl] && (e.type!=='depose' || frDeposeDe(frBon(e.bl)))); });
+  var etapes = inst.feuilleRoute.etapes.filter(function(e){ return (e.type!=='livraison' && e.type!=='depose') || (e.type==='depose' && e.report ? !!frDeposeDe(frBon(e.bl)) : (dans[e.bl] && (e.type!=='depose' || frDeposeDe(frBon(e.bl))))); });
   var vus = {}; etapes.forEach(function(e){ vus[frCle(e)] = true; });
   bons.forEach(function(b){ if(!vus['L:'+b.numero]) etapes.push({ type:'livraison', bl:b.numero }); });   // BL ajouté depuis : en fin de tournée
   var complet = [{ type:'agence', role:'depart' }].concat(etapes, [{ type:'agence', role:'retour' }]);
@@ -7968,7 +8009,8 @@ function frEtapesLivreur(inst, bons, enlevements){
     if(e.type==='agence'){ o.role = e.role; o.nom = a.name||state.agencyName||''; o.adresse = { adresse1:a.adresse1||'', cp:a.cp||'', ville:a.ville||'' }; o.lat = typeof a.lat==='number' ? a.lat : null; o.lon = typeof a.lon==='number' ? a.lon : null; o.chargerBLs = s.charger; o.dechargerCollectes = s.decharger; o.lieuKey = s.charger.length ? 'depot' : ''; }
     else if(e.type==='chargement'){ o.collecte = e.collecte; o.lieuKey = 'collecte_'+e.collecte; }
     else if(e.type==='pause'){ o.minutes = frNum(e.minutes); }
-    else if(e.type==='depose'){ var od = frDeposeDe(frBon(e.bl)); o.bl = e.bl; if(od){ o.dest = od.dest; o.nom = od.nom; o.adresse = od.adresse; } }
+    else if(e.type==='depose'){ var bo = frBon(e.bl), od = frDeposeDe(bo); o.bl = e.bl; if(od){ o.dest = od.dest; o.nom = od.nom; o.adresse = od.adresse; }
+      if(e.report && bo && bo.resteCamion){ o.report = true; o.article = bo.resteCamion.article || ''; o.depuis = bo.resteCamion.date || ''; o.destinataire = bo.contremarque || ''; } }
     else o.bl = e.bl;
     var hp = heuresAct[frCle(e)]; if(hp) o.heure = hp;
     return o;
