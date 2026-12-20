@@ -661,7 +661,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0101';
+var APP_VERSION = '2026.0102';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -4580,12 +4580,12 @@ function renderRdvQueue(openNumero){
       return '<div class="hist-item">'+
         '<div class="hd"><span class="nom" style="color:var(--accent);font-weight:700;">BL '+escapeHtml(n)+'</span>'+badge+'</div>'+
         rdvInfoHtml(b)+
-        '<div class="btn-row"><button class="btn primary rdvq-toggle" data-numero="'+n+'" style="width:100%;">📅 RDV obtenu</button></div>'+
+        '<div class="btn-row" data-loupe-garde><button class="btn primary rdvq-toggle" data-numero="'+n+'" style="width:100%;">📅 RDV obtenu</button></div>'+
         '<div class="btn-row">'+
           (enCours ? '' : '<button class="btn ghost rdvq-contact" data-numero="'+n+'">📞 Contact en cours</button>')+
           '<button class="btn ghost rdvq-open" data-numero="'+n+'">⚙️ Fiche du BL</button>'+
         '</div>'+
-        '<div id="rdvq-form-'+n+'" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);">'+
+        '<div id="rdvq-form-'+n+'" data-loupe-garde style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);">'+
           '<div class="row2"><div class="field"><label>Date du RDV</label><input type="date" id="rdvq-date-'+n+'" value="'+(r.date||'')+'"></div>'+
             '<div class="field"><label>Pris par</label><input type="text" id="rdvq-par-'+n+'" value="'+escapeHtml(r.prisPar||currentIdentity())+'"></div></div>'+
           '<div class="row2"><div class="field"><label>Créneau début</label><input type="time" id="rdvq-debut-'+n+'" value="'+(r.creneauDebut||'')+'"></div>'+
@@ -4655,7 +4655,7 @@ function renderRdvQueue(openNumero){
     return '<div class="hist-item">'+
       '<div class="hd"><span class="nom" style="color:var(--accent);font-weight:700;">BL '+escapeHtml(n)+'</span><span style="color:#2563eb;font-weight:700;font-size:12.5px;">🔎 À valider</span></div>'+
       rdvInfoHtml(b)+rdvLine+
-      '<div class="btn-row"><button class="btn accent rdvv-valid" data-numero="'+n+'" style="width:100%;">✅ Valider pour tournée</button></div>'+
+      '<div class="btn-row" data-loupe-garde><button class="btn accent rdvv-valid" data-numero="'+n+'" style="width:100%;">✅ Valider pour tournée</button></div>'+
       '<div class="btn-row">'+
         (r.date ? '<button class="btn ghost rdvv-back" data-numero="'+n+'">↩ Reprendre le RDV</button>' : '')+
         '<button class="btn ghost rdvq-open" data-numero="'+n+'">⚙️ Fiche du BL</button>'+
@@ -8771,7 +8771,7 @@ async function resumeSession(user){
 })();
 // ==== fin AFFICHAGE PC / MOBILE ====
 </script>
-<!-- ===== Sous-menus en tuiles et listes réduites — moteur commun ST 1.3.0 (copie identique dans chaque module) =====
+<!-- ===== Sous-menus en tuiles et listes réduites — moteur commun ST 1.4.0 (copie identique dans chaque module) =====
      1) Dans chaque écran (section « tab-… » ou sous-module « .submodule-content ») qui compte au moins deux blocs visibles,
         une rangée de tuiles est créée automatiquement à partir des titres des blocs (icône, titre, compteur) ; un seul bloc
         est affiché à la fois. Règles de regroupement :
@@ -8788,6 +8788,7 @@ async function resumeSession(user){
         data-st-toujours sur un élément (bouton Enregistrer…) : toujours affiché.
      2) Dans les listes, chaque ligne (.hist-item avec un en-tête .hd) est réduite à son en-tête et à sa première ligne
         de résumé ; 🔍 développe la ligne, ↩️ la réduit. Exclure : data-loupe="non" sur la ligne ou sur un parent.
+        data-loupe-garde sur un élément de la ligne (action principale, champ à saisir) : il reste affiché, ligne réduite.
      Rien n'est modifié dans les écrans eux-mêmes : le moteur ne fait qu'ajouter des tuiles et masquer par classe. -->
 <style>
   .st-barre{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-bottom:14px;}
@@ -8799,12 +8800,12 @@ async function resumeSession(user){
   .st-tuile.active{border:2px solid var(--accent,#0f6e56);background:#f1faf6;padding:11px 13px;}
   .st-cache{display:none !important;}
   .loupe-btn{flex:0 0 auto;border:1px solid var(--line-strong,#b4b2a9);background:#fff;border-radius:8px;padding:3px 9px;margin-left:8px;font-size:15px;line-height:1.2;cursor:pointer;font-family:inherit;}
-  .loupe-item.loupe-ferme > :not(.hd):not(.loupe-resume){display:none !important;}
+  .loupe-item.loupe-ferme > :not(.hd):not(.loupe-resume):not([data-loupe-garde]){display:none !important;}
   .loupe-item.loupe-ferme .loupe-resume{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 </style>
 <script>
 (function(){
-  var ST_VERSION = '1.3.0';
+  var ST_VERSION = '1.4.0';
   var MODULE = (location.pathname.split('/').pop() || 'index.html').replace(/\.html?$/, '') || 'index';
   function lsGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
   function lsSet(k, v){ try{ localStorage.setItem(k, v); }catch(e){} }
@@ -8932,7 +8933,7 @@ async function resumeSession(user){
     if(item.getAttribute('data-loupe-ok') || item.closest('[data-loupe="non"]')) return;
     var hd = item.querySelector(':scope > .hd'); if(!hd) return;
     if(hd.querySelector('.blt-dev, .lc-deplier')) return;            // ligne qui a déjà son propre bouton Développer
-    var autres = Array.prototype.filter.call(item.children, function(c){ return c !== hd; });
+    var autres = Array.prototype.filter.call(item.children, function(c){ return c !== hd && !c.hasAttribute('data-loupe-garde'); });
     if(autres.length < 2) return;                                    // rien à réduire
     item.setAttribute('data-loupe-ok', '1');
     var cle = cleLigne(item); item.setAttribute('data-loupe-cle', cle);
