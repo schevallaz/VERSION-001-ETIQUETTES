@@ -64,6 +64,10 @@
   .btn-row .btn{ flex:1; }
   .btn-row-sep{ height:6px; }
   .etape-fait{ color:var(--green); font-weight:700; font-size:13.5px; margin:8px 0 4px; }
+  .panier-livrees{ display:flex; justify-content:space-between; align-items:center; width:100%; margin:14px 0 0; padding:12px 14px; border:2px solid var(--green); border-radius:12px; background:#e6f5ea; color:var(--green); font:inherit; font-size:16px; font-weight:800; cursor:pointer; text-align:left; }
+  .panier-livrees.ouvert{ border-radius:12px 12px 0 0; }
+  .panier-contenu{ border:2px solid var(--green); border-top:0; border-radius:0 0 12px 12px; padding:6px 8px 8px; margin-bottom:6px; }
+  .bandeau-modif{ background:#fff3e0; color:#8a5a00; border:1px solid #f0c36d; border-radius:10px; padding:8px 10px; font-weight:700; margin-bottom:8px; }
   .etape-ok{ background:#e6f5ea; color:var(--green); border-radius:10px; padding:10px; font-weight:800; text-align:center; }
   .etape-echec{ background:#fdecea; color:var(--red); border-radius:10px; padding:10px; font-weight:800; text-align:center; }
   .lbl{ font-size:12px; letter-spacing:.05em; text-transform:uppercase; color:var(--soft); font-weight:700; margin:10px 0 6px; }
@@ -200,7 +204,7 @@ function sauverCache(){ ls(cleCache(), JSON.stringify({ lien: S.lien, tournee: S
 function lireCache(){ try{ var c = JSON.parse(ls(cleCache())||'null'); return c && c.tournee ? c : null; }catch(e){ return null; } }
 
 // ---------- état d'un BL, déduit des événements ----------
-var EVT_ETAT = { remise_tournee: 'a_faire', arrivee: 'en_cours', prise_en_charge: 'en_cours', depart_vers_client: 'en_cours', arrivee_client: 'en_cours', livraison_validee: 'livre', echec_confirme: 'echec', reprise_livraison: 'en_cours' };
+var EVT_ETAT = { remise_tournee: 'a_faire', arrivee: 'en_cours', prise_en_charge: 'en_cours', depart_vers_client: 'en_cours', arrivee_client: 'en_cours', livraison_validee: 'livre', echec_confirme: 'echec', reprise_livraison: 'en_cours', modification_livraison: 'en_cours' };
 var ETAT_LABEL = { a_faire: 'À FAIRE', en_cours: 'EN COURS', livre: 'LIVRÉ', echec: 'ÉCHEC DE LIVRAISON' };
 function etatBL(num){
   var evs = S.events.filter(function(e){ return e.bl===num && EVT_ETAT[e.type]; })
@@ -447,7 +451,8 @@ function renderEcranLivraisons(){
     '<div>🔴 '+c.echec+' en échec</div><div>⚪ '+c.a_faire+' restante'+(c.a_faire>1?'s':'')+'</div></div>'+
     '<div class="maj">Mis à jour à '+esc(S.majLe ? new Date(S.majLe).toTimeString().slice(0,5) : '')+'</div></div>';
   if(lieux.length) h += '<div class="btn-row"><button class="btn ghost" id="btnVoirEnlevements" style="width:100%;">📦 Enlèvements ('+lieux.filter(function(l){return etatLieu(l.lieuKey)!=='a_faire';}).length+'/'+lieux.length+')</button></div>';
-  h += S.bls.map(blHtml).join('') || '<div class="card">Aucun BL dans cette tournée.</div>';
+  h += panierLivreesHtml();
+  h += S.bls.filter(function(b){ return !estDansPanier(b.numero); }).map(blHtml).join('') || (S.bls.length ? '' : '<div class="card">Aucun BL dans cette tournée.</div>');
   if(S.bls.length) h += '<div class="card" style="border-left:5px solid #333;"><strong>🏠 RETOUR AGENCE</strong>'+retourAgenceHtml()+'</div>';
   document.getElementById('app').innerHTML = h;
   var btnEnl = document.getElementById('btnVoirEnlevements');
@@ -458,6 +463,30 @@ function renderEcranLivraisons(){
   var ack = document.getElementById('btnAck');
   if(ack) ack.addEventListener('click', acquitter);
   majBadgeSync();
+}
+
+
+// ================= Panier « Livrées » : une livraison validée quitte la liste et se range ici ; le livreur peut la rouvrir pour la modifier =================
+var panierOuvert = false;
+var modifOuvert = {};      // BL dont le formulaire « Modifier la livraison » est ouvert
+var modifBrouillon = {};   // motif en cours de saisie, gardé si l'écran se redessine
+function estDansPanier(numero){ return etatBL(numero)==='livre'; }
+function panierLivreesHtml(){
+  var l = S.bls.filter(function(b){ return estDansPanier(b.numero); });
+  if(!l.length) return '';
+  var h = '<button class="panier-livrees'+(panierOuvert ? ' ouvert' : '')+'" data-act="panier_livrees"><span>✅ LIVRÉE'+(l.length>1 ? 'S' : '')+' · '+l.length+'</span><span style="font-size:13px;">'+(panierOuvert ? 'Fermer ▴' : 'Ouvrir ▾')+'</span></button>';
+  if(panierOuvert) h += '<div class="panier-contenu"><div class="ligne" style="margin:4px 2px 8px;">Touche une livraison pour la revoir ou la modifier.</div>'+l.map(function(b){ var x = blHtml(b); return modifOuvert[b.numero] ? x.replace('<div class="bl"', '<div class="bl ouvert"') : x; }).join('')+'</div>';
+  return h;
+}
+function modifierLivraisonHtml(numero){
+  if(dernierEv('tournee_terminee_livreur')) return '<div class="ligne" style="margin-top:8px;">Tournée terminée : une modification passe désormais par l\'exploitation.</div>';
+  if(!modifOuvert[numero]) return '<div class="btn-row"><button class="btn ghost" data-act="ouvrir_modif" data-bl="'+numero+'" style="width:100%;">✏️ Modifier la livraison</button></div>';
+  return '<div class="bloc-modif" data-centrer style="margin-top:8px;"><div class="lbl">Pourquoi modifier cette livraison ?</div>'+
+    '<textarea id="modif-motif-'+numero+'" class="champ" placeholder="Ex. : réserve oubliée, photo à ajouter…" style="min-height:60px;">'+esc(modifBrouillon[numero]||'')+'</textarea>'+
+    '<div class="ligne">La livraison repasse « en cours » : tu pourras ajouter des photos, revoir les réserves ou déclarer la livraison impossible, puis la valider à nouveau. Les signatures restent acquises.</div>'+
+    '<div id="modif-msg-'+numero+'" style="color:var(--red);font-weight:700;margin-top:4px;"></div>'+
+    '<button class="btn act" data-act="confirmer_modif" data-bl="'+numero+'" style="margin-top:8px;">✏️ ROUVRIR LA LIVRAISON</button>'+
+    '<button class="btn ghost" data-act="annuler_modif" data-bl="'+numero+'">Annuler</button></div>';
 }
 
 
@@ -536,9 +565,13 @@ function renderEcranFeuille(){
     '<div>🟢 '+c.livre+' livrée'+(c.livre>1?'s':'')+'</div><div>🟠 '+c.en_cours+' en cours</div>'+
     '<div>🔴 '+c.echec+' en échec</div><div>⚪ '+c.a_faire+' restante'+(c.a_faire>1?'s':'')+'</div></div>'+
     '<div class="maj">Mis à jour à '+esc(S.majLe ? new Date(S.majLe).toTimeString().slice(0,5) : '')+'</div></div>';
+  h += panierLivreesHtml();
+  var dansPanier = function(e){ return e.type==='livraison' && estDansPanier(e.bl); };   // livraisons validées : rangées dans le panier
+  faites = etapes.filter(function(e){ return etapeFaite(e) && !dansPanier(e); }).length;
   var depotMontre = false;
   if(faites) h += '<button class="etapes-valides" data-act="etapes_valides">'+(etapesValidesVues ? '▾ Masquer' : '▸ Afficher')+(faites>1 ? ' les '+faites+' étapes validées' : ' l\'étape validée')+'</button>';
   etapes.forEach(function(e, i){
+    if(dansPanier(e)) return;
     var fait = etapeFaite(e), estCourante = i===courante;
     if(fait && !estCourante && !etapesValidesVues && !etapesOuvertes[cleEtape(e)]){
       if(e.type==='agence' && e.lieuKey==='depot') depotMontre = true;
@@ -602,10 +635,18 @@ function apresRemise(list){
   var m = null; list.forEach(function(e){ if(e.type==='remise_tournee' && (!m || String(e.dateHeureAppareil||'') > String(m.dateHeureAppareil||''))) m = e; });
   return m ? list.filter(function(e){ return e.type!=='remise_tournee' && String(e.dateHeureAppareil||'') > String(m.dateHeureAppareil||''); }) : list;
 }
-function bonEvents(numero){ return apresRemise(S.events.filter(function(e){ return e.bl===numero; })); }
+// « modification_livraison » : le livreur rouvre une livraison validée depuis le panier « Livrées ». La validation et la réponse
+// aux réserves qui la précèdent ne comptent plus (à refaire) ; photos et signatures restent acquises.
+var EVT_ANNULES_PAR_MODIF = ['livraison_validee', 'reserves'];
+function apresModif(list){
+  var m = null; list.forEach(function(e){ if(e.type==='modification_livraison' && (!m || String(e.dateHeureAppareil||'') > String(m.dateHeureAppareil||''))) m = e; });
+  return m ? list.filter(function(e){ return EVT_ANNULES_PAR_MODIF.indexOf(e.type)<0 || String(e.dateHeureAppareil||'') > String(m.dateHeureAppareil||''); }) : list;
+}
+function bonEvents(numero){ return apresModif(apresRemise(S.events.filter(function(e){ return e.bl===numero; }))); }
 function hasEv(numero, type){ return bonEvents(numero).some(function(e){ return e.type===type; }); }
 function countEv(numero, type){ return bonEvents(numero).filter(function(e){ return e.type===type; }).length; }
 function derniereObs(numero, type){ var evs = bonEvents(numero).filter(function(e){ return e.type===type; }); return evs.length ? evs[evs.length-1] : null; }
+function modifEnCours(numero){ return hasEv(numero, 'livraison_validee') ? null : derniereObs(numero, 'modification_livraison'); }
 // un échec n'est définitif que tant qu'aucune reprise plus récente n'a été enregistrée — permet au livreur
 // de reprendre une livraison en échec si la situation se débloque pendant qu'il est encore sur place
 function echecActif(numero){
@@ -1091,7 +1132,7 @@ function panneauHtml(b){
   var numero = b.numero, etape = etapeBL(numero);
   if(etape==='validee'){
     var ev = derniereObs(numero,'livraison_validee');
-    return '<div class="etape-ok">✅ Livraison validée'+(ev?' — '+gpsLigne(ev):'')+'</div>';
+    return '<div class="etape-ok">✅ Livraison validée'+(ev?' — '+gpsLigne(ev):'')+'</div>'+modifierLivraisonHtml(numero);
   }
   if(etape==='echec'){
     var eve = derniereObs(numero,'echec_confirme');
@@ -1099,6 +1140,8 @@ function panneauHtml(b){
       '<div class="btn-row"><button class="btn act" data-act="reactiver_livraison" data-bl="'+numero+'" style="width:100%;">↩ Réactiver la livraison</button></div>';
   }
   var html = '<div id="pan-'+numero+'">';
+  var mod = modifEnCours(numero);
+  if(mod) html += '<div class="bandeau-modif">✏️ Modification en cours'+(mod.motif ? ' : '+esc(mod.motif) : '')+'<br><span style="font-weight:400;">Complète si besoin (photos, réserves) puis valide à nouveau la livraison.</span></div>';
   if(etape==='a_charger'){
     var lieuC = lieuEnlevementBL(numero);
     html += '<div class="etape-fait">📦 À charger d\'abord : « '+esc(lieuC ? lieuC.nom : 'enlèvement')+' ». Cette livraison démarre quand le chargement est terminé.</div>';
@@ -1173,7 +1216,7 @@ function prevenirClient(b, canal){
 
 // ---------- retour agence : le GPS ramène le chauffeur au dépôt, la tournée reste ouverte ----------
 // une ramasse ajoutée par l'exploitation pendant le retour réapparaît comme étape à faire, et le retour reprend ensuite
-var TYPES_ETAPE = ['arrivee','prise_en_charge','arrivee_client','livraison_validee','echec_confirme','reprise_livraison','enlevement_effectue','enlevement_impossible'];
+var TYPES_ETAPE = ['arrivee','prise_en_charge','arrivee_client','livraison_validee','echec_confirme','reprise_livraison','modification_livraison','enlevement_effectue','enlevement_impossible'];
 function etapesRestantes(){
   var et = S.tournee.etapes || [];
   if(et.length) return et.filter(function(e){ return (e.type==='livraison' || e.type==='chargement') && !etapeFaite(e); }).length;
@@ -1344,7 +1387,7 @@ function reservesEtRecapHtml(numero){
     '<div>☑ Marchandise livrée</div><div>☑ Photos prises ('+countEv(numero,'photo_livraison')+')</div>'+
     '<div>☑ Signature client</div><div>☑ Signature livreur</div>'+(crDu(numero) ? '<div>'+crRecapLigne(numero)+'</div>' : '')+
     (res.aReserves ? '<div>🟠 Réserve enregistrée</div>' : '<div>☑ Aucune réserve</div>')+'</div>'+
-    '<button class="btn act" data-act="valider_livraison" data-bl="'+numero+'" style="margin-top:10px;">✅ VALIDER LA LIVRAISON</button>';
+    '<button class="btn act" data-act="valider_livraison" data-bl="'+numero+'" style="margin-top:10px;">✅ '+(modifEnCours(numero) ? 'VALIDER LA MODIFICATION' : 'VALIDER LA LIVRAISON')+'</button>';
   return html;
 }
 
@@ -1400,6 +1443,17 @@ document.getElementById('app').addEventListener('click', async function(ev){
   if(act==='demo_decision' && DEMO){ demoDecision(numero, btn.getAttribute('data-val')); return; }
   if(act==='etape_ouvrir'){ etapesOuvertes[btn.getAttribute('data-cle')] = true; render(); return; }
   if(act==='etape_replier'){ delete etapesOuvertes[btn.getAttribute('data-cle')]; render(); return; }
+  if(act==='panier_livrees'){ panierOuvert = !panierOuvert; render(); return; }
+  if(act==='ouvrir_modif'){ modifOuvert[numero] = true; render(); reouvrirDetail(numero, '.bloc-modif'); return; }
+  if(act==='annuler_modif'){ delete modifOuvert[numero]; delete modifBrouillon[numero]; render(); reouvrirDetail(numero); return; }
+  if(act==='confirmer_modif'){
+    var motifM = ((document.getElementById('modif-motif-'+numero)||{}).value||'').trim();
+    if(!motifM){ var mm = document.getElementById('modif-msg-'+numero); if(mm) mm.textContent = 'Indique la raison de la modification.'; return; }
+    btn.disabled = true; btn.textContent = 'Réouverture…';
+    delete modifOuvert[numero]; delete modifBrouillon[numero];
+    await enregistrerEvenement(numero, 'modification_livraison', { motif: motifM });
+    render(); reouvrirDetail(numero); return;
+  }
   if(act==='etapes_valides'){ etapesValidesVues = !etapesValidesVues; etapesOuvertes = {}; render(); return; }
   if(act==='depart_client'){
     var bd = S.bls.find(function(x){ return x.numero===numero; }); if(!bd) return;
@@ -1499,7 +1553,7 @@ document.getElementById('app').addEventListener('click', async function(ev){
   else if(act==='cr_ajout' || act==='cr_suppr' || act==='cr_valider' || act==='cr_retour'){ await crAction(act, numero, btn); }
   else if(act==='valider_livraison'){
     btn.disabled = true; btn.textContent = 'Validation…';
-    await enregistrerEvenement(numero, 'livraison_validee', {});
+    await enregistrerEvenement(numero, 'livraison_validee', modifEnCours(numero) ? { apresModification: true } : {});
     render(); reouvrirDetail(numero);
   }
   else if(act==='ouvrir_echec'){
@@ -1592,7 +1646,7 @@ document.getElementById('app').addEventListener('click', async function(ev){
 });
 
 // prise de photo : compression puis événement (avec file d'attente hors connexion automatique)
-document.getElementById('app').addEventListener('input', function(ev){ if(ev.target && ev.target.id==='kmFin') finKm = ev.target.value; });
+document.getElementById('app').addEventListener('input', function(ev){ if(ev.target && ev.target.id==='kmFin') finKm = ev.target.value; if(ev.target && /^modif-motif-/.test(ev.target.id||'')) modifBrouillon[ev.target.id.slice(12)] = ev.target.value; });
 document.getElementById('app').addEventListener('change', async function(ev){
   var input = ev.target;
   if(input.id==='regGps' || input.id==='regPrevenir'){ ls(input.id==='regGps' ? 'stls_livreur_gps' : 'stls_livreur_prevenir', input.value); render(); return; }

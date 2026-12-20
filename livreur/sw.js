@@ -1,6 +1,6 @@
 // Service worker de l'application livreur : permet de relancer l'application sans réseau.
 // Réseau d'abord (jamais de version périmée quand on est connecté), cache en secours.
-var CACHE = 'stls-livreur-v1';
+var CACHE = 'stls-livreur-v2';
 var SHELL = ['./index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', function(e){
   self.skipWaiting();

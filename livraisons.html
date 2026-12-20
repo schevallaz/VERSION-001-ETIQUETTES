@@ -661,7 +661,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0096';
+var APP_VERSION = '2026.0097';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -2118,8 +2118,8 @@ var SUIVI_EVT_NEUTRES = ['lien_ouvert', 'acquittement_modification'];
 // résultat d'un BL d'après les événements : 'livre' | 'echec' | null (une « reprise » annule un échec)
 function suiviResultatBL(b, evs){
   if(b.statut === 'livre') return { etat: 'livre', manuel: true };
-  var fin = evs.filter(function(e){ return e.bl === b.numero && ['livraison_validee', 'echec_confirme', 'reprise_livraison', 'remise_tournee'].indexOf(e.type) >= 0; }).slice(-1)[0];
-  if(!fin || fin.type === 'reprise_livraison' || fin.type === 'remise_tournee') return null;
+  var fin = evs.filter(function(e){ return e.bl === b.numero && ['livraison_validee', 'echec_confirme', 'reprise_livraison', 'remise_tournee', 'modification_livraison'].indexOf(e.type) >= 0; }).slice(-1)[0];
+  if(!fin || fin.type === 'reprise_livraison' || fin.type === 'remise_tournee' || fin.type === 'modification_livraison') return null;   // modification : livraison rouverte par le livreur
   return { etat: fin.type === 'livraison_validee' ? 'livre' : 'echec', ev: fin };
 }
 function suiviPhase(inst){
@@ -2325,7 +2325,7 @@ function suiviCarteHtml(inst, phase){
       var r = suiviResultatBL(b, evs), mine = evs.filter(function(e){ return e.bl === b.numero; });
       if(r && r.etat === 'livre') nbL++; if(r && r.etat === 'echec') nbE++;
       var photos = mine.filter(function(e){ return /^photo_/.test(e.type); }).length, sig = mine.some(function(e){ return e.type === 'signature_client'; });
-      var res = mine.filter(function(e){ return e.type === 'reserves' && e.aReserves; }).slice(-1)[0];
+      var res = mine.filter(function(e){ return e.type === 'reserves'; }).slice(-1)[0]; if(res && !res.aReserves) res = null;   // la dernière réponse compte (le livreur a pu modifier)
       var der = mine.filter(function(e){ return EVT_LABELS[e.type]; }).slice(-1)[0];
       var etat = r ? (r.etat === 'livre' ? '<span style="color:var(--accent);font-weight:700;">✅ Livré'+(r.manuel ? ' (saisi au bureau)' : '')+'</span>' : '<span class="neg" style="font-weight:700;">🔴 Échec'+(r.ev && r.ev.motif ? ' : '+escapeHtml(r.ev.motif)+(r.ev.commentaire ? ' ('+escapeHtml(r.ev.commentaire)+')' : '') : '')+'</span>')
         : (der ? escapeHtml(EVT_LABELS[der.type])+' <small style="color:var(--ink-soft);">'+fmtDateHeure(der.dateHeureAppareil)+'</small>' : '<span style="color:var(--ink-soft);">pas commencé</span>');
@@ -6358,7 +6358,8 @@ var EVT_LABELS_PDF = {
   signature_livreur: 'Signature du livreur', reserves: 'Réserves', photo_reserve: 'Photo de la réserve',
   livraison_validee: 'Livraison validée', echec_confirme: 'Échec de livraison confirmé',
   photo_justificatif_echec: 'Photo justificative (échec)', lien_ouvert: 'Lien ouvert par le livreur',
-  acquittement_modification: 'Modification de tournée acquittée', reprise_livraison: 'Livraison réactivée par le livreur'
+  acquittement_modification: 'Modification de tournée acquittée', reprise_livraison: 'Livraison réactivée par le livreur',
+  modification_livraison: 'Livraison rouverte pour modification par le livreur'
 };
 var EVT_LABELS = {
   arrivee: '📍 Arrivée sur site (enlèvement)', photo_enlevement: "📷 Photo à l'enlèvement",
@@ -6367,7 +6368,8 @@ var EVT_LABELS = {
   signature_livreur: '✍️ Signature du livreur', reserves: '🟠 Réserves', photo_reserve: '📷 Photo de la réserve',
   livraison_validee: '✅ Livraison validée', cr_encaisse: '💶 Contre-remboursement encaissé', photo_cheque: '📷 Photo des chèques', echec_confirme: '🔴 Échec de livraison confirmé',
   photo_justificatif_echec: '📷 Photo justificative (échec)', lien_ouvert: '📱 Lien ouvert par le livreur',
-  acquittement_modification: '✔ Modification de tournée acquittée', reprise_livraison: '↩ Livraison réactivée par le livreur'
+  acquittement_modification: '✔ Modification de tournée acquittée', reprise_livraison: '↩ Livraison réactivée par le livreur',
+  modification_livraison: '✏️ Livraison rouverte pour modification'
 };
 
 // ---------- retour des anomalies d'enlèvement dans le TMS : confirmation de l'exploitant avant tout retrait ----------
@@ -6460,6 +6462,7 @@ function preuveHtml(ev){
   var extra = '';
   if(ev.type==='echec_confirme') extra = '<div class="sub">Motif : '+escapeHtml(ev.motif||'')+(ev.commentaire?' — '+escapeHtml(ev.commentaire):'')+(ev.clientContacte?' · Client contacté':' · Client non contacté')+'</div>';
   if(ev.type==='reserves') extra = ev.aReserves ? '<div class="sub">'+escapeHtml(ev.description||'')+'</div>' : '<div class="sub">Aucune réserve</div>';
+  if(ev.type==='modification_livraison') extra = '<div class="sub">Motif : '+escapeHtml(ev.motif||'')+'</div>';
   if(ev.type==='signature_client' && ev.signataire) extra = '<div class="sub">Signataire : '+escapeHtml(ev.signataire)+'</div>';
   var media = '';
   var mPath = ev.photoPath || ev.signaturePath;
