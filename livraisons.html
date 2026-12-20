@@ -661,7 +661,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0099';
+var APP_VERSION = '2026.0100';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -8771,7 +8771,7 @@ async function resumeSession(user){
 })();
 // ==== fin AFFICHAGE PC / MOBILE ====
 </script>
-<!-- ===== Sous-menus en tuiles et listes réduites — moteur commun ST 1.1.0 (copie identique dans chaque module) =====
+<!-- ===== Sous-menus en tuiles et listes réduites — moteur commun ST 1.2.0 (copie identique dans chaque module) =====
      1) Dans chaque écran (section « tab-… » ou sous-module « .submodule-content ») qui compte au moins deux blocs visibles,
         une rangée de tuiles est créée automatiquement à partir des titres des blocs (icône, titre, compteur) ; un seul bloc
         est affiché à la fois. Règles de regroupement :
@@ -8780,6 +8780,9 @@ async function resumeSession(user){
           dans son titre (« (3) ») : il a alors sa propre tuile, visible seulement quand l'application l'affiche ;
         - un bloc de texte seul (sans bouton ni champ) reste toujours affiché, sans tuile ;
         - data-st-groupe="x" sur plusieurs blocs : ils forment une seule tuile ; data-st-defaut : tuile ouverte au premier accès.
+        - un bloc sans titre (barre de filtres, période…) reste toujours affiché, sans tuile.
+        Écrans redessinés par le code (vue entière remplacée) : window.ST_CONTENEURS = ['#main'] ; les tuiles sont
+        reconstruites à chaque nouvel affichage et le choix est retenu par vue. Blocs reconnus : .card et section.block.
         Exclure un écran : data-st="non", ou son id dans window.ST_EXCLUS (« prefixe* » accepté).
      2) Dans les listes, chaque ligne (.hist-item avec un en-tête .hd) est réduite à son en-tête et à sa première ligne
         de résumé ; 🔍 développe la ligne, ↩️ la réduit. Exclure : data-loupe="non" sur la ligne ou sur un parent.
@@ -8799,7 +8802,7 @@ async function resumeSession(user){
 </style>
 <script>
 (function(){
-  var ST_VERSION = '1.1.0';
+  var ST_VERSION = '1.2.0';
   var MODULE = (location.pathname.split('/').pop() || 'index.html').replace(/\.html?$/, '') || 'index';
   function lsGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
   function lsSet(k, v){ try{ localStorage.setItem(k, v); }catch(e){} }
@@ -8832,13 +8835,14 @@ async function resumeSession(user){
   var RE_CREATION = /^(➕\s*)?(Nouve(au|lle)\b|Ajouter\b|Créer une?\b)/i;
   function initSection(sec){
     if(!sec.id || exclu(sec)) return;
-    var cartes = Array.prototype.filter.call(sec.children, function(c){ return c.classList.contains('card'); });
+    var cartes = Array.prototype.filter.call(sec.children, function(c){ return c.classList.contains('card') || (c.tagName === 'SECTION' && c.classList.contains('block')); });
     if(cartes.length < 2) return;
     var groupes = [], parNom = {};
     cartes.forEach(function(c){
       var nomG = c.getAttribute('data-st-groupe'), h = c.querySelector('h2, h3'), t = texte(h), vis = blocVisible(c);
       if(nomG){ if(parNom[nomG]){ parNom[nomG].cartes.push(c); if(!parNom[nomG].teteSure && vis && h){ parNom[nomG].tete = c; parNom[nomG].teteSure = true; } } else { parNom[nomG] = { cartes: [c], tete: c, teteSure: vis && !!h }; groupes.push(parNom[nomG]); } return; }
       if(vis && !c.querySelector('button, input, select, textarea, table, canvas, [id]')) return;   // texte seul : toujours affiché
+      if(vis && !h) return;                                                                       // bloc sans titre (filtres, période) : toujours affiché
       var dernier = groupes[groupes.length-1];
       if(dernier && (RE_CREATION.test(t.replace(RE_ICONE, '')) || RE_CREATION.test(t) || (!vis && !/\(\s*\d[\d\s]*\)/.test(t)))){ dernier.cartes.push(c); return; }
       groupes.push({ cartes: [c], tete: c });
@@ -8848,7 +8852,7 @@ async function resumeSession(user){
     var defaut = groupes.find(function(g){ return g.cartes.some(function(c){ return c.hasAttribute('data-st-defaut'); }); });
     var barre = document.createElement('div'); barre.className = 'st-barre'; barre.setAttribute('data-loupe', 'non');
     sec.insertBefore(barre, cartes[0]);
-    var cleLs = 'stls-st-'+MODULE+'-'+sec.id, courant = lsGet(cleLs) || (defaut ? defaut.cle : null);
+    var cleLs = 'stls-st-'+MODULE+'-'+sec.id+(sec._stDyn ? '-'+groupes.map(function(g){ return titreDuBloc(g.tete).titre; }).join('|').slice(0, 120) : ''), courant = lsGet(cleLs) || (defaut ? defaut.cle : null);
     var etat = { sec: sec, barre: barre, groupes: groupes, courant: courant };
     function groupeVisible(g){ return g.cartes.some(blocVisible); }
     function appliquer(){
@@ -8930,6 +8934,14 @@ async function resumeSession(user){
 
   function demarrer(){
     Array.prototype.forEach.call(document.querySelectorAll('section[id^="tab-"], .submodule-content'), function(s){ try{ initSection(s); }catch(e){ console.warn('ST', s.id, e); } });
+    (window.ST_CONTENEURS || []).forEach(function(sel){   // vues redessinées : tuiles refaites à chaque nouvel affichage
+      Array.prototype.forEach.call(document.querySelectorAll(sel), function(c){
+        c._stDyn = true;
+        var refaire = function(){ if(c._st && c._st.barre.parentNode === c) return; c._st = null; try{ initSection(c); }catch(e){ console.warn('ST', c.id, e); } };
+        refaire();
+        if(window.MutationObserver) new MutationObserver(refaire).observe(c, { childList: true });
+      });
+    });
     balayer(document.body);
     if(window.MutationObserver) new MutationObserver(function(muts){
       muts.forEach(function(m){ Array.prototype.forEach.call(m.addedNodes, balayer); });

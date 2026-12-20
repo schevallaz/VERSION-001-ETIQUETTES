@@ -85,6 +85,14 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .toast.on{opacity:1}
 @media (max-width:640px){.grid{grid-template-columns:1fr}.panel{margin:0 8px 14px;padding:10px}.tabs{padding:10px 8px 0}.top{padding:10px 10px}}
 </style>
+<style>
+/* ===== Sous-menus en tuiles (comme les autres modules du TMS) : les onglets deviennent des tuiles ===== */
+#tabs.tabs{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;padding:12px 18px 12px;}
+#tabs .tab{border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:14px 16px;min-height:64px;text-align:left;font-size:15px;font-weight:700;box-shadow:none;}
+#tabs .tab.on{border:2px solid var(--ochre);background:var(--ochre-soft);color:var(--ochre-ink);padding:13px 15px;box-shadow:none;}
+#app > .panel#main{border-radius:8px;}
+@media (max-width:640px){#tabs.tabs{padding:10px 8px;grid-template-columns:repeat(2,1fr);}}
+</style>
 </head>
 <body>
 
@@ -130,7 +138,7 @@ const firebaseConfig = {
   appId: "1:521206560933:web:22bead871abbd50d19354c",
   measurementId: "G-2M8ENNG05B"
 };
-const VERSION = "1.1";
+const VERSION = "1.2";
 const COL = "fraisRouteTickets";
 const PARAMS = "fraisRouteParams";
 
@@ -241,7 +249,7 @@ function stats(fuel){
 
 /* ---------- Rendu ---------- */
 function renderTabs(){
-  const T = [["carburant","⛽ Carburant"],["adblue","AdBlue"],["peages","🛣️ Péages"],["ebp","📒 Export EBP"]];
+  const T = [["carburant","⛽ Carburant"],["adblue","💧 AdBlue"],["peages","🛣️ Péages"],["ebp","📒 Export EBP"]];
   $("#tabs").innerHTML = T.map(([k,l]) => `<button class="tab ${tab===k?"on":""}" data-tab="${k}">${l}</button>`).join("");
 }
 function render(){
