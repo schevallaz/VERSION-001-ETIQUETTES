@@ -661,7 +661,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0097';
+var APP_VERSION = '2026.0098';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -8771,5 +8771,160 @@ async function resumeSession(user){
 })();
 // ==== fin AFFICHAGE PC / MOBILE ====
 </script>
+<!-- ===== Sous-menus en tuiles et listes réduites — moteur commun ST 1.0.0 (copie identique dans chaque module) =====
+     1) Dans chaque écran (section « tab-… ») qui compte au moins deux blocs visibles, une rangée de tuiles est créée
+        automatiquement à partir des titres des blocs (icône, titre, compteur) ; un seul bloc est affiché à la fois.
+        Un bloc masqué au chargement (formulaire, import…) suit le bloc qui le précède.
+        Exclure un écran : data-st="non" sur la section, ou son id dans window.ST_EXCLUS.
+     2) Dans les listes, chaque ligne (.hist-item avec un en-tête .hd) est réduite à son en-tête et à sa première ligne
+        de résumé ; 🔍 développe la ligne, ↩️ la réduit. Exclure : data-loupe="non" sur la ligne ou sur un parent.
+     Rien n'est modifié dans les écrans eux-mêmes : le moteur ne fait qu'ajouter des tuiles et masquer par classe. -->
+<style>
+  .st-barre{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-bottom:14px;}
+  .st-tuile{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:12px 14px;border:1px solid var(--line-strong,#b4b2a9);border-radius:12px;background:#fff;cursor:pointer;font-family:inherit;position:relative;min-height:78px;}
+  .st-tuile .ic{font-size:22px;line-height:1;}
+  .st-tuile .tt{font-weight:700;font-size:14.5px;color:var(--ink,#1c1c1a);margin-top:4px;padding-right:34px;}
+  .st-tuile .nb{position:absolute;top:10px;right:12px;font-weight:700;font-size:13px;color:var(--ink-soft,#5f5e5a);}
+  .st-tuile .nb.alerte{background:#c0392b;color:#fff;border-radius:10px;padding:1px 8px;}
+  .st-tuile.active{border:2px solid var(--accent,#0f6e56);background:#f1faf6;padding:11px 13px;}
+  .st-cache{display:none !important;}
+  .loupe-btn{flex:0 0 auto;border:1px solid var(--line-strong,#b4b2a9);background:#fff;border-radius:8px;padding:3px 9px;margin-left:8px;font-size:15px;line-height:1.2;cursor:pointer;font-family:inherit;}
+  .loupe-item.loupe-ferme > :not(.hd):not(.loupe-resume){display:none !important;}
+  .loupe-item.loupe-ferme .loupe-resume{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+</style>
+<script>
+(function(){
+  var ST_VERSION = '1.0.0';
+  var MODULE = (location.pathname.split('/').pop() || 'index.html').replace(/\.html?$/, '') || 'index';
+  function lsGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
+  function lsSet(k, v){ try{ localStorage.setItem(k, v); }catch(e){} }
+  function texte(el){ return el ? String(el.textContent || '').replace(/\s+/g, ' ').trim() : ''; }
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
+  var RE_ICONE = /^((?:\p{Extended_Pictographic}|\p{Regional_Indicator}|[\u200D\uFE0F\u20E3%％])+)\s*/u;
+  var derniereAction = 0;   // un bloc qui s'ouvre juste après un clic de l'utilisateur fait basculer sur sa tuile
+  ['click', 'keydown'].forEach(function(t){ document.addEventListener(t, function(){ derniereAction = Date.now(); }, true); });
+
+  // ---------- 1) sous-menus en tuiles ----------
+  function titreDuBloc(card){
+    var h = card.querySelector('h2, h3'), brut = texte(h);
+    var m = brut.match(RE_ICONE), icone = m ? m[1] : '▪️', reste = m ? brut.slice(m[0].length) : brut;
+    var nb = '', mc = reste.match(/\((\d[\d\s]*)\)\s*$/);
+    if(mc){ nb = mc[1].replace(/\s/g, ''); reste = reste.slice(0, mc.index).trim(); }
+    if(!nb && h){   // compteur dans un élément à part (« 12 », « (12) », pastille rouge)
+      Array.prototype.some.call(h.querySelectorAll('span, small, b'), function(s){
+        if(s.style && s.style.display === 'none') return false;
+        var t = texte(s).replace(/[()]/g, '').trim(); if(/^\d+$/.test(t)){ nb = t; reste = reste.replace(texte(s), '').trim(); return true; } return false;
+      });
+    }
+    var alerte = !!(h && Array.prototype.some.call(h.querySelectorAll('span'), function(s){ return /c0392b/i.test(s.getAttribute('style') || '') && texte(s) && s.style.display !== 'none'; }));
+    return { icone: icone, titre: reste || 'Bloc', nb: nb, alerte: alerte && nb && nb !== '0' };
+  }
+  function blocVisible(card){ return card.style.display !== 'none'; }
+  function initSection(sec){
+    if(sec.getAttribute('data-st') === 'non' || sec.querySelector('.st-barre, .tour-tuile')) return;
+    if((window.ST_EXCLUS || []).indexOf(sec.id) >= 0) return;
+    var cartes = Array.prototype.filter.call(sec.children, function(c){ return c.classList.contains('card'); });
+    if(cartes.length < 2) return;
+    var groupes = [];
+    cartes.forEach(function(c){
+      if(!blocVisible(c) && groupes.length) groupes[groupes.length-1].cartes.push(c);
+      else groupes.push({ cartes: [c], tete: c });
+    });
+    if(groupes.length < 2) return;
+    groupes.forEach(function(g, i){ g.cle = 'g'+i+'-'+(g.tete.id || ''); });
+    var barre = document.createElement('div'); barre.className = 'st-barre'; barre.setAttribute('data-loupe', 'non');
+    sec.insertBefore(barre, cartes[0]);
+    var cleLs = 'stls-st-'+MODULE+'-'+sec.id, courant = lsGet(cleLs);
+    var etat = { sec: sec, barre: barre, groupes: groupes, courant: courant };
+    function groupeVisible(g){ return g.cartes.some(blocVisible); }
+    function appliquer(){
+      var vis = groupes.filter(groupeVisible);
+      if(!vis.some(function(g){ return g.cle === etat.courant; })) etat.courant = vis.length ? vis[0].cle : groupes[0].cle;
+      var avecTuiles = vis.length >= 2;
+      barre.style.display = avecTuiles ? '' : 'none';
+      groupes.forEach(function(g){ var montre = !avecTuiles || g.cle === etat.courant; g.cartes.forEach(function(c){ c.classList.toggle('st-cache', !montre); }); });
+      barre.innerHTML = groupes.map(function(g){
+        if(!groupeVisible(g)) return '';
+        var t = titreDuBloc(g.tete);
+        return '<button type="button" class="st-tuile'+(g.cle === etat.courant ? ' active' : '')+'" data-g="'+esc(g.cle)+'"><span class="ic">'+esc(t.icone)+'</span><span class="tt">'+esc(t.titre)+'</span>'+(t.nb ? '<span class="nb'+(t.alerte ? ' alerte' : '')+'">'+esc(t.nb)+'</span>' : '')+'</button>';
+      }).join('');
+    }
+    etat.choisir = function(cle){ etat.courant = cle; lsSet(cleLs, cle); appliquer(); };
+    barre.addEventListener('click', function(ev){ var b = ev.target.closest('.st-tuile'); if(b) etat.choisir(b.getAttribute('data-g')); });
+    var enAttente = false;
+    function plusTard(){ if(enAttente) return; enAttente = true; requestAnimationFrame(function(){ enAttente = false; appliquer(); }); }
+    if(window.MutationObserver){
+      cartes.forEach(function(c){
+        var avant = blocVisible(c);
+        new MutationObserver(function(){
+          var vis = blocVisible(c);
+          if(vis && !avant && Date.now() - derniereAction < 2000){   // bloc ouvert par l'utilisateur ailleurs : on va dessus
+            var g = groupes.find(function(x){ return x.cartes.indexOf(c) >= 0; }); if(g && g.cle !== etat.courant){ etat.courant = g.cle; lsSet(cleLs, g.cle); }
+          }
+          avant = vis; plusTard();
+        }).observe(c, { attributes: true, attributeFilter: ['style'] });
+        var h = c.querySelector('h2, h3'); if(h) new MutationObserver(plusTard).observe(h, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['style'] });
+      });
+    }
+    appliquer();
+    sec._st = etat;
+  }
+  // ouvrir une tuile depuis le code : stSousMenu('tab-collecte', 'collecteFormCard')
+  window.stSousMenu = function(secId, carteId){
+    var sec = document.getElementById(secId), st = sec && sec._st; if(!st) return;
+    var g = st.groupes.find(function(x){ return x.cartes.some(function(c){ return c.id === carteId; }); }); if(g) st.choisir(g.cle);
+  };
+
+  // ---------- 2) listes réduites : 🔍 développe, ↩️ réduit ----------
+  var ouverts = {};   // gardé tant que la page n'est pas rechargée
+  function cleLigne(item){
+    var hd = item.querySelector(':scope > .hd'), conteneur = item.parentNode && item.parentNode.closest('[id]');
+    var nom = hd && hd.querySelector('.nom');
+    return (conteneur ? conteneur.id : '')+'|'+texte(nom || hd).slice(0, 80);
+  }
+  function traiterLigne(item){
+    if(item.getAttribute('data-loupe-ok') || item.closest('[data-loupe="non"]')) return;
+    var hd = item.querySelector(':scope > .hd'); if(!hd) return;
+    if(hd.querySelector('.blt-dev, .lc-deplier')) return;            // ligne qui a déjà son propre bouton Développer
+    var autres = Array.prototype.filter.call(item.children, function(c){ return c !== hd; });
+    if(autres.length < 2) return;                                    // rien à réduire
+    item.setAttribute('data-loupe-ok', '1');
+    var cle = cleLigne(item); item.setAttribute('data-loupe-cle', cle);
+    var resume = autres.find(function(c){ return c.classList.contains('sub') && texte(c); });
+    if(resume) resume.classList.add('loupe-resume');
+    item.classList.add('loupe-item');
+    var ouvert = !!ouverts[cle];
+    item.classList.toggle('loupe-ferme', !ouvert);
+    var b = document.createElement('button'); b.type = 'button'; b.className = 'loupe-btn';
+    b.textContent = ouvert ? '↩️' : '🔍'; b.title = ouvert ? 'Réduire' : 'Développer'; b.setAttribute('aria-label', b.title);
+    hd.appendChild(b);
+  }
+  function balayer(racine){
+    if(!racine || racine.nodeType !== 1) return;
+    if(racine.classList.contains('hist-item')) traiterLigne(racine);
+    Array.prototype.forEach.call(racine.querySelectorAll('.hist-item'), traiterLigne);
+  }
+  document.addEventListener('click', function(ev){
+    var b = ev.target.closest && ev.target.closest('.loupe-btn'); if(!b) return;
+    ev.preventDefault(); ev.stopPropagation();
+    var item = b.closest('.loupe-item'); if(!item) return;
+    var ouvrir = item.classList.contains('loupe-ferme'), cle = item.getAttribute('data-loupe-cle');
+    item.classList.toggle('loupe-ferme', !ouvrir);
+    if(ouvrir) ouverts[cle] = true; else delete ouverts[cle];
+    b.textContent = ouvrir ? '↩️' : '🔍'; b.title = ouvrir ? 'Réduire' : 'Développer'; b.setAttribute('aria-label', b.title);
+  });
+
+  function demarrer(){
+    Array.prototype.forEach.call(document.querySelectorAll('section[id^="tab-"]'), function(s){ try{ initSection(s); }catch(e){ console.warn('ST', s.id, e); } });
+    balayer(document.body);
+    if(window.MutationObserver) new MutationObserver(function(muts){
+      muts.forEach(function(m){ Array.prototype.forEach.call(m.addedNodes, balayer); });
+    }).observe(document.body, { childList: true, subtree: true });
+  }
+  window.ST_VERSION = ST_VERSION;
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', demarrer); else demarrer();
+})();
+</script>
+<!-- ===== fin du moteur ST ===== -->
 </body>
 </html>
