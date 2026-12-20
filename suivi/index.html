@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Suivi de votre livraison</title>
+<style>
+  :root{ --vert:#0b4d3c; --vert2:#1e8e5a; --gris:#e4e4e0; --ink:#1c1c1a; --soft:#6b6a65; --fond:#f6f5f0; }
+  *{ box-sizing:border-box; }
+  body{ margin:0; font-family:-apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background:var(--fond); color:var(--ink); }
+  .page{ max-width:720px; margin:0 auto; padding:18px 14px 30px; }
+  .marque{ text-align:center; font-size:13px; letter-spacing:.06em; color:var(--soft); text-transform:uppercase; margin-bottom:10px; }
+  .marque b{ color:#c0392b; }
+  .carte{ background:#fff; border-radius:18px; box-shadow:0 2px 14px rgba(0,0,0,.07); padding:22px 16px 20px; }
+  h1{ font-size:22px; text-align:center; margin:0 0 6px; line-height:1.25; }
+  .sous{ text-align:center; color:var(--soft); font-size:15px; margin:0 0 18px; min-height:20px; }
+  /* frise : 3 étapes puis la route jusqu'à la destination */
+  .frise{ position:relative; display:grid; grid-template-columns:1fr 1fr 1fr 2.2fr; align-items:start; margin:8px 0 6px; }
+  .et{ position:relative; text-align:center; }
+  .et .pt{ position:relative; z-index:2; width:28px; height:28px; border-radius:50%; margin:0 auto; background:var(--gris); display:flex; align-items:center; justify-content:center; color:#fff; font-size:15px; font-weight:800; }
+  .et.ok .pt{ background:var(--vert); }
+  .et.cours .pt{ background:var(--vert); box-shadow:0 0 0 6px rgba(11,77,60,.16); }
+  .et .lib{ font-size:13.5px; margin-top:8px; line-height:1.25; padding:0 2px; color:var(--soft); }
+  .et.ok .lib, .et.cours .lib{ color:var(--ink); }
+  .et.cours .lib{ font-weight:800; }
+  .et::after{ content:''; position:absolute; top:12px; left:50%; width:100%; height:5px; background:var(--gris); z-index:1; }
+  .et.ok::after{ background:var(--vert); }
+  .et.e3::after{ width:50%; }   /* relie « En cours de livraison » au début de la route */
+  /* la route */
+  .roadwrap{ position:relative; }
+  .route{ position:relative; height:72px; margin-top:-22px; }
+  .chaussee{ position:absolute; left:0; right:26px; top:30px; height:16px; background:#4b4b4b; border-radius:8px; overflow:hidden; }
+  .chaussee::after{ content:''; position:absolute; left:-40px; right:-40px; top:7px; height:2px; background:repeating-linear-gradient(90deg, #fff 0 14px, transparent 14px 28px); }
+  .roule .chaussee::after{ animation:defile 1.1s linear infinite; }
+  @keyframes defile{ from{ transform:translateX(0); } to{ transform:translateX(28px); } }
+  .fait{ position:absolute; left:0; top:30px; height:16px; border-radius:8px; background:rgba(30,142,90,.35); transition:width 1.2s ease; }
+  .camion{ position:absolute; top:2px; width:58px; height:38px; margin-left:-29px; transition:left 1.6s cubic-bezier(.4,.1,.2,1); z-index:3; }
+  .roule .camion svg{ animation:cahot .5s ease-in-out infinite alternate; }
+  @keyframes cahot{ from{ transform:translateY(0); } to{ transform:translateY(-1.5px); } }
+  .roule .roue{ animation:tourne .6s linear infinite; transform-box:fill-box; transform-origin:center; }
+  @keyframes tourne{ to{ transform:rotate(360deg); } }
+  .pin{ position:absolute; right:0; top:4px; width:34px; text-align:center; font-size:30px; line-height:1; z-index:2; }
+  .dest{ position:absolute; right:-4px; top:52px; max-width:100%; text-align:right; font-size:13.5px; font-weight:800; line-height:1.25; }
+  .dest small{ display:block; font-weight:400; color:var(--soft); }
+  .livre .pin{ filter:none; }
+  .infos{ margin-top:26px; display:grid; gap:10px; }
+  .info{ background:var(--fond); border-radius:12px; padding:12px 14px; font-size:15px; display:flex; gap:12px; align-items:center; }
+  .info .ic{ font-size:22px; }
+  .info b{ display:block; }
+  .pied{ text-align:center; color:var(--soft); font-size:13px; margin-top:16px; line-height:1.5; }
+  .pied a{ color:var(--vert); font-weight:700; text-decoration:none; }
+  .erreur{ text-align:center; padding:40px 10px; color:var(--soft); }
+  @media (max-width:520px){
+    h1{ font-size:19px; }
+    .et .lib{ font-size:12px; }
+    .frise{ grid-template-columns:1fr 1fr 1fr; }
+    .et.e3::after{ display:none; }
+    .roadwrap{ grid-column:1 / -1; margin-top:22px; }
+    .route{ margin-top:0; height:86px; }
+    .dest{ top:54px; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="marque" id="marque">Suivi de livraison</div>
+  <div class="carte" id="carte"><div class="erreur">Chargement de votre suivi…</div></div>
+  <div class="pied" id="pied"></div>
+</div>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js"></script>
+<script>
+// ================= Suivi de livraison pour le client final : lien envoyé par WhatsApp ou SMS =================
+// La page lit une seule fiche publique (stls_suivi/<identifiant>) : étape, ville, adresse, rendez-vous, position du camion.
+// Elle est mise à jour en direct par l'application du chauffeur.
+var firebaseConfig = {
+  apiKey: "AIzaSyDEOdOoZyWmKZyDDe6c83TBBiMQUF5z1Qk",
+  authDomain: "gestion-depot-de9a4.firebaseapp.com",
+  projectId: "gestion-depot-de9a4",
+  storageBucket: "gestion-depot-de9a4.firebasestorage.app",
+  messagingSenderId: "521206560933",
+  appId: "1:521206560933:web:22bead871abbd50d19354c"
+};
+var JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+var MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
+function dateLongue(iso){ var p = String(iso||'').split('-'); if(p.length < 3) return ''; var d = new Date(+p[0], +p[1]-1, +p[2]); return JOURS[d.getDay()]+' '+d.getDate()+' '+MOIS[d.getMonth()]; }
+var CAMION = '<svg viewBox="0 0 64 40" width="100%" height="100%" aria-hidden="true">'+
+  '<rect x="2" y="6" width="38" height="22" rx="3" fill="#0b4d3c"/>'+
+  '<text x="21" y="21" text-anchor="middle" font-size="8" font-weight="800" fill="#fff" font-family="Arial">STLS</text>'+
+  '<path d="M40 12h11l8 9v7H40z" fill="#c0392b"/><path d="M43 14h7l5 6h-12z" fill="#dff1fb"/>'+
+  '<rect x="2" y="27" width="57" height="3" fill="#333"/>'+
+  '<g class="roue"><circle cx="13" cy="32" r="5.5" fill="#222"/><circle cx="13" cy="32" r="2" fill="#bbb"/><rect x="12.4" y="27" width="1.2" height="10" fill="#555"/></g>'+
+  '<g class="roue"><circle cx="49" cy="32" r="5.5" fill="#222"/><circle cx="49" cy="32" r="2" fill="#bbb"/><rect x="48.4" y="27" width="1.2" height="10" fill="#555"/></g></svg>';
+var TITRES = {
+  commande: ['Votre livraison est enregistrée', 'Nous vous contacterons pour fixer le rendez-vous.'],
+  rdv: ['Votre rendez-vous est confirmé', ''],
+  chargement: ['Votre commande est en cours de chargement', 'Le camion se prépare au dépôt.'],
+  en_route: ['Votre colis est en cours de livraison !', ''],
+  sur_place: ['Le livreur est arrivé !', 'Il est devant chez vous.'],
+  livre: ['Votre commande est livrée', 'Merci de votre confiance.'],
+  reporte: ['Votre livraison est reportée', 'Nous vous recontactons pour fixer un nouveau rendez-vous.']
+};
+function rendre(d){
+  var et = d.etape || (d.rdv && d.rdv.date ? 'rdv' : 'commande');
+  var rang = { commande:0, rdv:1, chargement:2, en_route:3, sur_place:4, livre:5, reporte:1 }[et] || 0;
+  var t = TITRES[et] || TITRES.rdv, sous = t[1];
+  var total = +d.total || 0, avant = Math.max(0, +d.avant || 0);
+  if(et === 'en_route'){
+    sous = avant > 0 ? 'Encore '+avant+' livraison'+(avant > 1 ? 's' : '')+' avant la vôtre.' : 'Vous êtes la prochaine livraison !';
+    if(d.eta) sous += ' Arrivée estimée vers '+esc(d.eta)+'.';
+  }
+  // position du camion sur la route (0 = départ du dépôt, 1 = chez vous)
+  var p = et === 'en_route' ? (total > 0 ? (total - avant) / (total + 1) : 0.5) : (et === 'sur_place' || et === 'livre' ? 1 : 0);
+  p = Math.max(0.04, Math.min(1, p));
+  var etapes = [['RDV confirmé', 1], ['Chargement en cours', 2], ['En cours de livraison', 3]];
+  var h = '<h1>'+esc(t[0])+'</h1><p class="sous">'+sous+'</p><div class="frise">';
+  etapes.forEach(function(e, i){
+    var cl = rang > e[1] || (e[1] === 3 && rang >= 3) ? (rang === e[1] ? 'cours' : 'ok') : (rang === e[1] ? 'cours' : '');
+    if(et === 'reporte' && i > 0) cl = '';
+    h += '<div class="et '+cl+(i === 2 ? ' e3' : '')+'"><div class="pt">'+(cl ? '✓' : '')+'</div><div class="lib">'+e[0]+'</div></div>';
+  });
+  var a = d.adresse || {}, ville = [a.cp, a.ville].filter(Boolean).join(' ');
+  var roule = et === 'en_route', livre = et === 'livre';
+  h += '<div class="roadwrap'+(roule ? ' roule' : '')+(livre ? ' livre' : '')+'"><div class="route"><div class="chaussee"></div><div class="fait" style="width:calc('+(p*100).toFixed(1)+'% - 26px)"></div>'+
+    '<div class="camion" style="left:calc('+(Math.min(p, 0.84)*100).toFixed(1)+'% - '+(Math.min(p, 0.84)*26).toFixed(1)+'px)">'+CAMION+'</div>'+
+    '<div class="pin">'+(livre ? '✅' : '📍')+'</div>'+
+    '<div class="dest">'+esc(a.ville || 'Chez vous')+(a.adresse1 ? '<small>'+esc(a.adresse1)+'</small>' : (ville ? '<small>'+esc(ville)+'</small>' : ''))+'</div></div></div>';
+  h += '</div><div class="infos">';
+  if(d.rdv && d.rdv.date) h += '<div class="info"><span class="ic">📅</span><span><b>Rendez-vous '+esc(dateLongue(d.rdv.date))+'</b>'+(d.rdv.debut ? 'entre '+esc(d.rdv.debut)+(d.rdv.fin ? ' et '+esc(d.rdv.fin) : '') : '')+'</span></div>';
+  if(a.adresse1 || ville) h += '<div class="info"><span class="ic">🏠</span><span><b>Adresse de livraison</b>'+esc([a.adresse1, ville].filter(Boolean).join(', '))+'</span></div>';
+  if(d.numero) h += '<div class="info"><span class="ic">📦</span><span><b>Bon de livraison</b>'+esc(d.numero)+'</span></div>';
+  h += '</div>';
+  document.getElementById('carte').innerHTML = h;
+  document.getElementById('marque').innerHTML = esc(d.agenceNom || 'STLS')+' · suivi de livraison';
+  var ag = d.agenceTel ? '<a href="tel:'+esc(String(d.agenceTel).replace(/\s/g, ''))+'">📞 '+esc(d.agenceTel)+'</a>' : '';
+  document.getElementById('pied').innerHTML = (ag ? 'Une question ? Appelez-nous : '+ag+'<br>' : '')+(d.majLe ? 'Mis à jour à '+esc(new Date(d.majLe).toTimeString().slice(0, 5)) : '');
+}
+window.__rendreSuivi = rendre;   // aperçu
+(function(){
+  var id = (new URLSearchParams(location.search).get('s') || '').trim();
+  var carte = document.getElementById('carte');
+  if(!/^[A-Za-z0-9]{16,40}$/.test(id)){ carte.innerHTML = '<div class="erreur">Lien de suivi incomplet. Vérifiez le message reçu.</div>'; return; }
+  if(typeof firebase === 'undefined'){ carte.innerHTML = '<div class="erreur">Connexion impossible. Réessayez dans un instant.</div>'; return; }
+  firebase.initializeApp(firebaseConfig);
+  firebase.firestore().collection('stls_suivi').doc(id).onSnapshot(function(s){
+    if(!s.exists){ carte.innerHTML = '<div class="erreur">Ce suivi n\'existe plus ou le lien est incorrect.</div>'; return; }
+    rendre(s.data());
+  }, function(){ carte.innerHTML = '<div class="erreur">Suivi indisponible pour le moment. Réessayez plus tard.</div>'; });
+})();
+</script>
+</body>
+</html>

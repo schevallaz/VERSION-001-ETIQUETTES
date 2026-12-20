@@ -1,0 +1,470 @@
+// Version 32 : v31 + suivi de livraison du client final (stls_suivi : fiche publique lue par son identifiant, creee par le TMS, etape et position du camion mises a jour par l'appli du chauffeur avec des valeurs controlees).
+// Version 31 : v30 + fiche Depot : controles reecrits en version allegee (meme contenu autorise) pour rester sous la limite de 1 000 expressions evaluees par requete, qui refusait les fiches de plusieurs lignes.
+// Version 30 : v29 + fiche Depot : nature de la commande en tete (nature, la meme sur toutes les lignes), poids facultatif par ligne (poidsKg), alerte de date imperative (alerteDateImperative) et tarif indicatif (tarifHT, tarifTTC, tarifDetail, tarifDistanceKm, tarifDepart, tarifIncomplet).
+// Version 29 : v28 + fiches de livraison, modele Depot (modeleBase 'depot') : controle propre ficheDepotValide (civilite, contremarque, adresse, contact, acces, date imperative, 1 a 10 lignes de reception ou de ramasse dans lignesDepot). ficheValide (Classique, Generique et modeles derives) n'est pas modifiee.
+// Version 28 : v27 + fiches en ligne sous la limite de 1 000 expressions evaluees par requete (groupes facultatifs verifies seulement s'ils sont presents : textes, complements, tarif estimatif). Corrige le refus des fiches avec tarif estimatif.
+// Version 27 : v26 + frais de route (fraisRouteTickets : tickets carburant, AdBlue et péages, lisibles/créés/modifiés par tout compte du TMS, supprimés par un administrateur ; fraisRouteParams : compteur de n° de pièce EBP et liste des véhicules).
+// Version 26 : v25 + sauvegardes (stls_backup : réglages, état de l'agent du NAS, archives ; stls_backup_demandes : ordres donnés à l'agent ; stls_backup_journal : journal écrit par l'agent).
+// Version 25 : v24 + recherche des liens livreur d'une tournée par un compte du TMS (allow list sur stls_livreur), pour retrouver les preuves d'une tournée dont le lien a été perdu.
+// Version 24 : v23 + liens livreur : la tournee n'est lisible que si le lien est actif et non expire (expireAt) ; depot d'evenements accepte jusqu'a 7 jours apres l'expiration. Les liens envoyes avant la v24 recoivent expireAt a l'ouverture de Gestion Livraisons.
+// Version 23 : v22 + utilisateurs connectes (stls_depot/global/sessions) : chaque compte cree et rafraichit sa propre fiche de connexion, la liste est lisible par tout compte, un administrateur peut fermer la session d'un utilisateur.
+// Version 22 : v21 + factures du suivi clients (fichesSuiviFactures : factures fournisseurs et clients, échéances) lisibles, créées et modifiées par tout compte du TMS, supprimées par un administrateur seulement.
+// Version 21 : v20 + navigation par tuiles : role metier sur chaque compte (agent_depot, exploitant, manager), fonction estManager(),
+// et navigation (stls_navigation : brouillon modifiable par un manager, version publiee lisible par tout compte, versions archivees jamais modifiees).
+// Version 20 : v19 + catalogue produits du suivi clients (fichesSuiviCatalogue : références, prix d'achat, marges) lisible et modifiable par tout compte du TMS.
+// Version 19 : v18 + parametres du suivi clients (fichesSuiviParams : taux de TVA, pourcentages de reglement, types de projet et de bien, parrains, poseurs) lisibles et modifiables par tout compte du TMS.
+// Version 18 : v17 + fiches de suivi clients (fichesSuivi) : lecture, creation et modification par tout compte du TMS, suppression d'une fiche par un administrateur seulement.
+// Version 17 : v16 + fiche de livraison en ligne, options et types de site ajoutes par le modele : champs facultatifs 'optionsAjoutees' (400 caracteres au plus) et 'typeSiteAjout' (200 caracteres au plus), textes sans prix.
+// Version 16 : v15 + fiche de livraison en ligne, produits : champ facultatif 'produits' (lignes de produits commandes, 600 caracteres au plus), envoye seulement si le client a des produits.
+// Version 15 : v14 + fiche de livraison en ligne, client depot : champ facultatif 'refDossier' (reference propre au client, regroupement de plusieurs commandes sur une livraison).
+// Version 14 : v13 + fiche de livraison en ligne, tarif ad valorem : champ facultatif 'valeurTTC' (valeur declaree de la marchandise), envoye seulement dans ce mode.
+// Version 13 : v12 + fiche de livraison en ligne, grille du client : prestations 'LP', 'EM', 'MG' et champs facultatifs 'nbGrosAppareils', 'installation', 'repriseUnPourUn', 'nacelle', 'debarras', envoyes seulement avec la grille.
+// Version 12 : v11 + fiche de livraison en ligne : champ facultatif 'autreMagasin' (magasin saisi par le client, a verifier par l'agence), envoye seulement dans ce cas.
+// Version 11 : v10 + fiche de livraison en ligne : champs facultatifs 'prestation' (LT ou LV) et 'devisObligatoire', envoyes seulement si les prestations sont proposees ou si le seuil de devis s'applique.
+// Version 10 : v9 + fiche de livraison en ligne : champs facultatifs 'famille' et 'familleAutre' (section Marchandise), envoyes seulement si la section est activee.
+// Version 9 : v8 + fiche de livraison en ligne : champs facultatifs 'magasin' (type de site) et 'posePar' (magasin ou artisan), envoyes seulement s'ils sont utilises.
+// Version 8 : v7 + fiche de livraison en ligne : champ facultatif 'pays' et code postal libre (12 caracteres maximum) uniquement pour une adresse hors de France.
+// Version 7 : v6 + code personnel de suppression de chaque administrateur (stls_codes_admin, lisible par lui seul)
+// et journal des suppressions infalsifiable (stls_depot/<agence>/suppressions : ajout par un administrateur, jamais de modification ni de suppression).
+// Version 6 : v5 + liens personnalises par client (stls_fiches_clients) et tarif estimatif joint a la fiche.
+// Version 5 : v2 (protection des annulations de BL) + fiche de livraison en ligne (stls_fiches_*) avec marchandise, enlevements,
+// numero de commande et date de disponibilite par point d'enlevement (autorisation d'enlevement).
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ================= Fonctions communes =================
+
+    // Liste des comptes enregistree par l'administrateur dans stls_depot/global.
+    function comptes() {
+      return get(/databases/$(database)/documents/stls_depot/global).data.globalSecurity.accounts;
+    }
+
+    // Vrai uniquement pour un compte reel (email + mot de passe) present dans la liste des comptes.
+    // Une session anonyme, ou un utilisateur Firebase absent de la liste, est refuse.
+    function estCompte() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider != 'anonymous'
+        && request.auth.uid in comptes();
+    }
+
+    function estAdmin() {
+      return estCompte()
+        && comptes()[request.auth.uid].get('isAdmin', false) == true;
+    }
+
+    // Manager (role metier) ou administrateur : organise la navigation par tuiles.
+    function estManager() {
+      return estAdmin()
+        || (estCompte() && comptes()[request.auth.uid].get('role', '') == 'manager');
+    }
+
+    // Administrateur, ou compte rattache a cette agence (le document d'une agence s'appelle agency_<code>).
+    function surAgence(docAgence) {
+      return docAgence.matches('agency_.*')
+        && estCompte()
+        && (
+          comptes()[request.auth.uid].get('isAdmin', false) == true
+          || ('agency_' + comptes()[request.auth.uid].get('agencyCode', '')) == docAgence
+        );
+    }
+
+    // ================= Fiche de livraison en ligne : controle d'une fiche deposee par le public =================
+    // Un champ texte facultatif : absent, ou texte de longueur bornee.
+    function champTexte(d, k, max) {
+      return !(k in d) || (d[k] is string && d[k].size() <= max);
+    }
+    // Nombre facultatif strictement positif et borne.
+    function champNombre(d, k, max) {
+      return !(k in d) || (d[k] is number && d[k] > 0 && d[k] <= max);
+    }
+    // Nombre facultatif, nul ou positif, borne.
+    function champNombre0(d, k, max) {
+      return !(k in d) || (d[k] is number && d[k] >= 0 && d[k] <= max);
+    }
+    // Un point d'enlevement : champs autorises, obligatoires presents, tailles bornees.
+    function enlevementValide(e) {
+      return e is map
+        && e.keys().hasOnly(['fournisseur','adresse','colis','poidsKg','horaires','numeroCommande','dateDisponibilite','autNumero','autEmisLe','autValideJusquau'])
+        && e.keys().hasAll(['fournisseur','adresse','colis','poidsKg','numeroCommande','dateDisponibilite','autNumero','autEmisLe','autValideJusquau'])
+        && e.fournisseur is string && e.fournisseur.size() > 0 && e.fournisseur.size() <= 80
+        && e.adresse is string && e.adresse.size() > 0 && e.adresse.size() <= 200
+        && e.colis is int && e.colis >= 1 && e.colis <= 9999
+        && e.poidsKg is number && e.poidsKg > 0 && e.poidsKg <= 99999
+        && e.numeroCommande is string && e.numeroCommande.size() > 0 && e.numeroCommande.size() <= 60
+        && e.dateDisponibilite is string && e.dateDisponibilite.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && e.autNumero is string && e.autNumero.size() > 0 && e.autNumero.size() <= 60
+        && e.autEmisLe is string && e.autEmisLe.size() > 0 && e.autEmisLe.size() <= 40
+        && e.autValideJusquau is string && e.autValideJusquau.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && champTexte(e, 'horaires', 200);
+    }
+    // Livraison directe au depot : aucun enlevement. Sinon : autant de points que declare (10 maximum), tous valides.
+    function enlevementsValides(d) {
+      return (d.modeReception == 'depot' && !('enlevements' in d) && !('nbPointsEnlevement' in d))
+        || (d.modeReception != 'depot'
+        && d.nbPointsEnlevement is int && d.nbPointsEnlevement >= 1 && d.nbPointsEnlevement <= 10
+        && d.enlevements is list && d.enlevements.size() == d.nbPointsEnlevement
+        && (d.enlevements.size() <= 0 || enlevementValide(d.enlevements[0]))
+        && (d.enlevements.size() <= 1 || enlevementValide(d.enlevements[1]))
+        && (d.enlevements.size() <= 2 || enlevementValide(d.enlevements[2]))
+        && (d.enlevements.size() <= 3 || enlevementValide(d.enlevements[3]))
+        && (d.enlevements.size() <= 4 || enlevementValide(d.enlevements[4]))
+        && (d.enlevements.size() <= 5 || enlevementValide(d.enlevements[5]))
+        && (d.enlevements.size() <= 6 || enlevementValide(d.enlevements[6]))
+        && (d.enlevements.size() <= 7 || enlevementValide(d.enlevements[7]))
+        && (d.enlevements.size() <= 8 || enlevementValide(d.enlevements[8]))
+        && (d.enlevements.size() <= 9 || enlevementValide(d.enlevements[9])));
+    }
+    // Groupes facultatifs, verifies seulement s'ils sont presents : la regle d'une fiche reste sous la limite de 1 000 expressions evaluees par requete
+    // (au-dela, Firestore refuse l'ecriture sans autre message : c'est ce qui bloquait les fiches avec tarif estimatif en v27).
+    function ficheTextesOptionnels(d) {
+      return champTexte(d, 'pays', 40) && champTexte(d, 'famille', 60) && champTexte(d, 'familleAutre', 100) && champTexte(d, 'refDossier', 60)
+        && champTexte(d, 'produits', 600) && champTexte(d, 'optionsAjoutees', 400) && champTexte(d, 'typeSiteAjout', 200);
+    }
+    function ficheComplementsValides(d) {
+      return (!('prestation' in d) || d.prestation in ['LT', 'LV', 'LP', 'EM', 'MG']) && (!('devisObligatoire' in d) || d.devisObligatoire == true) && (!('autreMagasin' in d) || d.autreMagasin == true) && (!('nbGrosAppareils' in d) || (d.nbGrosAppareils is int && d.nbGrosAppareils >= 1 && d.nbGrosAppareils <= 20)) && (!('installation' in d) || d.installation == true) && (!('repriseUnPourUn' in d) || d.repriseUnPourUn == true) && (!('nacelle' in d) || d.nacelle == true) && (!('debarras' in d) || d.debarras == true) && (!('valeurTTC' in d) || (d.valeurTTC is number && d.valeurTTC > 0 && d.valeurTTC <= 10000000)) && (!('posePar' in d) || d.posePar in ['magasin', 'artisan']) && (!('magasin' in d) || d.magasin == true);
+    }
+    function ficheTarifValide(d) {
+      return d.get('tarifHT', 0) is number && d.get('tarifHT', 0) >= 0 && d.get('tarifHT', 0) <= 100000
+        && d.get('tarifTTC', 0) is number && d.get('tarifTTC', 0) >= 0 && d.get('tarifTTC', 0) <= 120000
+        && champTexte(d, 'tarifComplements', 300);
+    }
+    // Une fiche n'est acceptee que si elle est conforme (champs autorises, tailles bornees, certification cochee)
+    // ET si le formulaire de l'agence est active (interrupteur dans stls_fiches_public).
+    function ficheValide(d, numero) {
+      return d.keys().hasOnly(['numero','agence','ref','enseigne','nom','prenom','tel1','tel2','adresse1','adresse2','departement','cp','ville','mail','etage',
+                               'ascenseur','villa','immeuble','bureau','escalier','accesDifficile','accesAutre','accesPrecisions',
+                               'optDeballage','optRepriseEmballages','optMontageSimple','optMiseEnPlace','optEvacuation','datePose',
+                               'joursTous','lundi','mardi','mercredi','jeudi','vendredi','samedi','dimanche',
+                               'contraintes','demandeur','certifie','statut','source','createdAt',
+                               'certifieMarchandise','nbFournisseurs','modeReception','nbPointsEnlevement','enlevements',
+                               'colisLongLongueurCm','colisLongLargeurCm','colisLongHauteurCm','colisLongDescription','colisLourdPoidsKg','colisLourdDescription',
+                               'clientCode','clientNom','poidsTotalKg','nbColisTotal','tarifHT','tarifTTC','tarifBaseHT','tarifZone','tarifDistanceKm','tarifPersonnes','tarifComplements','tarifVersion','tarifCalculeLe','pays','magasin','posePar','famille','familleAutre','prestation','devisObligatoire','autreMagasin','nbGrosAppareils','installation','repriseUnPourUn','nacelle','debarras','valeurTTC','refDossier','produits','optionsAjoutees','typeSiteAjout'])
+        && d.keys().hasAll(['numero','agence','nom','prenom','tel1','adresse1','departement','cp','ville','demandeur','certifie','statut','source','createdAt',
+                            'certifieMarchandise','nbFournisseurs','modeReception','colisLongLongueurCm','colisLourdPoidsKg'])
+        && d.numero == numero
+        && d.certifie == true && d.statut == 'nouvelle' && d.source == 'formulaire-en-ligne'
+        && d.agence is string && d.agence.size() > 0 && d.agence.size() <= 10
+        && d.nom is string && d.nom.size() > 0 && d.nom.size() <= 80
+        && d.prenom is string && d.prenom.size() > 0 && d.prenom.size() <= 80
+        && d.tel1 is string && d.tel1.size() > 0 && d.tel1.size() <= 30
+        && d.adresse1 is string && d.adresse1.size() > 0 && d.adresse1.size() <= 160
+        && d.departement is string && d.departement.size() > 0 && d.departement.size() <= 3
+        && d.cp is string && (d.cp.size() == 5 || ('pays' in d && d.cp.size() > 0 && d.cp.size() <= 12))
+        && d.ville is string && d.ville.size() > 0 && d.ville.size() <= 80
+        && d.demandeur is string && d.demandeur.size() > 0 && d.demandeur.size() <= 80
+        && d.createdAt is string && d.createdAt.size() <= 40
+        && champTexte(d, 'ref', 60) && champTexte(d, 'enseigne', 60)
+        && champTexte(d, 'tel2', 30) && champTexte(d, 'adresse2', 160) && champTexte(d, 'mail', 120)
+        && champTexte(d, 'etage', 3) && champTexte(d, 'datePose', 10)
+        && (!d.keys().hasAny(['pays','famille','familleAutre','refDossier','produits','optionsAjoutees','typeSiteAjout']) || ficheTextesOptionnels(d))
+        && (!d.keys().hasAny(['prestation','devisObligatoire','autreMagasin','nbGrosAppareils','installation','repriseUnPourUn','nacelle','debarras','valeurTTC','posePar','magasin']) || ficheComplementsValides(d))
+        && champTexte(d, 'accesPrecisions', 600) && champTexte(d, 'contraintes', 1600)
+        && d.certifieMarchandise == true
+        && d.nbFournisseurs is int && d.nbFournisseurs >= 1 && d.nbFournisseurs <= 99
+        && d.modeReception in ['depot', 'enlevement', 'mixte']
+        && d.colisLongLongueurCm is number && d.colisLongLongueurCm > 0 && d.colisLongLongueurCm <= 2000
+        && champNombre(d, 'colisLongLargeurCm', 1000) && champNombre(d, 'colisLongHauteurCm', 1000)
+        && d.colisLourdPoidsKg is number && d.colisLourdPoidsKg > 0 && d.colisLourdPoidsKg <= 5000
+        && champTexte(d, 'colisLongDescription', 200) && champTexte(d, 'colisLourdDescription', 200)
+        && enlevementsValides(d)
+        && champTexte(d, 'clientCode', 40) && champTexte(d, 'clientNom', 80)
+        && champNombre(d, 'poidsTotalKg', 50000) && champNombre(d, 'nbColisTotal', 9999)
+        && (!d.keys().hasAny(['tarifHT','tarifTTC','tarifBaseHT','tarifZone','tarifDistanceKm','tarifPersonnes','tarifComplements','tarifVersion','tarifCalculeLe']) || ficheTarifValide(d))
+        && (!('clientCode' in d) || get(/databases/$(database)/documents/stls_fiches_clients/$(d.agence + '_' + d.clientCode)).data.get('actif', false) == true)
+        && get(/databases/$(database)/documents/stls_fiches_public/$(d.agence)).data.get('actif', false) == true;
+    }
+
+    // ================= v31 : fiche de livraison du modele Depot (version allegee, sous la limite de 1 000 expressions par requete) =================
+    // Un champ absent ou d'un mauvais type fait echouer la regle (refus) : pas besoin de tester le type avant la taille.
+    // Une ligne : reception au depot ou ramasse chez un fournisseur local (fournisseur et adresse obligatoires pour une ramasse).
+    function ligneDepotValide(l, nature) {
+      return l.keys().hasOnly(['type','fournisseur','adresse','numeroCommande','semaine','nature','poidsKg'])
+        && l.nature == nature
+        && l.get('fournisseur', '').size() <= 80
+        && l.get('numeroCommande', '').size() <= 60
+        && l.get('adresse', '').size() <= 200
+        && l.get('semaine', '2000-S01').matches('^[0-9]{4}-S[0-9]{2}$')
+        && l.get('poidsKg', 1) > 0 && l.get('poidsKg', 1) <= 99999
+        && (l.type == 'reception' || (l.type == 'ramasse' && l.fournisseur.size() > 0 && l.adresse.size() > 0));
+    }
+    function lignesDepotValides(L, n, nature) {
+      return L.size() >= 1 && L.size() <= 10 && n == L.size()
+        && ligneDepotValide(L[0], nature)
+        && (L.size() < 2 || ligneDepotValide(L[1], nature))
+        && (L.size() < 3 || ligneDepotValide(L[2], nature))
+        && (L.size() < 4 || ligneDepotValide(L[3], nature))
+        && (L.size() < 5 || ligneDepotValide(L[4], nature))
+        && (L.size() < 6 || ligneDepotValide(L[5], nature))
+        && (L.size() < 7 || ligneDepotValide(L[6], nature))
+        && (L.size() < 8 || ligneDepotValide(L[7], nature))
+        && (L.size() < 9 || ligneDepotValide(L[8], nature))
+        && (L.size() < 10 || ligneDepotValide(L[9], nature));
+    }
+    // champs facultatifs, verifies seulement s'ils sont presents (groupes)
+    function depotTextesValides(d) {
+      return d.get('ref', '').size() <= 60 && d.get('enseigne', '').size() <= 60 && d.get('prenom', '').size() <= 80 && d.get('adresse2', '').size() <= 160
+        && d.get('accesPrecisions', '').size() <= 600 && d.get('tel2', '').size() <= 30 && d.get('mail', '').size() <= 120 && d.get('demandeur', '').size() <= 80
+        && d.get('civilitePrecision', '').size() <= 60 && d.createdAt.size() <= 40;
+    }
+    function depotAccesValide(d) {
+      return d.get('etage', '0').matches('^[0-9]{1,2}$') && d.get('ascenseur', false) is bool
+        && (!('dateImperative' in d) || (d.dateImperative.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.dateImperativeMotif.size() > 0 && d.dateImperativeMotif.size() <= 200));
+    }
+    function depotTarifValide(d) {
+      return d.tarifHT >= 0 && d.tarifHT <= 100000 && d.tarifTTC >= 0 && d.tarifTTC <= 120000 && d.get('tarifDetail', '').size() <= 800
+        && d.get('tarifDistanceKm', 0) >= 0 && d.get('tarifDistanceKm', 0) <= 3000 && d.get('tarifDepart', 'depot') in ['depot', 'magasin'] && d.get('tarifIncomplet', true) == true;
+    }
+    // Fiche Depot : envoyee seulement par le lien actif d'un client et si le formulaire de l'agence est active.
+    function ficheDepotValide(d, numero) {
+      return d.keys().hasOnly(['numero','agence','ref','enseigne','modeleId','modeleBase','clientCode','clientNom','nature','civilite','civilitePrecision','nom','prenom','adresse1','adresse2','departement','cp','ville',
+                               'accesPrecisions','tel1','tel2','mail','etage','ascenseur','dateImperative','dateImperativeMotif','nbFournisseurs','lignesDepot','demandeur','certifie','statut','source','createdAt',
+                               'alerteDateImperative','tarifHT','tarifTTC','tarifDetail','tarifDistanceKm','tarifDepart','tarifIncomplet'])
+        && d.keys().hasAll(['numero','agence','modeleId','modeleBase','clientCode','clientNom','nature','civilite','nom','adresse1','departement','cp','ville','tel1','nbFournisseurs','lignesDepot','certifie','statut','source','createdAt'])
+        && d.numero == numero && d.certifie == true && d.statut == 'nouvelle' && d.source == 'formulaire-en-ligne'
+        && d.agence.size() > 0 && d.agence.size() <= 10 && d.modeleId.size() > 0 && d.modeleId.size() <= 40
+        && d.clientCode.size() > 0 && d.clientCode.size() <= 40 && d.clientNom.size() <= 80
+        && d.nature.size() > 0 && d.nature.size() <= 60
+        && d.civilite in ['M', 'Mme', 'Societe', 'Autre'] && (d.civilite != 'Autre' || d.civilitePrecision.size() > 0)
+        && d.nom.size() > 0 && d.nom.size() <= 80 && d.tel1.size() > 0 && d.tel1.size() <= 30
+        && d.adresse1.size() > 0 && d.adresse1.size() <= 160 && d.departement.size() > 0 && d.departement.size() <= 3
+        && d.cp.matches('^[0-9]{5}$') && d.ville.size() > 0 && d.ville.size() <= 80
+        && depotTextesValides(d) && depotAccesValide(d)
+        && d.get('alerteDateImperative', true) == true
+        && (!('tarifHT' in d) || depotTarifValide(d))
+        && lignesDepotValides(d.lignesDepot, d.nbFournisseurs, d.nature)
+        && get(/databases/$(database)/documents/stls_fiches_clients/$(d.agence + '_' + d.clientCode)).data.get('actif', false) == true
+        && get(/databases/$(database)/documents/stls_fiches_public/$(d.agence)).data.get('actif', false) == true;
+    }
+
+    // ================= Donnees du depot =================
+
+    // Configuration globale : lisible par tout compte, modifiable par un administrateur seulement.
+    match /stls_depot/global {
+      allow read: if estCompte();
+      allow write: if estAdmin();
+    }
+
+    // Utilisateurs connectes : une fiche par onglet ouvert (Gestion Depot, Livraisons, Tarifs), rafraichie chaque minute.
+    // Un compte cree et rafraichit sa propre fiche sans pouvoir la marquer « a deconnecter » ;
+    // un administrateur voit toutes les fiches, peut fermer la session d'un utilisateur et nettoie les fiches anciennes.
+    match /stls_depot/global/sessions/{sessionId} {
+      allow read: if estCompte();
+      allow create: if estCompte()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.get('deconnecter', false) == false;
+      allow update: if estAdmin()
+        || (estCompte()
+            && resource.data.uid == request.auth.uid
+            && request.resource.data.uid == request.auth.uid
+            && request.resource.data.get('deconnecter', false) == resource.data.get('deconnecter', false));
+      allow delete: if estCompte()
+        && (resource.data.uid == request.auth.uid || estAdmin());
+    }
+
+    // Navigation par tuiles : la version publiee est lue par tout compte, le brouillon et la publication sont reserves aux managers ;
+    // chaque version publiee est archivee une fois pour toutes (retour en arriere possible, jamais modifiee ni supprimee).
+    match /stls_navigation/publiee {
+      allow read: if estCompte();
+      allow write: if estManager();
+    }
+    match /stls_navigation/brouillon {
+      allow read, write: if estManager();
+    }
+    match /stls_navigation/publiee/versions/{version} {
+      allow read, create: if estManager();
+      allow update, delete: if false;
+    }
+
+    // Ancien emplacement mono-agence : lecture administrateur seulement, jamais d'ecriture.
+    match /stls_depot/config/{document=**} {
+      allow read: if estAdmin();
+      allow write: if false;
+    }
+
+    // Une agence (document agency_<code>) et tout ce qu'elle contient
+    // (receptions, bons de livraison, bons de preparation, tournees, fiches, collectes, avaries...).
+    match /stls_depot/{docAgence} {
+      allow read, write: if surAgence(docAgence);
+    }
+    // Tout ce que contient l'agence, sauf les Bons de Livraison (regle propre juste en dessous).
+    match /stls_depot/{docAgence}/{coll}/{document=**} {
+      allow read: if surAgence(docAgence);
+      allow write: if surAgence(docAgence) && coll != 'bonsLivraison' && coll != 'suppressions';
+    }
+
+    // Bons de Livraison : seul un administrateur peut passer un BL en "annule" (ou en supprimer un).
+    // Tout le reste de la vie d'un BL (rdv, validation, tournee, livraison...) reste ouvert aux comptes de l'agence.
+    match /stls_depot/{docAgence}/bonsLivraison/{num} {
+      allow read: if surAgence(docAgence);
+      allow create: if surAgence(docAgence)
+                    && request.resource.data.get('statut', '') != 'annule';
+      allow update: if surAgence(docAgence)
+                    && (request.resource.data.get('statut', '') != 'annule'
+                        || resource.data.get('statut', '') == 'annule'
+                        || estAdmin());
+      allow delete: if estAdmin();
+    }
+
+    // Journal des suppressions : seul un administrateur y ajoute une entree (copie des donnees supprimees, motif, auteur) ;
+    // une entree ne peut ensuite ni etre modifiee ni etre supprimee.
+    match /stls_depot/{docAgence}/suppressions/{id} {
+      allow read: if surAgence(docAgence);
+      allow create: if surAgence(docAgence) && estAdmin();
+      allow update, delete: if false;
+    }
+
+    // Code personnel de suppression : un document par administrateur (identifiant = son uid), lisible et modifiable par lui seul,
+    // jamais par un autre compte, y compris un autre administrateur. Aucune suppression possible : une reinitialisation se fait
+    // depuis la console Firebase uniquement.
+    match /stls_codes_admin/{uid} {
+      allow read, create, update: if estAdmin() && request.auth.uid == uid;
+      allow delete: if false;
+    }
+
+    // ================= Application livreur (sans compte) =================
+    // Le livreur ouvre un lien contenant un jeton long et secret. Il lit sa tournee et depose ses evenements ;
+    // seuls les comptes du TMS peuvent publier ou modifier la tournee.
+    // v24 : le lien n'ouvre plus rien une fois desactive ou expire (expireAt, horodatage ecrit par Gestion Livraisons) :
+    // la tournee (noms, adresses, telephones des clients) n'est lisible que pendant la validite du lien.
+    // Les evenements (photos, signatures restees en attente sans reseau) peuvent encore etre deposes 7 jours apres l'expiration.
+    function lienLivreur(token) {
+      return get(/databases/$(database)/documents/stls_livreur/$(token)).data;
+    }
+    function lienLisible(token) {
+      return lienLivreur(token).get('actif', false) == true
+        && lienLivreur(token).get('expireAt', null) is timestamp
+        && request.time < lienLivreur(token).expireAt;
+    }
+    function lienDepotEvenement(token) {
+      return lienLivreur(token).get('expireAt', null) is timestamp
+        && request.time < lienLivreur(token).expireAt + duration.value(7, 'd');
+    }
+    match /stls_livreur/{token} {
+      allow get: if estCompte()
+        || (resource.data.get('actif', false) == true
+            && resource.data.get('expireAt', null) is timestamp
+            && request.time < resource.data.expireAt);
+      // v25 : un compte du TMS peut rechercher les liens d'une tournée (par instanceId) pour retrouver ses preuves ;
+      // il pouvait déjà lire chaque lien, la recherche n'ouvre rien de plus. Toujours aucune recherche sans compte.
+      allow list: if estCompte();
+      allow write: if estCompte();
+
+      match /tournee/{doc} {
+        allow read: if estCompte() || lienLisible(token);
+        allow write: if estCompte();
+      }
+      match /bl/{doc} {
+        allow read: if estCompte() || lienLisible(token);
+        allow write: if estCompte();
+      }
+      match /evenements/{id} {
+        allow read: if estCompte() || lienLisible(token);
+        allow create: if estCompte() || lienDepotEvenement(token);
+        allow update, delete: if false;
+      }
+    }
+
+    // ================= Suivi de livraison du client final (v32) =================
+    // Fiche publique, lue par son identifiant aleatoire (lien envoye par WhatsApp / SMS) ; jamais listee sans compte.
+    // Creee et modifiee librement par le TMS ; l'appli du chauffeur (sans compte) ne peut changer QUE l'etape, la position
+    // du camion (avant / total), l'heure estimee et l'heure de mise a jour, avec des valeurs controlees.
+    match /stls_suivi/{id} {
+      allow get: if true;
+      allow list: if estCompte();
+      allow create, delete: if estCompte();
+      allow update: if estCompte()
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['etape', 'avant', 'total', 'eta', 'majLe'])
+            && request.resource.data.etape in ['rdv', 'commande', 'chargement', 'en_route', 'sur_place', 'livre', 'reporte']
+            && request.resource.data.avant is int && request.resource.data.avant >= 0 && request.resource.data.avant < 200
+            && request.resource.data.total is int && request.resource.data.total >= 0 && request.resource.data.total < 200
+            && request.resource.data.eta is string && request.resource.data.eta.size() <= 5
+            && request.resource.data.majLe is string && request.resource.data.majLe.size() <= 30);
+    }
+
+    // ================= Sauvegardes (agent du NAS) =================
+    // v26 : l'agent (compte de service, hors règles) écrit l'état, la liste des archives et le journal ;
+    // le TMS lit tout, un administrateur règle les sauvegardes, et chacun ne peut que DEMANDER une opération :
+    // sauvegarde ou contrôle (tout compte), BACKUP (manager), purge ou restauration (administrateur, confirmation tapée).
+    match /stls_backup/{doc} {
+      allow read: if estCompte();
+      allow write: if doc == 'config' && estAdmin();
+    }
+    match /stls_backup_demandes/{id} {
+      allow read: if estCompte();
+      allow create: if estCompte()
+        && request.resource.data.statut == 'en_attente'
+        && request.resource.data.parUid == request.auth.uid
+        && (request.resource.data.type in ['quotidienne', 'controle', 'liste']
+            || (request.resource.data.type == 'backup' && estManager())
+            || (request.resource.data.type == 'purge' && estAdmin() && request.resource.data.confirmation == 'PURGER')
+            || (request.resource.data.type == 'restauration' && estAdmin() && request.resource.data.confirmation == 'RESTAURER'));
+      allow update, delete: if false;
+    }
+    match /stls_backup_journal/{id} {
+      allow read: if estCompte();
+      allow write: if false;
+    }
+
+    // ================= Devis public =================
+    match /stls_devis_public/{agence} {
+      allow read: if true;
+      allow write: if estCompte();
+    }
+    match /stls_devis_soumissions/{numero} {
+      allow create: if true;
+      allow read, update, delete: if estCompte();
+    }
+
+    // ================= Fiche de livraison en ligne =================
+    // Interrupteur de l'agence : lisible par le formulaire public, modifiable par un administrateur seulement.
+    match /stls_fiches_public/{agence} {
+      allow read: if true;
+      allow write: if estAdmin();
+    }
+    // Lien personnalise d'un client de STLS : lisible par le formulaire public (logo, nom, activation),
+    // modifiable par un administrateur seulement. Identifiant : <code agence>_<code client>.
+    match /stls_fiches_clients/{id} {
+      allow read: if true;
+      allow write: if estAdmin();
+    }
+    // Depot ouvert au public mais strictement controle ; lecture et traitement reserves aux comptes.
+    match /stls_fiches_soumissions/{numero} {
+      // v29 : une fiche du modele Depot (modeleBase 'depot') passe par ficheDepotValide ; toutes les autres, exactement comme avant, par ficheValide.
+      allow create: if (request.resource.data.get('modeleBase', '') == 'depot' && ficheDepotValide(request.resource.data, numero))
+                    || (request.resource.data.get('modeleBase', '') != 'depot' && ficheValide(request.resource.data, numero));
+      allow read, update, delete: if estCompte();
+    }
+
+    // ================= Suivi clients (fiches commerciales) =================
+    // Fiches de suivi des projets clients (cuisine, salle de bain...) : visibles et modifiables par tout compte du TMS ;
+    // la suppression d'une fiche est reservee a un administrateur.
+    match /fichesSuivi/{ficheId} {
+      allow read, create, update: if estCompte();
+      allow delete: if estAdmin();
+    }
+    // Parametres de l'application de suivi clients (document unique 'config').
+    match /fichesSuiviParams/{docId} {
+      allow read, write: if estCompte();
+    }
+    // Catalogue produits du suivi clients (une référence par document). Données internes : prix d'achat et marges.
+    match /fichesSuiviCatalogue/{articleId} {
+      allow read, write: if estCompte();
+    }
+    // Factures fournisseurs et clients du suivi clients (montants, échéances, règlements, lien vers le document dans Storage).
+    match /fichesSuiviFactures/{factureId} {
+      allow read, create, update: if estCompte();
+      allow delete: if estAdmin();
+    }
+    // ================= Frais de route (carburant, AdBlue, peages, export EBP) =================
+    // Tickets : visibles et modifiables par tout compte du TMS ; suppression reservee a un administrateur.
+    match /fraisRouteTickets/{ticketId} {
+      allow read, create, update: if estCompte();
+      allow delete: if estAdmin();
+    }
+    // Parametres (compteur de numero de piece EBP, liste des vehicules) : document unique 'config'.
+    match /fraisRouteParams/{docId} {
+      allow read, write: if estCompte();
+    }
+  }
+}

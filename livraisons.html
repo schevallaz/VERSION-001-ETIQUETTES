@@ -661,7 +661,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0108';
+var APP_VERSION = '2026.0109';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -1293,6 +1293,64 @@ document.addEventListener('click', async function(ev){
   renderBLRetour(n);
   banner('Marchandise de retour du BL '+n+' enregistrée');
 });
+// ================= Suivi de livraison du client final (lien WhatsApp / SMS) =================
+// Fiche publique stls_suivi/<id> (id aléatoire, non devinable) : étape, ville, adresse, rendez-vous ; l'appli du chauffeur
+// met à jour l'étape et la position du camion. Aucune donnée du chauffeur ni lien livreur n'y figure.
+var SUIVI_URL = 'https://schevallaz.github.io/VERSION-001-ETIQUETTES/suivi/?s=';
+function suiviCol(){ return fsReady() ? db.collection('stls_suivi') : null; }
+function suiviIdAleatoire(){ var c = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789', a = crypto.getRandomValues(new Uint8Array(22)); return Array.prototype.map.call(a, function(x){ return c[x % c.length]; }).join(''); }
+function suiviDonnees(b){
+  var adr = b.contremarqueAdresse || {}, r = b.rdv || {}, ag = frAgence();
+  return { numero: b.numero, adresse: { adresse1: adr.adresse1 || '', cp: adr.cp || '', ville: adr.ville || '' },
+    rdv: { date: r.date || '', debut: r.creneauDebut || '', fin: r.creneauFin || '' },
+    agenceNom: ag.name || state.agencyName || 'STLS', agenceTel: ag.tel || ag.telephone || ag.tel1 || '' };
+}
+async function suiviAssurer(b){
+  var col = suiviCol(); if(!col) throw new Error('hors connexion');
+  var id = b.suiviClient && b.suiviClient.id, d = suiviDonnees(b);
+  if(id){ await col.doc(id).set(d, { merge: true }); return id; }   // rendez-vous ou adresse rafraîchis
+  id = suiviIdAleatoire();
+  await col.doc(id).set(Object.assign(d, { etape: d.rdv.date ? 'rdv' : 'commande', avant: 0, total: 0, eta: '', majLe: new Date().toISOString(), creeLe: new Date().toISOString(), creePar: currentIdentity() || '' }));
+  await saveBonPatch(b.numero, { suiviClient: { id: id, creeLe: new Date().toISOString() } });
+  // tournée déjà envoyée au chauffeur : son appli reçoit l'identifiant pour tenir le suivi à jour
+  var iid = (b.affectation && b.affectation.instanceId) || b.tourneeInstanceId, inst = iid && (state.instances || []).find(function(i){ return i.id === iid; });
+  if(inst && inst.lienActif){ try{ await db.collection('stls_livreur').doc(inst.lienActif).collection('bl').doc(b.numero).set({ suiviId: id }, { merge: true }); }catch(e){ console.warn('suivi client : lien livreur', e); } }
+  return id;
+}
+function suiviTelInternational(t){ var n = String(t||'').replace(/[^\d+]/g, ''); if(/^0[1-9]\d{8}$/.test(n)) return '33'+n.slice(1); if(/^\+\d{8,15}$/.test(n)) return n.slice(1); if(/^00\d{8,15}$/.test(n)) return n.slice(2); return ''; }
+function suiviMessage(b, url){
+  var r = b.rdv || {}, ag = frAgence().name || state.agencyName || 'STLS';
+  return 'Bonjour, '+ag+' : suivez votre livraison'+(r.date ? ' du '+fmtDate(r.date)+(r.creneauDebut ? ' ('+r.creneauDebut+(r.creneauFin ? '–'+r.creneauFin : '')+')' : '') : '')+' en direct : '+url;
+}
+function suiviClientHtml(numero){
+  var b = state.bons.find(function(x){ return x.numero === numero; }); if(!b) return '';
+  var adr = b.contremarqueAdresse || {}, tels = [adr.tel1, adr.tel2].filter(function(t){ return suiviTelInternational(t); });
+  var h = '<div style="margin-top:14px;padding:10px 12px;border:1px solid var(--line-strong);border-radius:10px;background:#f4faf7;"><div style="font-weight:800;">📲 Suivi de livraison pour le client</div>'+
+    '<div class="hint" style="margin:2px 0 6px;">Un lien que la contremarque ouvre sur son téléphone : rendez-vous, chargement, camion en route avec le nombre de livraisons avant la sienne, livré.</div>';
+  h += '<div class="kpi-pills" style="display:flex;flex-wrap:wrap;gap:8px;">'+
+    (tels.length ? tels.map(function(t){ return '<button type="button" class="tour-chip" data-suivi-cl="wa" data-numero="'+escapeHtml(numero)+'" data-tel="'+escapeHtml(t)+'">🟢 WhatsApp '+escapeHtml(t)+'</button><button type="button" class="tour-chip" data-suivi-cl="sms" data-numero="'+escapeHtml(numero)+'" data-tel="'+escapeHtml(t)+'">💬 SMS '+escapeHtml(t)+'</button>'; }).join('') : '<span class="hint" style="margin:0;">Pas de téléphone mobile valide sur le BL : copie le lien.</span>')+
+    '<button type="button" class="tour-chip" data-suivi-cl="copier" data-numero="'+escapeHtml(numero)+'">🔗 Copier le lien</button>'+
+    '<button type="button" class="tour-chip" data-suivi-cl="voir" data-numero="'+escapeHtml(numero)+'">👁 Voir la page</button></div>';
+  if(b.suiviClient && b.suiviClient.id) h += '<div class="hint" style="margin:6px 0 0;font-size:11.5px;">Lien créé le '+escapeHtml(fmtDateHeure(b.suiviClient.creeLe))+(b.suiviClient.envoyeLe ? ' · dernier envoi '+escapeHtml(fmtDateHeure(b.suiviClient.envoyeLe))+' ('+escapeHtml(b.suiviClient.envoyeVia||'')+')' : '')+'</div>';
+  return h+'</div>';
+}
+document.addEventListener('click', async function(ev){
+  var bt = ev.target.closest && ev.target.closest('[data-suivi-cl]'); if(!bt) return;
+  var act = bt.getAttribute('data-suivi-cl'), n = bt.getAttribute('data-numero'), b = state.bons.find(function(x){ return x.numero === n; }); if(!b) return;
+  // la fenêtre est ouverte tout de suite (dans le clic), puis dirigée vers le lien une fois la fiche créée
+  var fen = (act === 'wa' || act === 'voir') ? window.open('', '_blank') : null;
+  try{
+    var id = await suiviAssurer(b), url = SUIVI_URL+id, msg = suiviMessage(b, url);
+    if(act === 'voir'){ if(fen) fen.location = url; else window.open(url, '_blank'); }
+    else if(act === 'copier'){ try{ await navigator.clipboard.writeText(msg); banner('Message et lien copiés'); }catch(e){ prompt('Copie ce message :', msg); } }
+    else if(act === 'wa'){ var w = 'https://wa.me/'+suiviTelInternational(bt.getAttribute('data-tel'))+'?text='+encodeURIComponent(msg); if(fen) fen.location = w; else window.open(w, '_blank'); }
+    else if(act === 'sms'){ location.href = 'sms:+'+suiviTelInternational(bt.getAttribute('data-tel'))+'?&body='+encodeURIComponent(msg); }
+    if(act === 'wa' || act === 'sms' || act === 'copier'){
+      await saveBonPatch(n, { suiviClient: Object.assign({}, (state.bons.find(function(x){ return x.numero === n; }) || {}).suiviClient || { id: id }, { envoyeLe: new Date().toISOString(), envoyeVia: { wa: 'WhatsApp', sms: 'SMS', copier: 'lien copié' }[act], envoyePar: currentIdentity() || '' }) });
+    }
+    var box = document.getElementById('bl-suivicl-'+n); if(box) box.innerHTML = suiviClientHtml(n);
+  }catch(e){ if(fen) fen.close(); console.error('suivi client', e); banner('⚠ Lien de suivi impossible ('+((e && e.code) || e.message || 'erreur')+')'); }
+});
 function renderBLManagePanel(numero, boxId){
   var box = document.getElementById(boxId);
   var b = state.bons.find(function(x){ return x.numero===numero; });
@@ -1357,6 +1415,7 @@ function renderBLManagePanel(numero, boxId){
 
   html += '<div id="bl-fact-'+numero+'"></div>';
   html += '<div id="bl-retour-'+numero+'"></div>';
+  html += '<div id="bl-suivicl-'+numero+'">'+suiviClientHtml(numero)+'</div>';
   html += '<div id="bl-actions-'+numero+'" style="margin-top:14px;"></div>';
 
   box.innerHTML = html;
@@ -5969,6 +6028,7 @@ function snapshotLivreur(inst, version, modifications){
         // port retour : article à reprendre ; client « commande incomplète bloquante » : départ bloqué si des colis manquent (dérogation par code)
         portRetour: (b.facturation && b.facturation.mode === 'port_retour') ? { article: b.facturation.articleRepris || '' } : null,
         retour: { reprise: blAReprise(b) ? retourCible(b, 'reprise') : null, echec: retourCible(b, 'echec'), magasin: retourMagasinOrigine(b) },
+        suiviId: (b.suiviClient && b.suiviClient.id) || '',
         incompleteBloquante: !!((factClientDuBL(b) || {}).incompleteBloquante),
         cr: (function(){ var c = crDuBL(b); return c ? { montant: c.montant > 0 ? c.montant : null, aVerifier: !(c.montant > 0), modes: c.modes || [], ordreLibelle: c.ordreLibelle || '', texte: c.texte || '' } : null; })() };
     })

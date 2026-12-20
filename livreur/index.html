@@ -319,7 +319,46 @@ function blHtml(b){
     '<div class="detail">'+d+'</div></div>';
 }
 function cleEcran(){ return 'stls_livreur_ecran_'+token; }
+// ---------- suivi de livraison du client final : fiche publique stls_suivi/<id> tenue à jour par l'appli ----------
+// étape : rdv → chargement → en_route (livraisons restantes avant la sienne, heure prévue) → sur_place → livre | reporte
+var suiviEnvoye = {}, suiviMinuteur = null;
+function suiviEtatClient(b){
+  var n = b.numero, et = etatBL(n);
+  if(et === 'livre') return { etape: 'livre', avant: 0, total: 0, eta: '' };
+  if(et === 'echec') return { etape: 'reporte', avant: 0, total: 0, eta: '' };
+  if(bonEvents(n).some(function(e){ return e.type === 'arrivee_client'; })) return { etape: 'sur_place', avant: 0, total: 0, eta: '' };
+  if(!dernierEv('tournee_demarree_livreur') && !tourneeDemarree()) return { etape: 'rdv', avant: 0, total: 0, eta: '' };
+  var etapes = S.tournee.etapes || [], i = etapes.findIndex(function(e){ return e.type === 'livraison' && e.bl === n; });
+  var avantL, totalL, chargeOk, eta = '';
+  if(i >= 0){
+    var prec = etapes.slice(0, i);
+    totalL = prec.filter(function(e){ return e.type === 'livraison'; }).length;
+    avantL = prec.filter(function(e){ return e.type === 'livraison' && !etapeFaite(e); }).length;
+    chargeOk = !prec.some(function(e){ return (e.type === 'chargement' || (e.type === 'agence' && e.role === 'depart' && e.lieuKey)) && !etapeFaite(e) && !prec.slice(prec.indexOf(e)+1).some(function(x){ return x.type === 'livraison' && etapeFaite(x); }); });
+    eta = etapes[i].heure || '';
+  } else {
+    var k = S.bls.indexOf(b); totalL = Math.max(0, k); avantL = S.bls.slice(0, Math.max(0, k)).filter(function(x){ var e2 = etatBL(x.numero); return e2 !== 'livre' && e2 !== 'echec'; }).length;
+    chargeOk = !(S.tournee.enlevements || []).some(function(l){ return etatLieu(l.lieuKey) === 'a_faire'; });
+  }
+  if(!chargeOk) return { etape: 'chargement', avant: avantL, total: totalL, eta: '' };
+  return { etape: 'en_route', avant: avantL, total: totalL, eta: /^\d{1,2}:\d{2}$/.test(eta) ? eta : '' };
+}
+function suiviClientsMaj(){
+  if(DEMO || !db || !S.bls) return;
+  clearTimeout(suiviMinuteur);
+  suiviMinuteur = setTimeout(function(){
+    S.bls.forEach(function(b){
+      if(!b.suiviId || !/^[A-Za-z0-9]{16,40}$/.test(b.suiviId)) return;
+      var e = suiviEtatClient(b), cle = JSON.stringify(e);
+      if(suiviEnvoye[b.suiviId] === cle) return;
+      suiviEnvoye[b.suiviId] = cle;
+      db.collection('stls_suivi').doc(b.suiviId).update({ etape: e.etape, avant: e.avant|0, total: e.total|0, eta: e.eta, majLe: new Date().toISOString() })
+        .catch(function(err){ delete suiviEnvoye[b.suiviId]; console.warn('suivi client', b.numero, err && err.code); });
+    });
+  }, 800);
+}
 function render(){
+  suiviClientsMaj();
   var t = S.tournee, lieux = t.enlevements || [];
   if(!tourneeDemarree()){
     if(!lieux.length){ ls(cleDemarree(), '1'); ls(cleEcran(), 'livraisons'); renderEcranLivraisons(); return; }
