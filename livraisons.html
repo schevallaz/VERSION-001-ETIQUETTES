@@ -661,7 +661,7 @@ var instancesColRef = null;   // tournées planifiées (instances : tournée typ
 var blColRef = null;
 var tourneesColRef = null;
 
-var APP_VERSION = '2026.0105';
+var APP_VERSION = '2026.0106';
 document.getElementById('appVersion').textContent = 'Version '+APP_VERSION;
 
 var state = {
@@ -6467,6 +6467,7 @@ EVT_LABELS_PDF.marchandise_abimee = 'Marchandise abîmée signalée à l\'enlèv
 EVT_LABELS_PDF.colis_manquants = 'Colis manquants signalés à l\'enlèvement'; EVT_LABELS_PDF.tournee_demarree_livreur = 'Tournée démarrée par le livreur';
 // chargement au dépôt : photo sur le quai puis dans le camion, par position de chargement
 EVT_LABELS.photo_camion_retour = '📷 Ramasse : photo dans le camion (arrivée au dépôt)'; EVT_LABELS_PDF.photo_camion_retour = 'Ramasse : photo dans le camion à l\'arrivée au dépôt';
+EVT_LABELS.depose_reprise = '♻️ Reprise déposée (benne / magasin d\'origine)'; EVT_LABELS_PDF.depose_reprise = 'Reprise déposée à sa destination (benne ou magasin d\'origine)';
 EVT_LABELS.photo_quai_retour_bl = '📷 Retour dépôt : marchandise déposée à quai'; EVT_LABELS_PDF.photo_quai_retour_bl = 'Retour au dépôt : photo de la marchandise déposée à quai';
 EVT_LABELS.photo_quai_retour = '📷 Ramasse : photo sur le quai (déposée au dépôt)'; EVT_LABELS_PDF.photo_quai_retour = 'Ramasse : photo sur le quai du dépôt';
 EVT_LABELS.ticket_frais = '🧾 Ticket de frais (péage / gasoil)'; EVT_LABELS_PDF.ticket_frais = 'Ticket de frais';
@@ -7403,7 +7404,7 @@ function lapCalculerTarif(g, e){
 // ctx : { bls:{ numero → { poids, volume, lieux:['collecte_C…'|'depot'], creneau:[debMin, finMin]|null } },
 //         collectes:{ numero → { poids, retour:bool } }, capaKg, capaM3 }
 function frNum(v){ var n = parseFloat(String(v===undefined||v===null ? '' : v).replace(',', '.')); return isNaN(n) ? 0 : n; }
-function frCle(e){ return e.type==='pause' ? 'P:'+e.id : e.type==='livraison' ? 'L:'+e.bl : (e.type==='chargement' ? 'C:'+e.collecte : 'A:'+(e.role||'passage')+':'+(e.id||'')); }
+function frCle(e){ return e.type==='pause' ? 'P:'+e.id : e.type==='livraison' ? 'L:'+e.bl : e.type==='depose' ? 'D:'+e.bl : (e.type==='chargement' ? 'C:'+e.collecte : 'A:'+(e.role||'passage')+':'+(e.id||'')); }
 // simulation : charge du véhicule après chaque étape + anomalies
 function frSimuler(etapes, ctx){
   var res = [], alertes = [], kg = 0, m3 = 0, aBord = {}, chargees = {}, livrees = {};
@@ -7436,6 +7437,8 @@ function frSimuler(etapes, ctx){
         if(livrees[e.bl]) info.erreurs.push('BL présent deux fois');
         livrees[e.bl] = true; kg -= b.poids; m3 -= b.volume;
       }
+    } else if(e.type==='depose'){   // dépose d'une reprise (benne, magasin d'origine) : la reprise est faite à la livraison du BL
+      if(!livrees[e.bl]) info.erreurs.push('dépose avant la livraison du BL '+e.bl+' (reprise pas encore à bord)');
     }
     if(kg < 0.0001) kg = Math.max(0, kg);
     if(m3 < 0.0001) m3 = Math.max(0, m3);
@@ -7567,16 +7570,19 @@ function frContexte(inst){
   });
   return ctx;
 }
+// dépose des reprises (E2) : une étape par BL dont la reprise va à une benne ou au magasin d'origine
+function frDeposeDe(b){ if(!b || !blAReprise(b)) return null; var o = retourCible(b, 'reprise'); return (o.dest === 'benne' || o.dest === 'magasin') ? o : null; }
+function frDeposes(bons){ return bons.filter(frDeposeDe).map(function(b){ return { type:'depose', bl:b.numero }; }); }
 // étapes obligatoires de la tournée : ses BL et les chargements qui les alimentent
 function frObligatoires(inst){
   var bons = bonsDeInstance(inst), L = bons.map(function(b){ return { type:'livraison', bl:b.numero }; }), C = {};
   bons.forEach(function(b){ frLieuxBL(b).forEach(function(l){ if(l!=='depot') C[l.replace('collecte_','')] = true; }); });
-  return { livraisons:L, chargements:Object.keys(C).map(function(c){ return { type:'chargement', collecte:c }; }) };
+  return { livraisons:L, chargements:Object.keys(C).map(function(c){ return { type:'chargement', collecte:c }; }), deposes:frDeposes(bons) };
 }
 // feuille enregistrée, complétée de ce qui manque (BL ajoutés depuis) et débarrassée de ce qui n'existe plus
 function frEtapesDe(inst){
   var ob = frObligatoires(inst), fr = inst.feuilleRoute, etapes, pool = [];
-  var cles = {}; ob.livraisons.concat(ob.chargements).forEach(function(e){ cles[frCle(e)] = e; });
+  var cles = {}; ob.livraisons.concat(ob.chargements, ob.deposes).forEach(function(e){ cles[frCle(e)] = e; });
   if(fr && Array.isArray(fr.etapes) && fr.etapes.length){
     etapes = fr.etapes.filter(function(e){
       if(e.type==='agence') return e.role==='passage';
@@ -7593,7 +7599,7 @@ function frEtapesDe(inst){
       var da = hhmmToMin((a.rdv||{}).creneauDebut), db2 = hhmmToMin((b.rdv||{}).creneauDebut);
       if(da===null && db2!==null) return 1; if(db2===null && da!==null) return -1; return (da||0)-(db2||0) || a.numero.localeCompare(b.numero);
     });
-    etapes = ob.chargements.concat(ordreRdv.map(function(b){ return { type:'livraison', bl:b.numero }; }));
+    etapes = ob.chargements.concat(ordreRdv.map(function(b){ return { type:'livraison', bl:b.numero }; }), ob.deposes);   // déposes : en fin de tournée, avant le retour
   }
   frRetoursDispo(inst).forEach(function(c){ var e = { type:'chargement', collecte:c.numero }; if(!etapes.concat(pool).some(function(x){ return frCle(x)===frCle(e); })) pool.push(e); });
   var n = 0; etapes.concat(pool).forEach(function(e){ if(e.type==='agence' && !e.id) e.id = 'p'+(++n)+Date.now().toString(36); });
@@ -7606,6 +7612,7 @@ function frAdresse(e){
   if(e.type==='pause') return {};
   if(e.type==='agence'){ var a = frAgence(); return { adresse1:a.adresse1||'', cp:a.cp||'', ville:a.ville||'' }; }
   if(e.type==='chargement'){ var c = frCollecte(e.collecte); return c ? (c.sourceAdresse||{}) : {}; }
+  if(e.type==='depose'){ var od = frDeposeDe(frBon(e.bl)); return (od && od.adresse) || {}; }
   var b = frBon(e.bl); return b ? (b.contremarqueAdresse||{}) : {};
 }
 function frCleLieu(e){ var a = frAdresse(e); return [a.adresse1, a.cp, a.ville].filter(Boolean).join(' ').toLowerCase(); }
@@ -7621,6 +7628,7 @@ async function frCoord(e){
 function frLibelle(e){
   if(e.type==='pause') return '☕ Pause '+frNum(e.minutes)+' min';
   if(e.type==='agence') return e.role==='depart' ? '🏠 Départ agence' : (e.role==='retour' ? '🏠 Retour agence' : '🏠 Passage agence');
+  if(e.type==='depose'){ var od = frDeposeDe(frBon(e.bl)); return (od ? od.ic : '♻️')+' Dépose reprise '+escapeHtml(od ? od.nom : '')+' <span style="font-weight:400;color:var(--ink-soft);">(BL '+escapeHtml(e.bl)+')</span>'; }
   if(e.type==='chargement'){ var c = frCollecte(e.collecte); return '📦 Chargement '+(c ? c.sourceNom||'' : '')+' <span style="font-weight:400;color:var(--ink-soft);">('+escapeHtml(e.collecte)+(c && c.destination==='retour_depot' ? ' · retour dépôt' : '')+')</span>'; }
   var b = frBon(e.bl); return '🚚 BL '+escapeHtml(e.bl)+' — '+escapeHtml(b ? b.contremarque||'' : '');
 }
@@ -7628,6 +7636,7 @@ function frDetail(e){
   if(e.type==='pause') return 'Pause réglementaire, prise à la fin de l\'étape précédente';
   if(e.type==='agence'){ var a = frAgence(); return escapeHtml([a.name||state.agencyName||'', a.ville||''].filter(Boolean).join(' · ')); }
   var adr = frAdresse(e), lieu = escapeHtml([adr.cp, adr.ville].filter(Boolean).join(' '));
+  if(e.type==='depose'){ var bd = frBon(e.bl), od = frDeposeDe(bd), art = bd && bd.facturation && bd.facturation.articleRepris; return (lieu || '<span style="color:#c0392b;">adresse inconnue</span>')+' · '+escapeHtml(od ? od.lib : '')+(art ? ' · '+escapeHtml(art) : '')+' · ⏱ '+fmtMinutes(frSejour(e, FR && FR.params))+' sur place'; }
   if(e.type==='chargement'){
     var c = frCollecte(e.collecte), pour = bonsDeInstance(state.instances.find(function(i){ return i.id===FR.instId; })).filter(function(b){ return frLieuxBL(b).indexOf('collecte_'+e.collecte)>=0; });
     return lieu+(c && c.dateCollecte ? ' · enlèvement du '+escapeHtml(fmtDate(c.dateCollecte)) : '')+(pour.length ? ' · pour '+pour.map(function(b){ return 'BL '+escapeHtml(b.numero); }).join(', ') : (c ? ' · '+frNum(c.poidsEstime)+' kg' : ''));
@@ -7637,7 +7646,7 @@ function frDetail(e){
 }
 function frEtapeHtml(e, idx, sim, leg, eta, modif, dansPool){
   var s = sim || { erreurs:[], avertissements:[], charger:[], decharger:[] }, fixe = e.type==='agence' && e.role!=='passage';
-  var bord = s.erreurs.length ? '#c0392b' : (e.type==='chargement' ? '#e8792e' : (e.type==='agence' ? '#555' : 'var(--accent)'));
+  var bord = s.erreurs.length ? '#c0392b' : (e.type==='depose' ? '#7c3aed' : e.type==='chargement' ? '#e8792e' : (e.type==='agence' ? '#555' : 'var(--accent)'));
   var h = '<div class="fr-item" data-cle="'+escapeHtml(frCle(e))+'" style="display:flex;gap:8px;align-items:flex-start;border:1px solid var(--line-strong);border-left:4px solid '+bord+';border-radius:9px;padding:8px;margin:6px 0;background:#fff;">'+
     (modif && !fixe ? '<span class="fr-poignee" style="cursor:grab;font-size:18px;line-height:1;color:var(--ink-soft);touch-action:none;padding:2px 4px;">⠿</span>' : '')+
     (idx!==null ? '<span style="min-width:24px;height:24px;border-radius:12px;background:'+bord+';color:#fff;font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;">'+idx+'</span>' : '')+
@@ -7682,6 +7691,7 @@ function frSejour(e, p){
   if(e.type==='pause') return frNum(e.minutes);
   if(e.type==='livraison'){ var b = frBon(e.bl), t = b ? tempsBL(b).total : 0; return t > 0 ? t : frNum(p.minLivraison != null ? p.minLivraison : FR_PARAMS_DEFAUT.minLivraison); }
   if(e.type==='chargement') return frNum(p.minChargement != null ? p.minChargement : FR_PARAMS_DEFAUT.minChargement);
+  if(e.type==='depose') return 10;   // dépose d'une reprise
   return frNum(p.minAgence != null ? p.minAgence : FR_PARAMS_DEFAUT.minAgence);
 }
 // heures prévues d'une feuille de route enregistrée, recalculées avec les temps actuels des BL.
@@ -7769,7 +7779,7 @@ function frRecalculer(){ FR.route = null; FR.calcul = true; frRendre(); clearTim
 async function frItineraire(){
   if(!FR) return;
   var jeton = FR.jeton = (FR.jeton||0)+1, complet = frComplet(), pts = [], idx = [], sans = [];
-  for(var i=0;i<complet.length;i++){ var c = await frCoord(complet[i]); if(c){ pts.push(c); idx.push(i); } else if(complet[i].type!=='pause') sans.push(complet[i].type==='livraison' ? 'BL '+complet[i].bl : (complet[i].type==='chargement' ? complet[i].collecte : 'agence')); }
+  for(var i=0;i<complet.length;i++){ var c = await frCoord(complet[i]); if(c){ pts.push(c); idx.push(i); } else if(complet[i].type!=='pause') sans.push(complet[i].type==='livraison' ? 'BL '+complet[i].bl : (complet[i].type==='depose' ? 'dépose reprise BL '+complet[i].bl : (complet[i].type==='chargement' ? complet[i].collecte : 'agence'))); }
   if(!FR || FR.jeton!==jeton) return;
   FR.sansCoord = sans; FR.calcul = false;
   if(pts.length < 2){ FR.route = null; frRendre(); return; }
@@ -7791,7 +7801,7 @@ function frCarte(complet, sim){
   complet.forEach(function(e, i){
     var k = frCleLieu(e), c = e.type==='agence' ? (function(){ var ag = frAgence(); return typeof ag.lat==='number' ? { lat:ag.lat, lon:ag.lon } : FR.coords[k]; })() : FR.coords[k];
     if(!c) return;
-    var coul = sim.etapes[i].erreurs.length ? '#c0392b' : (e.type==='chargement' ? '#e8792e' : (e.type==='agence' ? '#333' : '#1f7a4d'));
+    var coul = sim.etapes[i].erreurs.length ? '#c0392b' : (e.type==='depose' ? '#7c3aed' : e.type==='chargement' ? '#e8792e' : (e.type==='agence' ? '#333' : '#1f7a4d'));
     var decal = vus[k] ? vus[k]++ : (vus[k] = 1, 0);   // étapes au même endroit : numéros côte à côte
     var ic = L.divIcon({ className:'', html:'<div style="transform:translate('+(decal*14)+'px,0);width:24px;height:24px;border-radius:12px;background:'+coul+';color:#fff;font:700 12px sans-serif;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4);">'+(e.type==='agence' ? (i===0 ? 'A' : (i===complet.length-1 ? 'R' : 'A')) : (i+1))+'</div>', iconSize:[24,24], iconAnchor:[12,12] });
     L.marker([c.lat, c.lon], { icon:ic }).addTo(map).bindPopup((i+1)+'. '+frLibelle(e)+'<br>'+frDetail(e));
@@ -7818,7 +7828,7 @@ async function frProposerOrdre(btn){
   btn.disabled = true; btn.textContent = 'Calcul…';
   try{
     var ob = frObligatoires(inst), retours = FR.etapes.filter(frRetourFacultatif).map(function(e){ return e.collecte; });
-    var etapes = [{ type:'agence', role:'depart' }].concat(ob.chargements, retours.map(function(c){ return { type:'chargement', collecte:c }; }), ob.livraisons);
+    var etapes = [{ type:'agence', role:'depart' }].concat(ob.chargements, retours.map(function(c){ return { type:'chargement', collecte:c }; }), ob.livraisons, ob.deposes);
     var pts = [], parCle = {}, ptIdx = function(e){ return parCle[e.type==='agence' ? 'agence' : frCle(e)]; };
     for(var i=0;i<etapes.length;i++){
       var c = await frCoord(etapes[i]); if(!c) throw new Error('adresse introuvable : '+(etapes[i].bl ? 'BL '+etapes[i].bl : etapes[i].collecte || 'agence'));
@@ -7829,7 +7839,7 @@ async function frProposerOrdre(btn){
     var ordre = frProposer(ob.livraisons.map(function(e){ return e.bl; }), retours, frContexte(inst), j.durations, ptIdx, 0);
     var n = 0; ordre.forEach(function(e){ if(e.type==='agence' && e.role==='passage') e.id = 'p'+(++n)+Date.now().toString(36); });
     var pausesAvant = []; FR.etapes.forEach(function(e, i){ if(e.type==='pause') pausesAvant.push({ e:e, i:i }); });
-    FR.etapes = ordre.slice(1, -1);
+    FR.etapes = ordre.slice(1, -1).concat(ob.deposes);   // déposes des reprises : en fin de tournée, à déplacer si besoin
     pausesAvant.forEach(function(x){ FR.etapes.splice(Math.min(x.i, FR.etapes.length), 0, x.e); });   // même rang qu'avant : à ajuster si besoin
     FR.pool = FR.pool.filter(function(e){ return e.type==='chargement' && frRetourFacultatif(e); });
     FR.modifie = true; frRecalculer();
@@ -7840,7 +7850,7 @@ async function frEnregistrer(btn){
   var inst = state.instances.find(function(i){ return i.id===FR.instId; }); if(!inst) return;
   var msg = document.getElementById('frMsg');
   var obligPool = FR.pool.filter(function(e){ return !frRetourFacultatif(e); });
-  if(obligPool.length){ msg.style.color = '#c0392b'; msg.textContent = 'Place d\'abord dans le panier : '+obligPool.map(function(e){ return e.type==='livraison' ? 'BL '+e.bl : 'chargement '+e.collecte; }).join(', '); return; }
+  if(obligPool.length){ msg.style.color = '#c0392b'; msg.textContent = 'Place d\'abord dans le panier : '+obligPool.map(function(e){ return e.type==='livraison' ? 'BL '+e.bl : (e.type==='depose' ? 'dépose reprise BL '+e.bl : 'chargement '+e.collecte); }).join(', '); return; }
   var sim = frSimuler(frComplet(), frContexte(inst));
   if(sim.nbErreurs && !confirm('La feuille de route contient '+sim.nbErreurs+' alerte(s) (ordre ou charge). L\'enregistrer quand même ?')) return;
   btn.disabled = true;
@@ -7848,7 +7858,7 @@ async function frEnregistrer(btn){
   var retoursAvant = avant.filter(function(e){ return e.type==='chargement' && frRetourFacultatif(e); }).map(function(e){ return e.collecte; });
   var retoursApres = FR.etapes.filter(frRetourFacultatif).map(function(e){ return e.collecte; });
   inst.feuilleRoute = {
-    etapes:FR.etapes.map(function(e){ return e.type==='pause' ? { type:'pause', minutes:frNum(e.minutes), id:e.id } : e.type==='agence' ? { type:'agence', role:'passage', id:e.id } : (e.type==='chargement' ? { type:'chargement', collecte:e.collecte } : { type:'livraison', bl:e.bl }); }),
+    etapes:FR.etapes.map(function(e){ return e.type==='pause' ? { type:'pause', minutes:frNum(e.minutes), id:e.id } : e.type==='agence' ? { type:'agence', role:'passage', id:e.id } : (e.type==='chargement' ? { type:'chargement', collecte:e.collecte } : (e.type==='depose' ? { type:'depose', bl:e.bl } : { type:'livraison', bl:e.bl })); }),
     vehiculeId:FR.vehiculeId||'', params:FR.params, kmPrevus:FR.route ? FR.route.km : null, minutesRoute:FR.route ? Math.round(frRouteAjustee().min) : null, modeItineraire:FR.route ? FR.route.mode : null,
     nbAlertes:sim.nbErreurs, majLe:now, majPar:par,
     heures:(function(){ var c = frComplet(), hh = frHeures(inst, c, null), o = {}; c.forEach(function(e, i){ if(hh.etas[i]) o[frCle(e)] = hh.etas[i]; }); return o; })(),
@@ -7937,7 +7947,7 @@ function frOrdreBLs(inst, bons){
 function frEtapesLivreur(inst, bons, enlevements){
   if(!inst.feuilleRoute || !Array.isArray(inst.feuilleRoute.etapes) || !inst.feuilleRoute.etapes.length) return [];
   var dans = {}; bons.forEach(function(b){ dans[b.numero] = true; });
-  var etapes = inst.feuilleRoute.etapes.filter(function(e){ return e.type!=='livraison' || dans[e.bl]; });
+  var etapes = inst.feuilleRoute.etapes.filter(function(e){ return (e.type!=='livraison' && e.type!=='depose') || (dans[e.bl] && (e.type!=='depose' || frDeposeDe(frBon(e.bl)))); });
   var vus = {}; etapes.forEach(function(e){ vus[frCle(e)] = true; });
   bons.forEach(function(b){ if(!vus['L:'+b.numero]) etapes.push({ type:'livraison', bl:b.numero }); });   // BL ajouté depuis : en fin de tournée
   var complet = [{ type:'agence', role:'depart' }].concat(etapes, [{ type:'agence', role:'retour' }]);
@@ -7950,6 +7960,7 @@ function frEtapesLivreur(inst, bons, enlevements){
     if(e.type==='agence'){ o.role = e.role; o.nom = a.name||state.agencyName||''; o.adresse = { adresse1:a.adresse1||'', cp:a.cp||'', ville:a.ville||'' }; o.lat = typeof a.lat==='number' ? a.lat : null; o.lon = typeof a.lon==='number' ? a.lon : null; o.chargerBLs = s.charger; o.dechargerCollectes = s.decharger; o.lieuKey = s.charger.length ? 'depot' : ''; }
     else if(e.type==='chargement'){ o.collecte = e.collecte; o.lieuKey = 'collecte_'+e.collecte; }
     else if(e.type==='pause'){ o.minutes = frNum(e.minutes); }
+    else if(e.type==='depose'){ var od = frDeposeDe(frBon(e.bl)); o.bl = e.bl; if(od){ o.dest = od.dest; o.nom = od.nom; o.adresse = od.adresse; } }
     else o.bl = e.bl;
     var hp = heuresAct[frCle(e)]; if(hp) o.heure = hp;
     return o;
