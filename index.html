@@ -1268,6 +1268,7 @@
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="emailtemplates" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">✉️</div><div style="font-weight:700;color:var(--ink);">Modèles d'e-mail</div></button>
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="tournees" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🚚🛣️</div><div style="font-weight:700;color:var(--ink);">Tournées de livraisons</div></button>
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="livreurs" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🧑‍✈️</div><div style="font-weight:700;color:var(--ink);">Livreurs</div></button>
+        <button type="button" class="submodule-tile" data-prefix="parametres" data-key="envoyerdrive" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;"><div style="font-size:26px;">📲</div><div style="font-weight:700;margin-top:6px;">Envoyer STLS DRIVE</div></button>
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="apercuchauffeur" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">📱</div><div style="font-weight:700;color:var(--ink);">Aperçu appli chauffeur</div></button>
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="parcagence" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🚐</div><div style="font-weight:700;color:var(--ink);">Gestion du Parc Agence</div></button>
         <button type="button" class="submodule-tile" data-prefix="parametres" data-key="integrite" style="border:1px solid var(--line-strong);border-radius:12px;padding:16px;text-align:center;background:#fff;cursor:pointer;font-family:inherit;"><div style="font-size:28px;margin-bottom:6px;">🔍</div><div style="font-weight:700;color:var(--ink);">Contrôle Intégrité Stock</div></button>
@@ -1659,6 +1660,42 @@
       <div class="btn-row">
         <button class="btn accent" id="btnSaveEmailTemplates" style="width:100%;">Enregistrer les modèles</button>
       </div>
+    </div>
+    </div>
+    <div class="submodule-content" id="sub-parametres-envoyerdrive" style="display:none;" data-st="non">
+    <div class="card">
+      <h2>📲 Envoyer l'appli STLS DRIVE</h2>
+      <p class="hint" style="margin:0 0 12px;">Envoie au chauffeur le lien d'installation de STLS DRIVE, l'appli avec laquelle il ouvre ses tournées (QR code, code manuel ou lien). À faire une seule fois par téléphone.</p>
+      <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start;">
+        <div style="flex:1;min-width:260px;">
+          <div class="field"><label style="font-weight:700;font-size:13px;">Chauffeur</label>
+            <select id="drvEnvLivreur" style="width:100%;padding:10px 11px;border:1px solid var(--line-strong);border-radius:9px;font-size:15px;background:#fff;"></select></div>
+          <div class="field"><label style="font-weight:700;font-size:13px;">Téléphone</label>
+            <input type="tel" id="drvEnvTel" inputmode="tel" placeholder="06 12 34 56 78" style="width:100%;padding:10px 11px;border:1px solid var(--line-strong);border-radius:9px;font-size:15px;background:#fff;"></div>
+          <div class="field"><label style="font-weight:700;font-size:13px;">Message</label>
+            <textarea id="drvEnvMsg" rows="9" style="width:100%;padding:10px 11px;border:1px solid var(--line-strong);border-radius:9px;font-size:14px;background:#fff;font-family:inherit;"></textarea></div>
+          <div class="btn-row" style="gap:6px;flex-wrap:wrap;">
+            <a class="btn primary" id="drvEnvWa" target="_blank" rel="noopener" style="width:auto;text-decoration:none;text-align:center;">💬 WhatsApp</a>
+            <a class="btn ghost" id="drvEnvSms" style="width:auto;text-decoration:none;text-align:center;">✉️ SMS</a>
+            <button type="button" class="btn ghost" id="drvEnvCopier" style="width:auto;">📋 Copier le message</button>
+          </div>
+          <div id="drvEnvAvert" class="hint" style="margin-top:6px;color:var(--danger);display:none;"></div>
+        </div>
+        <div style="width:240px;text-align:center;">
+          <div style="font-weight:900;letter-spacing:.04em;color:#0f6b57;font-size:18px;">STLS <span style="color:#c0392b;">DRIVE</span></div>
+          <div id="drvEnvQr" style="display:flex;justify-content:center;margin:10px 0;min-height:200px;align-items:center;"></div>
+          <div class="hint" style="font-size:12px;">Le chauffeur est au dépôt ? Il scanne ce code avec l'appareil photo de son téléphone pour ouvrir l'appli.</div>
+          <div id="drvEnvUrl" style="font-size:11px;word-break:break-all;color:#666;margin-top:6px;"></div>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>ℹ️ Installer STLS DRIVE sur le téléphone</h2>
+      <div style="display:flex;gap:18px;flex-wrap:wrap;font-size:14px;line-height:1.5;">
+        <div style="flex:1;min-width:240px;"><strong>Android (Chrome)</strong><ol style="margin:6px 0 0;padding-left:20px;"><li>Ouvrir le lien reçu.</li><li>Menu ⋮ en haut à droite › « Ajouter à l'écran d'accueil » (ou « Installer l'application »).</li><li>Ouvrir STLS DRIVE depuis son icône et autoriser la caméra au premier scan.</li></ol></div>
+        <div style="flex:1;min-width:240px;"><strong>iPhone (Safari)</strong><ol style="margin:6px 0 0;padding-left:20px;"><li>Ouvrir le lien dans <b>Safari</b> (pas depuis l'aperçu WhatsApp : « Ouvrir dans Safari »).</li><li>Bouton Partager ⬆️ › « Sur l'écran d'accueil ».</li><li>Ouvrir STLS DRIVE depuis son icône et autoriser la caméra au premier scan.</li></ol></div>
+      </div>
+      <p class="hint" style="margin:10px 0 0;font-size:12px;">Ancienne icône « Ma tournée » sur le téléphone : la supprimer puis refaire l'ajout pour avoir le nom STLS DRIVE.</p>
     </div>
     </div>
     <div class="submodule-content" id="sub-parametres-apercuchauffeur" style="display:none;">
@@ -9872,6 +9909,41 @@ async function createBonLivraison(contremarque, selection, dateInfo, cmId){
 function newRefId(prefix){ return prefix+'_'+Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
 
 var livreurEditId = null;   // livreur en cours de modification
+// ================= Paramètres › STLS DRIVE › Envoyer l'appli =================
+function driveUrl(){ return new URL('livreur/index.html', location.href.split('#')[0]).href; }
+function driveTelIntl(t){ var d = String(t||'').replace(/[^\d+]/g, ''); if(!d) return ''; if(d.indexOf('+') === 0) return d.slice(1); if(d.indexOf('00') === 0) return d.slice(2); if(d.indexOf('0') === 0 && d.length === 10) return '33'+d.slice(1); return d; }
+function driveMessage(nom){
+  var url = driveUrl();
+  return 'Bonjour'+(nom ? ' '+nom.split(' ')[0] : '')+',\n\nVoici STLS DRIVE, l\'appli pour ouvrir tes tournées STLS :\n'+url+'\n\n'+
+    'À installer une seule fois :\n• Android (Chrome) : menu ⋮ › « Ajouter à l\'écran d\'accueil »\n• iPhone : ouvre le lien dans Safari, bouton Partager › « Sur l\'écran d\'accueil »\n\n'+
+    'Ensuite, chaque matin : ouvre STLS DRIVE et scanne le QR code de ta tournée, ou saisis le code donné par l\'exploitation.\n\nSTLS';
+}
+var driveEnv = { livreurId: '', msgModifie: false };
+function driveEnvoiRendre(){
+  var sel = document.getElementById('drvEnvLivreur'); if(!sel) return;
+  var arr = (state.base.livreurs || []).filter(function(l){ return l.actif !== false; }).sort(function(a,b){ return (a.nom||'').localeCompare(b.nom||'','fr'); });
+  sel.innerHTML = '<option value="">— Choisir un chauffeur (ou saisir un numéro) —</option>' + arr.map(function(l){ return '<option value="'+escapeHtml(l.id)+'"'+(l.id === driveEnv.livreurId ? ' selected' : '')+'>'+escapeHtml(l.nom||'')+(l.telephone ? ' — '+escapeHtml(l.telephone) : '')+'</option>'; }).join('');
+  var msg = document.getElementById('drvEnvMsg'), tel = document.getElementById('drvEnvTel');
+  if(!sel._drv){
+    sel._drv = true;
+    sel.addEventListener('change', function(){ driveEnv.livreurId = sel.value; var l = (state.base.livreurs||[]).find(function(x){ return x.id === sel.value; }); tel.value = l ? (l.telephone||'') : ''; if(!driveEnv.msgModifie) msg.value = driveMessage(l ? l.nom : ''); driveEnvoiLiens(); });
+    tel.addEventListener('input', driveEnvoiLiens);
+    msg.addEventListener('input', function(){ driveEnv.msgModifie = true; driveEnvoiLiens(); });
+    document.getElementById('drvEnvCopier').addEventListener('click', async function(){ try{ await navigator.clipboard.writeText(msg.value); banner('Message copié'); }catch(e){ msg.select(); document.execCommand('copy'); banner('Message copié'); } });
+    ['drvEnvWa','drvEnvSms'].forEach(function(id){ document.getElementById(id).addEventListener('click', function(ev){ if(!driveTelIntl(tel.value)){ ev.preventDefault(); var a = document.getElementById('drvEnvAvert'); a.textContent = 'Choisis un chauffeur ou saisis un numéro de téléphone.'; a.style.display = 'block'; } }); });
+  }
+  if(!msg.value) msg.value = driveMessage('');
+  document.getElementById('drvEnvUrl').textContent = driveUrl();
+  var q = document.getElementById('drvEnvQr');
+  if(!q.childNodes.length){ if(typeof QRCode !== 'undefined'){ new QRCode(q, { text: driveUrl(), width: 200, height: 200, correctLevel: QRCode.CorrectLevel.M }); } else q.textContent = 'QR code indisponible (connexion)'; }
+  driveEnvoiLiens();
+}
+function driveEnvoiLiens(){
+  var tel = driveTelIntl(document.getElementById('drvEnvTel').value), msg = document.getElementById('drvEnvMsg').value, telBrut = String(document.getElementById('drvEnvTel').value||'').replace(/[^\d+]/g,'');
+  document.getElementById('drvEnvWa').href = tel ? 'https://wa.me/'+tel+'?text='+encodeURIComponent(msg) : '#';
+  document.getElementById('drvEnvSms').href = tel ? 'sms:'+telBrut+'?&body='+encodeURIComponent(msg) : '#';
+  if(tel) document.getElementById('drvEnvAvert').style.display = 'none';
+}
 function renderLivreursList(){
   var el = document.getElementById('listLivreurs');
   var arr = state.base.livreurs || [];
@@ -14930,6 +15002,7 @@ function showSubmodule(prefix, key){
   if(prefix==='planning' && key==='emporte') majEmportesSansBL();
   if(prefix==='planning' && key==='fichesweb') majTuileFichesWeb(true);
   if(prefix==='parametres' && key==='apercuchauffeur') apercuChauffeurOuvrir(false);
+  if(prefix==='parametres' && key==='envoyerdrive') driveEnvoiRendre();
   if(prefix==='parametres' && key==='tournees') renderDemarrageParam();
   var grid = document.getElementById(prefix+'TileGrid');
   if(grid) grid.style.display = 'none';
@@ -15330,8 +15403,25 @@ function navPeutOuvrir(route){
   var cle = navCleCible(route);
   return !!(cle && nav.cibles[cle]);
 }
+// tuiles ajoutées par le code après la dernière publication : complétées à l'affichage, sans toucher à la version publiée
+function navCompleter(d){
+  if(!d) return d;
+  var ids = {}; d.tuiles.forEach(function(t){ ids[t.id] = t; });
+  if(ids.parametres && !ids.stlsdrive){
+    var pos = d.tuiles.length;
+    d.tuiles.push({ id: 'stlsdrive', title: 'STLS DRIVE', icon: '🚚', route_or_component: { type: 'conteneur' }, position: pos, roles: [], actif: true });
+    if(!ids['parametres.envoyerdrive']) d.tuiles.push({ id: 'parametres.envoyerdrive', title: 'Envoyer l\'appli', icon: '📲', route_or_component: { type: 'ecran', tab: 'parametres', sub: 'envoyerdrive' }, position: pos+1, roles: [], actif: true });
+    if(!ids['parametres.apercuchauffeur']) d.tuiles.push({ id: 'parametres.apercuchauffeur', title: 'Aperçu appli chauffeur', icon: '📱', route_or_component: { type: 'ecran', tab: 'parametres', sub: 'apercuchauffeur' }, position: pos+2, roles: [], actif: true });
+    var freres = d.liens.filter(function(l){ return l.parentId === 'parametres'; }).sort(function(a, b){ return String(a.position).localeCompare(String(b.position)); });
+    var apresRef = freres.filter(function(l){ return l.childId === 'referentiels'; })[0];
+    d.liens.push({ parentId: 'parametres', childId: 'stlsdrive', position: apresRef ? String(apresRef.position)+'m' : 'z0' });
+    d.liens = d.liens.filter(function(l){ return !(l.childId === 'parametres.apercuchauffeur' && l.parentId === 'referentiels'); });
+    d.liens.push({ parentId: 'stlsdrive', childId: 'parametres.envoyerdrive', position: 'a00' }, { parentId: 'stlsdrive', childId: 'parametres.apercuchauffeur', position: 'a01' });
+  }
+  return d;
+}
 function navAppliquer(donnees){
-  nav.donnees = donnees ? navNormaliser(donnees) : null;
+  nav.donnees = donnees ? navCompleter(navNormaliser(donnees)) : null;
   var erreurs = nav.donnees ? navValider(nav.donnees) : [];
   if(erreurs.length) console.warn('Navigation par tuiles : '+erreurs.length+' anomalie(s)', erreurs);
   nav.arbre = nav.donnees ? navArbreVisible(nav.donnees, navRole()) : [];
@@ -16032,7 +16122,7 @@ function migrerMenusVersTuiles(){
   var referentiels = T('referentiels', 'Référentiels', '🗃️', C);
   L(referentiels, [
     T('base', 'Fournisseurs, transporteurs, emplacements', '🏭', E('base')),
-    S('familles', 'Familles et produits', '🛏️'), S('marchandises', 'Marchandises de la fiche', '📦'), S('livreurs', 'Livreurs', '🧑‍✈️'), S('apercuchauffeur', 'Aperçu appli chauffeur', '📱'),
+    S('familles', 'Familles et produits', '🛏️'), S('marchandises', 'Marchandises de la fiche', '📦'), S('livreurs', 'Livreurs', '🧑‍✈️'),
     S('tournees', 'Tournées de livraisons', '🛣️'), S('destinations', 'Destinations de sortie', '🚪'), S('depots', 'Dépôts', '📦'), S('sieges', 'Sièges', '🏛️'),
     S('parcagence', 'Parc agence', '🚐'), S('advalorem', 'Tarif ad valorem', '％'), S('ordreprelevement', 'Ordre de prélèvement', '🧭'),
     S('etiquettestatuts', 'Étiquette des statuts', '🏷️'), S('emailtemplates', 'Modèles d\'e-mail', '✉️'), S('facturationsupp', 'Suppléments de facturation', '💶'), S('derogtypes', 'Types de dérogation', '🔓'), S('itineraires', 'Modes d\'itinéraire', '🧭'), S('prestatypes', 'Types de prestation de livraison', '🚚'), S('tempsliv', 'Temps de livraison', '⏱️'), S('echellepoids', 'Échelle de poids de la carte', '🎨'), S('nomapp', 'Nom de l\'application', '🏷️')
@@ -16043,8 +16133,10 @@ function migrerMenusVersTuiles(){
   L(reglementation, [S('cgv', 'Conditions générales de vente', '📜')]);
   var maintenance = T('maintenance', 'Maintenance', '🧰', C);
   L(maintenance, [S('sauvegardes', 'Sauvegardes', '💾'), S('corbeille', 'Corbeille', '🗑️'), S('journalsuppr', 'Journal des suppressions', '🗑'), S('nettoyagebl', 'Nettoyage des BL', '🧹'), S('integrite', 'Contrôle intégrité stock', '🔍'), S('transfert', 'Transfert entre appareils', '🔄')]);
+  var drive = T('stlsdrive', 'STLS DRIVE', '🚚', C);
+  L(drive, [S('envoyerdrive', 'Envoyer l\'appli', '📲'), S('apercuchauffeur', 'Aperçu appli chauffeur', '📱')]);
   var parametres = T('parametres', 'Paramètres', '⚙️', C, { roles: ['manager'] });
-  L(parametres, [referentiels, securite, maintenance, reglementation]);
+  L(parametres, [referentiels, drive, securite, maintenance, reglementation]);
 
   var sortie = T('sedeconnecter', 'Se déconnecter', '🚪', U('#deconnexion'), { roles: NAV_ROLES.slice() });
   L(NAV_RACINE, [depot, exploitation, economie, parametres, sortie]);
@@ -16661,7 +16753,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0204';
+var APP_VERSION = '2026.0205';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
