@@ -13241,6 +13241,137 @@ document.getElementById('planAlerte0kg').addEventListener('click', async functio
   banner('Poids enregistré : '+kg+' kg'); document.activeElement.blur && document.activeElement.blur(); renderPlanningList();
 });
 
+// ---------- Grouper les BL d'un même client sur le quai de chargement (Planning › BL en cours) ----------
+// Deux sortes de groupes proposés : même adresse de livraison (même contremarque ou même lieu) et même donneur d'ordre.
+// Le BL principal reprend les commandes des autres (articles transférés sous verrou) ; les BL absorbés passent « annulé »
+// avec la mention « fusionné dans le BL n° … » : ils restent consultables, hors tournées et hors facturation.
+var grpEtat = { ouvert: false, choix: {} };
+function grpSurQuai(b){
+  if(!b || BL_FINIS.indexOf(b.statut) >= 0 || b.tourneeId || b.statut === 'affecte_tournee' || b.type === 'emporte' || b.type === 'collecte') return false;
+  var ids = (b.commandeIds || []).filter(function(v, i, a){ return v && a.indexOf(v) === i; }); if(!ids.length) return false;
+  return ids.every(function(id){ var h = state.historyIndex.find(function(x){ return x.id === id; }); return h && h.exitedAt && /quai/i.test(h.zoneSortie || ''); });
+}
+function grpClientDe(b){
+  var cl = (b.commandes || []).map(function(c){ var h = state.historyIndex.find(function(x){ return x.id === c.id; }); return (h && h.client) || c.client || ''; }).filter(Boolean);
+  if(!cl.length) return '';
+  var n = trNorm(cl[0]); return cl.every(function(x){ return trNorm(x) === n; }) ? cl[0] : '';
+}
+function grpGroupes(){
+  var bls = blEnCoursListe().filter(grpSurQuai), par = {}, res = [];
+  bls.forEach(function(b){
+    var a = b.contremarqueAdresse || {}, ka = trNorm(a.adresse1)+'|'+String(a.cp || '').trim();
+    if(trNorm(a.adresse1) && a.cp){ (par['A:'+ka] = par['A:'+ka] || { type:'adresse', cle:'A:'+ka, titre:[a.adresse1, a.cp, a.ville].filter(Boolean).join(' '), bls:[] }).bls.push(b); }
+    var c = grpClientDe(b); if(c){ var kc = 'C:'+trNorm(c); (par[kc] = par[kc] || { type:'client', cle:kc, titre:c, bls:[] }).bls.push(b); }
+  });
+  Object.keys(par).forEach(function(k){ var g = par[k]; if(g.bls.length < 2) return;
+    if(g.type === 'client'){ var adr = {}; g.bls.forEach(function(b){ adr[trNorm((b.contremarqueAdresse||{}).adresse1)+'|'+(b.contremarqueAdresse||{}).cp] = 1; }); if(Object.keys(adr).length < 2) return; }   // même client ET même adresse : déjà proposé comme groupe « adresse »
+    g.bls.sort(function(x, y){ return String(x.createdAt || x.numero).localeCompare(String(y.createdAt || y.numero)); }); res.push(g); });
+  return res.sort(function(x, y){ return x.type === y.type ? x.titre.localeCompare(y.titre, 'fr') : (x.type === 'adresse' ? -1 : 1); });
+}
+function grpChoix(g){
+  var ch = grpEtat.choix[g.cle] = grpEtat.choix[g.cle] || { exclus:{}, principal:'', adr:'bl' };
+  if(!g.bls.some(function(b){ return b.numero === ch.principal; })) ch.principal = g.bls[0].numero;
+  return ch;
+}
+function grpClientFiche(nom){ var n = trNorm(nom); return (state.base.clients || []).find(function(c){ return trNorm(c.nom) === n || trNorm(c.nomEntreprise) === n; }) || null; }
+function grpPanneauHtml(){
+  var gs = grpGroupes(); if(!gs.length) return '';
+  return '<details id="grpPanneau" style="border:1.5px solid #2563eb;background:#f5f8ff;border-radius:12px;padding:10px 12px;margin-bottom:12px;"'+(grpEtat.ouvert ? ' open' : '')+'>'+
+    '<summary style="cursor:pointer;font-weight:800;color:#2563eb;">🔗 Grouper des BL sur le quai de chargement — '+gs.length+' groupement'+(gs.length > 1 ? 's' : '')+' possible'+(gs.length > 1 ? 's' : '')+'</summary>'+
+    '<div class="hint" style="margin:6px 0 8px;">BL non encore mis en tournée dont toute la marchandise est sortie sur le quai de chargement. Le BL principal reprend les commandes des BL cochés ; ceux-ci passent « annulé — fusionné dans le BL principal » (consultables, hors tournées et hors facturation).'+(state.isAdmin ? '' : ' <strong>Groupement réservé à un administrateur.</strong>')+'</div>'+
+    gs.map(function(g){
+      var ch = grpChoix(g), cf = g.type === 'client' ? grpClientFiche(g.titre) : null, cfAdr = cf && cf.adresse1 && cf.cp;
+      return '<div class="grp-g" data-cle="'+escapeHtml(g.cle)+'" style="border-top:1px solid #d6e0f5;padding:8px 0;">'+
+        '<div style="font-weight:700;">'+(g.type === 'adresse' ? '📍 Même adresse : ' : '🏢 Même donneur d\'ordre : ')+escapeHtml(g.titre)+' <span style="font-weight:400;color:var(--ink-soft);">('+g.bls.length+' BL)</span></div>'+
+        g.bls.map(function(b){ var a = b.contremarqueAdresse || {};
+          return '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;padding:3px 0;">'+
+            '<label style="display:flex;align-items:center;gap:5px;font-weight:400;margin:0;"><input type="checkbox" class="grp-in" data-num="'+escapeHtml(b.numero)+'"'+(ch.exclus[b.numero] ? '' : ' checked')+' style="width:17px;height:17px;"> <strong>BL '+escapeHtml(b.numero)+'</strong></label>'+
+            '<span>'+escapeHtml(b.contremarque || '—')+(g.type === 'client' ? ' · '+escapeHtml([a.adresse1, a.cp, a.ville].filter(Boolean).join(' ')) : '')+' · '+(b.commandes || []).length+' cde · '+(Math.round((b.poidsTotal || 0)*10)/10)+' kg · '+(b.nbColisTotal || 0)+' colis'+(b.estImperative && b.dateImperative ? ' · <span style="color:#c0392b;font-weight:700;">impérative '+escapeHtml(fmtDate(b.dateImperative))+'</span>' : '')+(b.rdv && b.rdv.date ? ' · RDV '+escapeHtml(fmtDate(b.rdv.date)) : '')+'</span>'+
+            '<label style="display:flex;align-items:center;gap:4px;font-weight:400;margin:0 0 0 auto;font-size:12.5px;"><input type="radio" name="grp-p-'+escapeHtml(g.cle)+'" class="grp-p" data-num="'+escapeHtml(b.numero)+'"'+(ch.principal === b.numero ? ' checked' : '')+'> BL principal</label></div>';
+        }).join('')+
+        (g.type === 'client' ? '<div style="font-size:12.5px;margin-top:4px;display:flex;gap:12px;flex-wrap:wrap;">Livrer à : '+
+          '<label style="font-weight:400;margin:0;"><input type="radio" name="grp-a-'+escapeHtml(g.cle)+'" class="grp-a" value="bl"'+(ch.adr !== 'client' ? ' checked' : '')+'> l\'adresse du BL principal</label>'+
+          (cfAdr ? '<label style="font-weight:400;margin:0;"><input type="radio" name="grp-a-'+escapeHtml(g.cle)+'" class="grp-a" value="client"'+(ch.adr === 'client' ? ' checked' : '')+'> l\'adresse du client : '+escapeHtml([cf.adresse1, cf.cp, cf.ville].filter(Boolean).join(' '))+'</label>' : '<span class="hint" style="margin:0;">(pas d\'adresse dans la fiche du client)</span>')+'</div>' : '')+
+        '<div style="margin-top:6px;"><button type="button" class="btn primary grp-go" style="width:auto;padding:6px 14px;font-size:13px;"'+(state.isAdmin ? '' : ' disabled')+'>🔗 Grouper les BL cochés dans le BL principal</button></div></div>';
+    }).join('')+'</details>';
+}
+async function grouperBL(nums, principal, adrClient){
+  if(!fsReady() || !blColRef) return { ok:false, motif:'Connexion indisponible' };
+  var lire = async function(n){ var s = await blColRef.doc(n).get(); return s.exists ? s.data() : null; };
+  var cible = await lire(principal); if(!cible) return { ok:false, motif:'BL principal '+principal+' introuvable' };
+  if(!grpSurQuai(cible)) return { ok:false, motif:'Le BL principal '+principal+' n\'est plus groupable (mis en tournée, livré, annulé ou marchandise plus sur le quai).' };
+  var par = currentIdentity(), le = new Date().toISOString(), faits = [], echecs = [];
+  if(adrClient){
+    cible.adresseAvantGroupement = { contremarque: cible.contremarque || '', contremarqueId: cible.contremarqueId || '', adresse: cible.contremarqueAdresse || {} };
+    cible.contremarque = adrClient.nom || cible.contremarque; cible.contremarqueId = '';
+    cible.contremarqueAdresse = { adresse1: adrClient.adresse1 || '', adresse2: adrClient.adresse2 || '', cp: adrClient.cp || '', ville: adrClient.ville || '', tel1: adrClient.tel1 || '', tel2: adrClient.tel2 || '' };
+  }
+  (cible.commandes || []).forEach(function(c){ if(!c.contremarque) c.contremarque = (cible.adresseAvantGroupement || {}).contremarque || cible.contremarque || ''; });
+  for(var i = 0; i < nums.length; i++){
+    var n = nums[i]; if(n === principal) continue;
+    var src = await lire(n);
+    if(!src || !grpSurQuai(src)){ echecs.push(n+' : plus groupable'); continue; }
+    // articles de ce BL, transférés sous verrou vers le BL principal
+    var sels = [];
+    for(var k = 0; k < (src.commandeIds || []).length; k++){
+      var cid = src.commandeIds[k]; if(sels.some(function(s){ return s.commandeId === cid; })) continue;
+      var rec = await getReceptionRecord(cid); if(!rec) continue;
+      var its = Object.keys((rec.data && rec.data.itemAffectation) || {}).filter(function(it){ var a = rec.data.itemAffectation[it]; return a && a.type === 'bl' && a.id === n; });
+      if(its.length) sels.push({ commandeId: cid, itemIds: its });
+    }
+    if(sels.length){
+      var tr = await transfererArticles(sels, { type:'bl', id:n }, { type:'bl', id:principal });
+      if(!tr.ok){ echecs.push(n+' : '+(tr.erreur || 'articles déjà pris ailleurs')); continue; }
+    }
+    (src.commandes || []).forEach(function(c){ var c2 = Object.assign({}, c, { contremarque: c.contremarque || src.contremarque || '', depuisBL: n }); cible.commandes = (cible.commandes || []).concat([c2]); });
+    cible.commandeIds = (cible.commandeIds || []).concat(src.commandeIds || []).filter(function(v, j, a){ return a.indexOf(v) === j; });
+    cible.poidsTotal = Math.round(((parseFloat(cible.poidsTotal) || 0) + (parseFloat(src.poidsTotal) || 0))*10)/10;
+    cible.nbColisTotal = (parseFloat(cible.nbColisTotal) || 0) + (parseFloat(src.nbColisTotal) || 0);
+    if(src.instructions) cible.instructions = [cible.instructions, 'BL '+n+' ('+(src.contremarque || '')+') : '+src.instructions].filter(Boolean).join(' | ');
+    cible.reprise = !!(cible.reprise || src.reprise); cible.montage = !!(cible.montage || src.montage);
+    if(src.estImperative && src.dateImperative && (!cible.estImperative || !cible.dateImperative || src.dateImperative < cible.dateImperative)){ cible.estImperative = true; cible.dateImperative = src.dateImperative; }
+    if(src.dateSouhaitee && (!cible.dateSouhaitee || src.dateSouhaitee < cible.dateSouhaitee)) cible.dateSouhaitee = src.dateSouhaitee;
+    if(!(src.validationExploitant && src.validationExploitant.valide)) cible.validationExploitant = { valide:false, par:'', le:'' };
+    cible.fusions = (cible.fusions || []).concat([{ bl:n, contremarque: src.contremarque || '', commandes:(src.commandeIds || []).length, le:le, par:par }]);
+    cible.dateLivraisonPrevue = (cible.estImperative && cible.dateImperative) || cible.dateSouhaitee || cible.dateImperative || '';
+    var avant = cible.statut;
+    cible.statut = controlerBL(cible).complet ? ((cible.validationExploitant || {}).valide ? (avant === 'valide_pour_tournee' ? avant : 'complet') : 'complet') : 'incomplet';
+    try{
+      var bt = db.batch();
+      bt.set(blColRef.doc(principal), cible);
+      bt.set(blColRef.doc(n), { statut:'annule', fusionneDans: principal, fusionneLe: le, fusionnePar: par, motifAnnulation: 'Fusionné dans le BL '+principal, statutAvantFusion: src.statut || '' }, { merge:true });
+      await bt.commit(); faits.push(n);
+    }catch(e){ console.error('groupement BL', e); echecs.push(n+' : enregistrement refusé ('+((e && e.code) || 'erreur')+') — ses articles sont déjà rattachés au BL '+principal); }
+  }
+  if(adrClient && !faits.length){ try{ await blColRef.doc(principal).set(cible); }catch(e){} }
+  return { ok: faits.length > 0, faits: faits, echecs: echecs };
+}
+document.addEventListener('change', function(ev){
+  var t = ev.target, g = t && t.closest && t.closest('#grpPanneau .grp-g'); if(!g) return;
+  var ch = grpEtat.choix[g.getAttribute('data-cle')]; if(!ch) return;
+  if(t.classList.contains('grp-in')) ch.exclus[t.getAttribute('data-num')] = !t.checked;
+  if(t.classList.contains('grp-p')){ ch.principal = t.getAttribute('data-num'); ch.exclus[ch.principal] = false; var cb = g.querySelector('.grp-in[data-num="'+ch.principal+'"]'); if(cb) cb.checked = true; }
+  if(t.classList.contains('grp-a')) ch.adr = t.value;
+});
+document.addEventListener('toggle', function(ev){ if(ev.target && ev.target.id === 'grpPanneau') grpEtat.ouvert = ev.target.open; }, true);
+document.addEventListener('click', async function(ev){
+  var b = ev.target && ev.target.closest && ev.target.closest('#grpPanneau .grp-go'); if(!b) return;
+  if(!state.isAdmin){ banner('Groupement de BL réservé à un administrateur'); return; }
+  var gEl = b.closest('.grp-g'), cle = gEl.getAttribute('data-cle'), g = grpGroupes().find(function(x){ return x.cle === cle; });
+  if(!g){ banner('Ce groupement n\'est plus possible : la liste a changé'); renderBLEnCours(); return; }
+  var ch = grpChoix(g), nums = g.bls.map(function(x){ return x.numero; }).filter(function(n){ return !ch.exclus[n] || n === ch.principal; });
+  if(nums.length < 2){ banner('Coche au moins deux BL'); return; }
+  var cf = g.type === 'client' && ch.adr === 'client' ? grpClientFiche(g.titre) : null;
+  var adrClient = cf ? { nom: cf.nom, adresse1: cf.adresse1, adresse2: cf.adresse2, cp: cf.cp, ville: cf.ville, tel1: cf.tel1, tel2: cf.tel2 } : null;
+  var autres = nums.filter(function(n){ return n !== ch.principal; });
+  if(!confirm('Grouper '+nums.length+' BL dans le BL '+ch.principal+' ?\n\n• Le BL '+ch.principal+' reprend les commandes des BL '+autres.join(', ')+'.\n• Ces BL passent « annulé — fusionné dans le BL '+ch.principal+' ».\n'+(adrClient ? '• Livraison à l\'adresse du client '+adrClient.nom+'.\n' : '• Livraison à l\'adresse du BL '+ch.principal+'.\n')+'• Vérifie ensuite la date, le RDV et la validation du BL groupé.')) return;
+  b.disabled = true;
+  var r = await grouperBL(nums, ch.principal, adrClient);
+  b.disabled = false;
+  if(r.ok){ delete grpEtat.choix[cle]; banner('BL '+ch.principal+' : '+r.faits.length+' BL regroupé(s)'+(r.echecs.length ? ' · ⚠ non groupés : '+r.echecs.join(' ; ') : '')); }
+  else banner('⚠ Groupement impossible : '+((r.echecs && r.echecs.join(' ; ')) || r.motif || 'erreur'));
+  renderBLEnCours();
+});
 // ---------- tuile « BL en cours » ----------
 var blEditNum = null;
 // ---------- Tournée EXPRESS : sélection de BL prêts au dépôt, envoyée à Gestion Livraisons ----------
@@ -13271,15 +13402,17 @@ function renderBLEnCours(){
   liste = liste.filter(function(b){ return !q || [b.numero, b.contremarque, b.tourneeId, (b.contremarqueAdresse||{}).ville].concat((b.commandes||[]).map(function(c){ return c.labelNumber; })).join(' ').toLowerCase().indexOf(q) >= 0; })
     .sort(function(a, b){ return String(a.dateSouhaitee||a.dateImperative||'9999').localeCompare(String(b.dateSouhaitee||b.dateImperative||'9999')) || String(a.numero).localeCompare(String(b.numero)); });
   if(!liste.length){ el.innerHTML = blExpressBarreHtml()+'<div class="empty">'+(q ? 'Aucun résultat' : 'Aucun BL en cours')+'</div>'; return; }
-  el.innerHTML = blExpressBarreHtml()+liste.map(function(b){ return blEditNum===b.numero ? blEditeurHtml(b) : blCarteHtml(b); }).join('');
+  var grpH = ''; try{ grpH = q ? '' : grpPanneauHtml(); }catch(e){ console.error('groupement BL', e); }
+  el.innerHTML = blExpressBarreHtml()+grpH+liste.map(function(b){ return blEditNum===b.numero ? blEditeurHtml(b) : blCarteHtml(b); }).join('');
 }
 function blCarteHtml(b){
+  var fus = (b.fusions||[]).length ? '<div class="sub" style="color:#2563eb;font-weight:600;">🔗 BL groupé : reprend '+(b.fusions||[]).map(function(f){ return 'BL '+escapeHtml(f.bl)+(f.contremarque ? ' ('+escapeHtml(f.contremarque)+')' : ''); }).join(', ')+'</div>' : '';
   var adr = b.contremarqueAdresse || {}, zero = !(b.poidsTotal > 0), d = b.dateImperative && b.estImperative ? b.dateImperative : b.dateSouhaitee;
   return '<div class="hist-item" data-bl="'+escapeHtml(b.numero)+'"'+(blExpress.actif && blExpress.sel[b.numero] ? ' style="border:2px solid #c0392b;"' : '')+'>'+blExpressCase(b)+
     '<div class="hd"><span class="nom" style="color:var(--accent);font-weight:700;">BL '+escapeHtml(b.numero)+' — '+escapeHtml(b.contremarque||'—')+'</span><span style="font-size:12.5px;font-weight:600;">'+escapeHtml(STATUT_BL_LIBELLE[b.statut]||b.statut||'')+'</span></div>'+
     '<div class="sub">'+escapeHtml([adr.adresse1, adr.cp, adr.ville].filter(Boolean).join(' ') || 'adresse à compléter')+(adr.tel1 ? ' · 📞 '+escapeHtml(adr.tel1) : '')+'</div>'+
-    '<div class="sub">'+(d ? 'Livraison '+(b.estImperative ? 'impérative' : 'souhaitée')+' le '+fmtDate(d) : '<span style="color:#9a6700;">date à fixer</span>')+(b.tourneeId ? ' · 🚛 '+escapeHtml(b.tourneeId) : '')+' · <strong'+(zero ? ' style="color:#c0392b;"' : '')+'>'+(Math.round((b.poidsTotal||0)*10)/10)+' kg</strong> · '+(b.nbColisTotal||0)+' colis</div>'+
-    (b.commandes||[]).map(function(c){ var h = state.historyIndex.find(function(x){ return x.id===c.id; }); return '<div class="sub">• <strong>'+escapeHtml(c.labelNumber||'')+'</strong> · '+escapeHtml(c.fournisseur||'—')+' · '+(Math.round((parseFloat(c.poids)||0)*10)/10)+' kg'+badgeZeroKg(h || { poids:c.poids })+'</div>'; }).join('')+
+    fus+'<div class="sub">'+(d ? 'Livraison '+(b.estImperative ? 'impérative' : 'souhaitée')+' le '+fmtDate(d) : '<span style="color:#9a6700;">date à fixer</span>')+(b.tourneeId ? ' · 🚛 '+escapeHtml(b.tourneeId) : '')+' · <strong'+(zero ? ' style="color:#c0392b;"' : '')+'>'+(Math.round((b.poidsTotal||0)*10)/10)+' kg</strong> · '+(b.nbColisTotal||0)+' colis</div>'+
+    (b.commandes||[]).map(function(c){ var h = state.historyIndex.find(function(x){ return x.id===c.id; }); return '<div class="sub">• <strong>'+escapeHtml(c.labelNumber||'')+'</strong>'+(c.contremarque && c.contremarque !== b.contremarque ? ' · 👤 '+escapeHtml(c.contremarque) : '')+' · '+escapeHtml(c.fournisseur||'—')+' · '+(Math.round((parseFloat(c.poids)||0)*10)/10)+' kg'+badgeZeroKg(h || { poids:c.poids })+'</div>'; }).join('')+
     (state.isAdmin ? '<div style="margin-top:6px;"><button class="btn ghost bl-edit" data-num="'+escapeHtml(b.numero)+'" style="width:auto;padding:5px 12px;font-size:13px;">✏️ Modifier</button></div>' : '<div class="hint" style="margin:4px 0 0;">Modification réservée aux administrateurs.</div>')+
   '</div>';
 }
@@ -16753,7 +16886,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0205';
+var APP_VERSION = '2026.0206';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
