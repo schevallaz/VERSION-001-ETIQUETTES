@@ -14460,10 +14460,10 @@ function rangerScanLoop(){
   var video = document.getElementById('rangerScanVideo');
   var canvas = document.getElementById('rangerScanCanvas');
   if(video.readyState === video.HAVE_ENOUGH_DATA && video.videoWidth){
-    var w = 420;
+    var w = Math.min(720, video.videoWidth);   // 720 px de large : petits QR des étiquettes lus d'un peu plus loin
     var h = Math.round(video.videoHeight * (w/video.videoWidth)) || 320;
     canvas.width = w; canvas.height = h;
-    var ctx = canvas.getContext('2d');
+    var ctx = canvas.getContext('2d', { willReadFrequently: true });
     ctx.drawImage(video, 0, 0, w, h);
     var imgData = ctx.getImageData(0,0,w,h);
     var code = null;
@@ -14478,26 +14478,39 @@ function rangerScanLoop(){
   }
   rangerScanRAF = requestAnimationFrame(rangerScanLoop);
 }
+// lecture d'un QR d'étiquette de commande : lien « …?r=R000123&item=… » (adresse de n'importe quel module, paramètres dans l'adresse ou après #),
+// ou numéro d'étiquette seul (R000123) ; renvoie { ln, item } ou null
+function lireQrEtiquette(text){
+  var t = String(text || '').trim(); if(!t) return null;
+  try{
+    var u = new URL(t), ln = u.searchParams.get('r'), it = u.searchParams.get('item');
+    if(!ln && u.hash){ var hp = new URLSearchParams(u.hash.replace(/^#\??/, '')); ln = hp.get('r'); it = it || hp.get('item'); }
+    if(ln) return { ln: ln, item: it };
+  }catch(e){}
+  var m = t.match(/[?&#]r=([A-Za-z0-9\-]+)/); if(m){ var mi = t.match(/[?&]item=([A-Za-z0-9\-]+)/); return { ln: m[1], item: mi ? mi[1] : null }; }
+  if(/^[A-Za-z]{0,4}\d{3,}[A-Za-z0-9\-]*$/.test(t) && state.historyIndex.some(function(h){ return (h.labelNumber || '').toUpperCase() === t.toUpperCase(); })) return { ln: t, item: null };
+  return null;
+}
+function qrLuCourt(text){ var t = String(text || '').replace(/\s+/g, ' ').trim(); return t.length > 70 ? t.slice(0, 70)+'…' : t; }
 function handleRangerScan(text){
+  var et = lireQrEtiquette(text);
   if(!rangerReceptionId || !rangerActiveItemId){
-    // étape 1 : on attend l'étiquette d'une commande (QR contenant ?r=...&item=...)
-    try{
-      var url = new URL(text);
-      var ln = url.searchParams.get('r');
-      var itemId = url.searchParams.get('item');
-      if(ln){ playBeep(); rangerLoadReception(ln, itemId); return; }
-    }catch(e){}
-    banner('QR non reconnu (pas une étiquette de commande)');
+    // étape 1 : on attend l'étiquette d'une commande
+    if(et){ playBeep(); rangerLoadReception(et.ln, et.item); return; }
+    banner('QR non reconnu (pas une étiquette de commande) — lu : « '+qrLuCourt(text)+' »');
   } else {
     // étape 2 : on attend l'étiquette d'un emplacement (QR "LOC|AA-01-01")
-    var m = text.match(/LOC\|([A-Za-z0-9]{2}-[A-Za-z0-9]{2}-[A-Za-z0-9]{2})/);
+    var m = String(text || '').match(/LOC\|([A-Za-z0-9]{2}-[A-Za-z0-9]{2}-[A-Za-z0-9]{2})/);
     if(m){
       playBeep();
       document.getElementById('rangerEmpInput').value = m[1].toUpperCase();
       document.getElementById('btnRangerSave').click();
       return;
     }
-    banner('QR non reconnu (pas une étiquette emplacement)');
+    // une autre étiquette de commande scannée à la place de l'emplacement : on passe à cette commande
+    if(et && !(rangerRecordCache && String(rangerRecordCache.data.labelNumber || '').toUpperCase() === String(et.ln).toUpperCase() && (!et.item || et.item === rangerActiveItemId))){ playBeep(); rangerLoadReception(et.ln, et.item); return; }
+    if(et) return;   // même étiquette relue : on attend l'emplacement, sans message
+    banner('QR non reconnu (pas une étiquette emplacement) — lu : « '+qrLuCourt(text)+' »');
   }
 }
 document.getElementById('btnRangerScanStart').addEventListener('click', function(){ rangerCameraCoupee = false; rangerCentrerCamera(); });
@@ -16886,7 +16899,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0206';
+var APP_VERSION = '2026.0207';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
