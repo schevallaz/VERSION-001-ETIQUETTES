@@ -4542,7 +4542,7 @@ function optionsRetenuesDe(p){ var out = []; OPTIONS_TARIF_CLIENT.forEach(functi
 function arreterStatutsBLBP(){ statutsUnsub.forEach(function(f){ try{ f(); }catch(e){} }); statutsUnsub = []; statutsWatchStarted = false; statutsBL = {}; blDetails = {}; bpDetails = {}; }
 function watchStatutsBLBP(){
   if(!fsReady() || statutsWatchStarted) return; statutsWatchStarted = true;
-  var rafraichir = function(){ clearTimeout(statutsMinuteur); statutsMinuteur = setTimeout(function(){ majBadgesStatut(); var c = document.getElementById('etatStatutsCard'); if(c && c.offsetParent) renderEtatStatuts(); renderDecisionsPreparation(); renderPlanningList(); }, 250); };
+  var rafraichir = function(){ clearTimeout(statutsMinuteur); statutsMinuteur = setTimeout(function(){ majBadgesStatut(); var c = document.getElementById('etatStatutsCard'); if(c && c.offsetParent) renderEtatStatuts(); renderDecisionsPreparation(); renderPlanningList(); var lc = document.getElementById('listContremarques'); if(lc && lc.offsetParent && !lc.contains(document.activeElement)) renderContremarquesList(); }, 250); };
   if(blColRef) statutsUnsub.push(blColRef.onSnapshot(function(sn){ var m = {}, det = {}; sn.forEach(function(d){ var b = d.data() || {}; m[b.numero || d.id] = b.statut || ''; det[b.numero || d.id] = b; }); statutsBL = m; blDetails = det; rafraichir(); }, function(e){ console.error('statuts BL', e); }));
   if(bpColRef) statutsUnsub.push(bpColRef.onSnapshot(function(sn){ var det = {}; sn.forEach(function(d){ var b = d.data() || {}; det[b.numero || d.id] = b; }); bpDetails = det; rafraichir(); }, function(e){ console.error('statuts BP', e); }));
 }
@@ -5568,22 +5568,102 @@ document.getElementById('btnCliAnnuler').addEventListener('click', function(){
 // ---------- Fiches Contremarque ----------
 var cmEditIdx = null;
 
+// ===== Fiches contremarque : statut en cours, 5 groupes, sélection pour suppression en masse (admin), copie =====
+// statut de la fiche = statut le moins avancé de ses commandes actives ; toutes annulées → 99 ; aucune commande → 05
+var CM_GROUPES = [
+  { n:1, cle:'web',     emoji:'🌐',  nom:'Web',              st:[5, 8] },
+  { n:2, cle:'depot',   emoji:'🏭',  nom:'Dépôt',            st:[10, 15, 20, 25] },
+  { n:3, cle:'roule',   emoji:'🚚💨', nom:'Camion qui roule', st:[30] },
+  { n:4, cle:'vide',    emoji:'🛻',  nom:'Camion vide',      st:[35, 40, 50] },
+  { n:5, cle:'archive', emoji:'🗄️',  nom:'Archive',          st:[60, 99] }
+];
+var cmVue = { ouverts: { web:true, depot:true, roule:true, vide:true, archive:false }, coches: {} };
+function cmStatutsParFiche(arr){
+  var parId = {}, parNom = {}, premierNom = {}, res = {};
+  arr.forEach(function(cm){ var k = String(cm.nom||'').trim().toLowerCase(); if(premierNom[k] == null) premierNom[k] = cm.id; });
+  (state.historyIndex||[]).forEach(function(h){
+    var cible = h.contremarqueId || premierNom[String(h.contremarque||'').trim().toLowerCase()];   // sans identifiant : la 1re fiche de ce nom (une copie part à ST 05)
+    if(!cible) return;
+    (parId[cible] = parId[cible] || []).push(h);
+  });
+  arr.forEach(function(cm){
+    var hs = parId[cm.id] || [], actives = hs.filter(function(h){ return !h.deletedAt; });
+    var code = actives.length ? Math.min.apply(null, actives.map(function(h){ return statutCommande(h).code; })) : (hs.length ? 99 : 5);
+    res[cm.id] = { code: code, nb: actives.length };
+  });
+  return res;
+}
+function cmGroupe(code){ return CM_GROUPES.filter(function(g){ return g.st.indexOf(code) >= 0; })[0] || CM_GROUPES[0]; }
+function cmBadgeSt(code){ var def = STATUTS_COMMANDE[code] || ['', '#6b7280']; return '<span title="'+escapeHtml(def[0])+'" style="display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;font-size:11.5px;font-weight:800;color:#fff;background:'+def[1]+';vertical-align:2px;">ST '+('0'+code).slice(-2)+'</span>'; }
+async function copierContremarque(idx){
+  var src = (state.base.contremarques||[])[idx]; if(!src) return;
+  var c = JSON.parse(JSON.stringify(src)), now = new Date().toISOString();
+  ['derniereFiche','historiqueFiche','deletedAt','deletedBy','deletedByUid','motifSuppression','lienFiche','ficheEnLigne'].forEach(function(k){ delete c[k]; });
+  c.id = 'cm_'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+  c.nom = String(src.nom||'').replace(/\s*\(copie( \d+)?\)$/,'') + ' (copie)';
+  c.copieDe = src.id || ''; c.creeLe = now; c.creePar = currentIdentity();
+  c.historiqueFiche = [{ action:'copie', le:now, par:currentIdentity(), depuis:(src.nom||'')+' '+(src.prenom||'') }];
+  state.base.contremarques.push(c);
+  await saveBase();
+  document.getElementById('cnt-contremarques').textContent = pad4(state.base.contremarques.length);
+  cmVue.ouverts.web = true;
+  renderContremarquesList(); refreshDatalists();
+  banner('Copie créée : « '+c.nom+' » (ST 05) — renomme-la avec « Modifier » si besoin');
+  setTimeout(function(){ var it = document.querySelector('#listContremarques .hist-item[data-cmid="'+c.id+'"]'); if(it){ it.scrollIntoView({ block:'center' }); it.style.outline = '3px solid var(--accent)'; setTimeout(function(){ it.style.outline = ''; }, 2500); } }, 60);
+}
+async function supprimerContremarquesSelection(){
+  if(!state.isAdmin) return;
+  var arr = state.base.contremarques || [], ids = Object.keys(cmVue.coches).filter(function(k){ return cmVue.coches[k]; });
+  var fiches = arr.filter(function(c){ return ids.indexOf(c.id) >= 0; }); if(!fiches.length) return;
+  banner('Vérification des dossiers liés…');
+  var libres = [], utilisees = [];
+  for(var i = 0; i < fiches.length; i++){ var u = await usageContremarque(fiches[i]); if(u.erreur){ banner('⚠ Vérification impossible ('+u.erreur+') : suppression annulée par prudence'); return; } (u.commandes || u.bp || u.bl ? utilisees : libres).push({ cm:fiches[i], u:u }); }
+  var avecUtilisees = false;
+  if(utilisees.length){
+    avecUtilisees = confirm(utilisees.length+' fiche(s) sélectionnée(s) sont encore utilisées (commandes, BP ou BL en cours) :\n'+utilisees.slice(0,12).map(function(x){ return '• '+x.cm.nom+' '+(x.cm.prenom||''); }).join('\n')+(utilisees.length>12?'\n…':'')+'\n\nOK = les mettre aussi à la corbeille · Annuler = ne supprimer que les '+libres.length+' fiche(s) libre(s).');
+  }
+  var cibles = libres.concat(avecUtilisees ? utilisees : []);
+  if(!cibles.length){ banner('Aucune fiche libre à supprimer'); return; }
+  var rep = await demanderSuppressionAdmin({ titre:'Supprimer '+cibles.length+' fiche(s) contremarque', libelle:cibles.length+' fiche(s) sélectionnée(s)',
+    lignes:[cibles.slice(0,15).map(function(x){ return escapeHtml((x.cm.nom||'')+' '+(x.cm.prenom||'')); }).join(', ')+(cibles.length>15?'…':''), 'Les fiches vont à la <strong>corbeille des fiches</strong> : elles pourront être restaurées.'+(avecUtilisees ? ' Dont <strong>'+utilisees.length+' encore utilisée(s)</strong>.' : '')] });
+  if(!rep) return;
+  var okJ = await journaliserSuppression({ type:'fiche_contremarque', objetId:'lot_'+Date.now(), libelle:cibles.length+' fiche(s) contremarque (suppression en masse)', motif:rep.motif, details:{ fiches: cibles.map(function(x){ return (x.cm.nom||'')+' '+(x.cm.prenom||'')+' ['+(x.cm.id||'')+']'; }), forcees: avecUtilisees ? utilisees.length : 0, premiereUtilisationDuCode: !!rep.premiereUtilisation } });
+  if(!okJ){ banner('⚠ Suppression annulée : le journal des suppressions est inaccessible (rien n\'a été supprimé)'); return; }
+  var now = new Date().toISOString(), idsC = cibles.map(function(x){ return x.cm.id; });
+  if(!state.base.contremarquesCorbeille) state.base.contremarquesCorbeille = [];
+  state.base.contremarques = arr.filter(function(c){
+    if(idsC.indexOf(c.id) < 0) return true;
+    var e = JSON.parse(JSON.stringify(c)); e.deletedAt = now; e.deletedBy = currentIdentity(); e.deletedByUid = currentUid(); e.motifSuppression = rep.motif;
+    e.historiqueFiche = (e.historiqueFiche||[]).concat([{ action:'suppression', le:now, par:currentIdentity(), motif:rep.motif, enMasse:true }]);
+    state.base.contremarquesCorbeille.push(e); return false;
+  });
+  if(cmEditIdx != null) clearContremarqueForm();
+  cmVue.coches = {};
+  await saveBase();
+  document.getElementById('cnt-contremarques').textContent = pad4(state.base.contremarques.length);
+  renderContremarquesList(); renderCmCorbeille(); refreshDatalists();
+  banner('🗑 '+cibles.length+' fiche(s) mise(s) à la corbeille');
+}
 function renderContremarquesList(){
   var el = document.getElementById('listContremarques');
   if(!el) return;
   var arr = state.base.contremarques || [];
   if(!arr.length){ el.innerHTML = '<div class="empty">Aucune fiche contremarque enregistrée</div>'; return; }
-  var sorted = arr.map(function(cm, idx){ return { item: cm, idx: idx }; }).sort(function(a,b){ return String(a.item.nom||'').localeCompare(String(b.item.nom||''), 'fr', { numeric: true }); });
-  el.innerHTML = sorted.map(function(row){
+  var stats = cmStatutsParFiche(arr), admin = !!state.isAdmin;
+  Object.keys(cmVue.coches).forEach(function(k){ if(!arr.some(function(c){ return c.id === k; })) delete cmVue.coches[k]; });
+  var sorted = arr.map(function(cm, idx){ return { item: cm, idx: idx, st: (stats[cm.id]||{code:5}).code }; }).sort(function(a,b){ return String(a.item.nom||'').localeCompare(String(b.item.nom||''), 'fr', { numeric: true }); });
+  var ligne = function(row){
     var cm = row.item, idx = row.idx;
     var adr = [cm.adresse1, cm.cp, cm.ville].filter(Boolean).join(' · ');
     return '<div class="hist-item" data-idx="'+idx+'" data-nom="'+escapeHtml(cm.nom||'')+'" data-cmid="'+escapeHtml(cm.id||'')+'">'+
-      '<div class="hd"><span class="nom">'+escapeHtml((cm.nom||'')+' '+(cm.prenom||''))+'</span></div>'+
+      '<div class="hd" style="display:flex;align-items:center;gap:8px;">'+(admin ? '<input type="checkbox" class="cm-coche" data-cmid="'+escapeHtml(cm.id||'')+'"'+(cmVue.coches[cm.id] ? ' checked' : '')+' style="width:19px;height:19px;flex:none;" onclick="event.stopPropagation();">' : '')+
+        '<span class="nom">'+escapeHtml((cm.nom||'')+' '+(cm.prenom||''))+'</span>'+cmBadgeSt(row.st)+'</div>'+
       (adr ? '<div class="sub">'+escapeHtml(adr)+'</div>' : '')+
       (cm.derniereFiche && cm.derniereFiche.clientNom ? '<div class="sub" style="color:var(--accent);">🔗 Fiche reçue via le lien de '+escapeHtml(cm.derniereFiche.clientNom)+(cm.derniereFiche.tarifHT!=null ? ' · tarif annoncé '+escapeHtml(fmtE(cm.derniereFiche.tarifHT))+' HT' : '')+'</div>' : '')+
       (cm.modeReception ? '<div class="sub" style="color:var(--ink-soft);">📦 '+escapeHtml((cm.nbFournisseurs||'?')+' fournisseur(s) · '+(cm.modeReception==='depot' ? 'livraison directe au dépôt' : (cm.nbPointsEnlevement||0)+' point(s) d\'enlèvement')+(cm.colisLongLongueurCm!=null ? ' · plus long '+nbFr(cm.colisLongLongueurCm)+' cm' : '')+(cm.colisLourdPoidsKg!=null ? ' · plus lourd '+nbFr(cm.colisLourdPoidsKg)+' kg' : ''))+'</div>' : '')+
         '<div class="actions">'+
         '<button class="btn ghost" data-act="editcm">Modifier</button>'+
+        '<button class="btn ghost" data-act="copiecm" data-loupe-garde>📄 Copier</button>'+
         '<button class="btn ghost" data-act="fichecm">📄 Fiche de livraison</button>'+
         '<button class="btn ghost" data-act="bpcm">Bons de Préparation</button>'+
         '<button class="btn accent" data-act="blcm">Bons de Livraison</button>'+
@@ -5593,7 +5673,33 @@ function renderContremarquesList(){
       '<div id="bppanel-'+idx+'" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);"></div>'+
       '<div id="blpanel-'+idx+'" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);"></div>'+
       '</div>';
-  }).join('');
+  };
+  var nbCoches = Object.keys(cmVue.coches).filter(function(k){ return cmVue.coches[k]; }).length;
+  var h = '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px;">'+CM_GROUPES.map(function(g){ var n = sorted.filter(function(r){ return g.st.indexOf(r.st) >= 0; }).length;
+    return '<button type="button" class="cm-gr-aller" data-g="'+g.cle+'" style="border:1px solid var(--line-strong);background:#fff;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:700;cursor:pointer;">'+g.emoji+' '+escapeHtml(g.nom)+' <span style="opacity:.7;">'+n+'</span></button>'; }).join('')+'</div>';
+  if(admin) h += '<div style="position:sticky;top:0;z-index:3;display:'+(nbCoches ? 'flex' : 'none')+';align-items:center;gap:10px;padding:8px 12px;margin:0 0 10px;border-radius:10px;background:#fdecea;border:1px solid #f0c9c3;">'+
+    '<strong style="flex:1;">'+nbCoches+' fiche(s) sélectionnée(s)</strong><button type="button" class="btn ghost" id="cmDecocher" style="width:auto;padding:5px 10px;">Tout décocher</button><button type="button" class="btn danger" id="cmSupprSel" style="width:auto;padding:5px 12px;">🗑 Supprimer la sélection</button></div>';
+  CM_GROUPES.forEach(function(g){
+    var rows = sorted.filter(function(r){ return g.st.indexOf(r.st) >= 0; }), ouvert = cmVue.ouverts[g.cle];
+    var tous = rows.length && rows.every(function(r){ return cmVue.coches[r.item.id]; });
+    h += '<div class="cm-groupe" id="cm-gr-'+g.cle+'" style="margin:0 0 10px;border:1px solid var(--line);border-radius:12px;background:#fff;">'+
+      '<div class="cm-gr-tete" data-g="'+g.cle+'" style="display:flex;align-items:center;gap:10px;padding:10px 12px;cursor:pointer;">'+
+        (admin && rows.length ? '<input type="checkbox" class="cm-gr-tout" data-g="'+g.cle+'"'+(tous ? ' checked' : '')+' title="Tout cocher dans ce groupe" style="width:19px;height:19px;" onclick="event.stopPropagation();">' : '')+
+        '<span style="font-size:20px;">'+g.emoji+'</span><div style="flex:1;"><strong>Groupe '+('0'+g.n).slice(-2)+' · '+escapeHtml(g.nom)+'</strong> <span class="hint" style="font-size:12px;">'+g.st.map(function(c){ return 'ST '+('0'+c).slice(-2); }).join(', ')+'</span></div>'+
+        '<strong>'+rows.length+'</strong><span style="width:18px;text-align:center;">'+(ouvert ? '▾' : '▸')+'</span></div>'+
+      (ouvert ? '<div style="padding:0 10px 6px;">'+(rows.length ? rows.map(ligne).join('') : '<div class="empty" style="margin:4px 0 8px;">Aucune fiche</div>')+'</div>' : '')+
+    '</div>';
+  });
+  el.innerHTML = h;
+  Array.prototype.forEach.call(el.querySelectorAll('.cm-gr-tete'), function(t){ t.addEventListener('click', function(){ var g = t.getAttribute('data-g'); cmVue.ouverts[g] = !cmVue.ouverts[g]; renderContremarquesList(); }); });
+  Array.prototype.forEach.call(el.querySelectorAll('.cm-gr-aller'), function(b){ b.addEventListener('click', function(){ var g = b.getAttribute('data-g'); cmVue.ouverts[g] = true; renderContremarquesList(); var z = document.getElementById('cm-gr-'+g); if(z) z.scrollIntoView({ block:'start', behavior:'smooth' }); }); });
+  Array.prototype.forEach.call(el.querySelectorAll('.cm-coche'), function(c){ c.addEventListener('change', function(){ cmVue.coches[c.getAttribute('data-cmid')] = c.checked; c.blur(); renderContremarquesList(); }); });
+  Array.prototype.forEach.call(el.querySelectorAll('.cm-gr-tout'), function(c){ c.addEventListener('change', function(){ var g = CM_GROUPES.filter(function(x){ return x.cle === c.getAttribute('data-g'); })[0]; sorted.forEach(function(r){ if(g.st.indexOf(r.st) >= 0) cmVue.coches[r.item.id] = c.checked; }); c.blur(); renderContremarquesList(); }); });
+  var bd = document.getElementById('cmDecocher'); if(bd) bd.addEventListener('click', function(){ cmVue.coches = {}; renderContremarquesList(); });
+  var bs = document.getElementById('cmSupprSel'); if(bs) bs.addEventListener('click', function(){ supprimerContremarquesSelection().catch(function(e){ console.error(e); banner('⚠ Suppression impossible : '+e.message); }); });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-act="copiecm"]'), function(btn){
+    btn.addEventListener('click', function(){ copierContremarque(parseInt(btn.closest('.hist-item').getAttribute('data-idx'),10)).catch(function(e){ console.error(e); banner('⚠ Copie impossible : '+e.message); }); });
+  });
   Array.prototype.forEach.call(el.querySelectorAll('[data-act="editcm"]'), function(btn){
     btn.addEventListener('click', function(){ startEditContremarque(parseInt(btn.closest('.hist-item').getAttribute('data-idx'),10)); });
   });
@@ -17049,7 +17155,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0209';
+var APP_VERSION = '2026.0210';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
