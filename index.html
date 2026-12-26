@@ -1772,6 +1772,14 @@
       <div id="destAdminMsg" style="margin-top:8px;font-size:12.5px;"></div>
     </div>
     </div>
+    <div class="submodule-content" id="sub-parametres-nettoyagetest" style="display:none;" data-st="non">
+    <div class="card">
+      <h2>🧽 Nettoyage des données de test (administrateur)</h2>
+      <p class="hint" style="margin:0 0 10px;">Efface d'un coup les essais faits en conditions réelles. Sont <strong>gardées</strong> les commandes <strong>à quai (ST 10), en stock (ST 15) et en préparation (ST 20)</strong>, leurs bons de préparation, ainsi que tous les paramétrages (tournées types, clients, tarifs, livreurs, véhicules…). Tout ce qui est listé ci-dessous est coché : décoche ce que tu veux garder, puis valide avec ton code administrateur. Chaque commande effacée est copiée dans le <strong>journal des suppressions</strong>.</p>
+      <div class="btn-row" style="margin:0 0 10px;"><button type="button" class="btn ghost" id="ntRecharger" style="width:auto;">🔄 Recharger la liste</button></div>
+      <div id="ntCorps"><div class="hint">Chargement…</div></div>
+    </div>
+    </div>
     <div class="submodule-content" id="sub-parametres-nettoyagebl" style="display:none;">
     <div class="card">
       <h2>🧹 Nettoyage des BL (administrateur)</h2>
@@ -9909,6 +9917,114 @@ async function createBonLivraison(contremarque, selection, dateInfo, cmId){
 function newRefId(prefix){ return prefix+'_'+Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
 
 var livreurEditId = null;   // livreur en cours de modification
+// ================= Paramètres › Maintenance › Nettoyage des données de test =================
+// Garde les commandes ST 10 / 15 / 20 (et leurs BP) ; efface le reste des commandes, les BL, les tournées planifiées (et les liens
+// chauffeurs, codes manuels, suivis clients qui en dépendent), les collectes, les demandes EXPRESS et les dérogations.
+var NT_GARDER = [10, 15, 20];
+var nt = { donnees: null, coches: {}, ouverts: {}, enCours: false };
+function ntCle(cat, id){ return cat+'|'+id; }
+async function nettoyageTestCharger(){
+  var el = document.getElementById('ntCorps'); if(!el) return;
+  var rb = document.getElementById('ntRecharger'); if(rb && !rb._nt){ rb._nt = true; rb.addEventListener('click', nettoyageTestCharger); }
+  if(!state.isAdmin){ el.innerHTML = '<div class="hint" style="color:var(--danger);">Réservé aux administrateurs.</div>'; return; }
+  if(!fsReady() || !configDocRef){ el.innerHTML = '<div class="hint">Base indisponible.</div>'; return; }
+  el.innerHTML = '<div class="hint">Chargement…</div>';
+  try{
+    var lit = async function(col){ var sn = await col.get(); return sn.docs.map(function(d){ return Object.assign({ _id: d.id }, d.data()); }); };
+    var res = await Promise.all([lit(blColRef), lit(bpColRef), lit(configDocRef.collection('tourneesPlanifiees')), lit(configDocRef.collection('collectes')), lit(configDocRef.collection('demandesExpress')), lit(configDocRef.collection('derogations'))]);
+    var cmd = [], garde = [];
+    state.historyIndex.forEach(function(h){ if(h.deletedAt) { cmd.push({ h:h, st:statutCommande(h) }); return; } var st = statutCommande(h); (NT_GARDER.indexOf(st.code) >= 0 ? garde : cmd).push({ h:h, st:st }); });
+    var gardeIds = {}; garde.forEach(function(g){ gardeIds[g.h.id] = 1; });
+    var bpGarde = {}, bps = res[1].filter(function(bp){ var g = (bp.lignes||[]).some(function(l){ return gardeIds[l.commandeId]; }); if(g) bpGarde[bp._id] = 1; return !g; });
+    nt.donnees = { commandes: cmd, garde: garde, bl: res[0], bp: bps, bpGardes: Object.keys(bpGarde).length, inst: res[2], col: res[3], exp: res[4], der: res[5] };
+    nt.coches = {};
+    cmd.forEach(function(c){ nt.coches[ntCle('cmd', c.h.id)] = true; });
+    ['bl','bp','inst','col','exp','der'].forEach(function(k){ nt.donnees[k].forEach(function(x){ nt.coches[ntCle(k, x._id)] = true; }); });
+    nettoyageTestRendre();
+  }catch(e){ console.error('nettoyage test', e); el.innerHTML = '<div class="hint" style="color:var(--danger);">Lecture impossible ('+escapeHtml((e && e.code) || 'erreur')+').</div>'; }
+}
+function ntLibelle(cat, x){
+  if(cat === 'cmd'){ var h = x.h, def = STATUTS_COMMANDE[x.st.code] || ['', '#666']; return '<strong>'+escapeHtml(h.labelNumber||h.id)+'</strong> · '+escapeHtml([h.client, h.contremarque].filter(Boolean).join(' · '))+' <span style="color:'+def[1]+';font-weight:700;">ST '+('0'+x.st.code).slice(-2)+' '+escapeHtml(def[0])+'</span>'; }
+  if(cat === 'bl') return '<strong>'+escapeHtml(x.numero||x._id)+'</strong> · '+escapeHtml([x.client, x.contremarque].filter(Boolean).join(' · '))+' · '+escapeHtml(x.statut||'');
+  if(cat === 'bp') return '<strong>'+escapeHtml(x.numero||x._id)+'</strong> · '+(x.lignes||[]).length+' ligne(s) · '+escapeHtml(x.statut||'');
+  if(cat === 'inst') return '<strong>'+escapeHtml(x.tourneeId||x._id)+'</strong> · '+escapeHtml(x.date ? ntDateFr(x.date) : '')+' · '+((x.envois||[]).length)+' lien(s) chauffeur';
+  if(cat === 'col') return '<strong>'+escapeHtml(x.numero||x._id)+'</strong> · '+escapeHtml(x.sourceNom||'')+(x.contremarque ? ' · '+escapeHtml(x.contremarque) : '')+' · '+escapeHtml(x.statut||'');
+  if(cat === 'exp') return escapeHtml((x.bls||[]).join(', '))+' · '+escapeHtml(x.statut||'');
+  if(cat === 'der') return escapeHtml([x.bl, x.type, x.statut].filter(Boolean).join(' · '));
+  return escapeHtml(x._id);
+}
+function ntDateFr(d){ var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d||'')); return m ? m[3]+'/'+m[2]+'/'+m[1] : String(d||''); }
+function nettoyageTestRendre(){
+  var el = document.getElementById('ntCorps'), D = nt.donnees; if(!el || !D) return;
+  var cats = [['cmd','📦 Commandes (hors quai, stock et préparation)', D.commandes, function(c){ return c.h.id; }], ['bl','🧾 Bons de livraison', D.bl], ['inst','🚚 Tournées planifiées (et leurs liens chauffeurs, codes manuels, suivis clients)', D.inst], ['bp','📋 Bons de préparation sans commande gardée', D.bp], ['col','🏗️ Collectes / enlèvements', D.col], ['exp','⚡ Demandes de tournée EXPRESS', D.exp], ['der','🔐 Dérogations', D.der]];
+  var total = 0, h = '<div style="padding:10px 12px;border-radius:10px;background:#e8f4ef;margin-bottom:12px;font-size:14px;">✅ <strong>Gardé</strong> : '+D.garde.length+' commande(s) à quai / en stock / en préparation'+(D.bpGardes ? ', '+D.bpGardes+' bon(s) de préparation qui les contiennent' : '')+', et tous les paramétrages.</div>';
+  cats.forEach(function(c){
+    var cat = c[0], liste = c[2], idf = c[3] || function(x){ return x._id; };
+    var n = liste.filter(function(x){ return nt.coches[ntCle(cat, idf(x))]; }).length; total += n;
+    h += '<div style="border:1px solid var(--line);border-radius:10px;margin-bottom:8px;background:#fff;">'+
+      '<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;">'+
+        '<input type="checkbox" class="nt-tout" data-cat="'+cat+'" style="width:20px;height:20px;"'+(liste.length && n === liste.length ? ' checked' : '')+(liste.length ? '' : ' disabled')+'>'+
+        '<div style="flex:1;font-weight:700;">'+c[1]+'</div><div style="font-weight:700;">'+n+' / '+liste.length+'</div>'+
+        (liste.length ? '<button type="button" class="btn ghost nt-voir" data-cat="'+cat+'" style="width:auto;padding:4px 10px;">'+(nt.ouverts[cat] ? '▲' : '🔍')+'</button>' : '')+
+      '</div>'+
+      (nt.ouverts[cat] ? '<div style="max-height:320px;overflow:auto;border-top:1px solid var(--line);padding:6px 12px;font-size:13px;">'+liste.map(function(x){ var k = ntCle(cat, idf(x)); return '<label style="display:flex;gap:8px;align-items:flex-start;padding:4px 0;border-bottom:1px dashed var(--line);"><input type="checkbox" class="nt-un" data-k="'+escapeHtml(k)+'"'+(nt.coches[k] ? ' checked' : '')+' style="width:18px;height:18px;margin-top:1px;"><span>'+ntLibelle(cat, x)+'</span></label>'; }).join('')+'</div>' : '')+
+    '</div>';
+  });
+  h += '<div class="btn-row" style="margin-top:12px;"><button type="button" class="btn danger" id="ntValider" style="width:100%;"'+(total && !nt.enCours ? '' : ' disabled')+'>🧽 Effacer les '+total+' élément(s) cochés</button></div><div id="ntProgres" class="hint" style="margin-top:8px;"></div>';
+  el.innerHTML = h;
+  el.querySelectorAll('.nt-voir').forEach(function(b){ b.addEventListener('click', function(){ var c = b.getAttribute('data-cat'); nt.ouverts[c] = !nt.ouverts[c]; nettoyageTestRendre(); }); });
+  el.querySelectorAll('.nt-un').forEach(function(b){ b.addEventListener('change', function(){ nt.coches[b.getAttribute('data-k')] = b.checked; nettoyageTestRendre(); }); });
+  el.querySelectorAll('.nt-tout').forEach(function(b){ b.addEventListener('change', function(){ var cat = b.getAttribute('data-cat'); Object.keys(nt.coches).forEach(function(k){ if(k.indexOf(cat+'|') === 0) nt.coches[k] = b.checked; }); nettoyageTestRendre(); }); });
+  var v = document.getElementById('ntValider'); if(v) v.addEventListener('click', nettoyageTestExecuter);
+}
+async function nettoyageTestExecuter(){
+  var D = nt.donnees; if(!D || nt.enCours) return;
+  var sel = function(cat, liste, idf){ idf = idf || function(x){ return x._id; }; return liste.filter(function(x){ return nt.coches[ntCle(cat, idf(x))]; }); };
+  var S = { cmd: sel('cmd', D.commandes, function(c){ return c.h.id; }), bl: sel('bl', D.bl), inst: sel('inst', D.inst), bp: sel('bp', D.bp), col: sel('col', D.col), exp: sel('exp', D.exp), der: sel('der', D.der) };
+  var liens = []; S.inst.forEach(function(i){ (i.envois||[]).forEach(function(e){ if(e.token) liens.push(e); }); });
+  var lignes = [S.cmd.length+' commande(s), '+S.bl.length+' BL, '+S.inst.length+' tournée(s) planifiée(s) ('+liens.length+' lien(s) chauffeur), '+S.bp.length+' bon(s) de préparation, '+S.col.length+' collecte(s), '+S.exp.length+' demande(s) EXPRESS, '+S.der.length+' dérogation(s).',
+    'Gardé : '+D.garde.length+' commande(s) à quai / en stock / en préparation et tous les paramétrages.', '<strong>Effacement définitif.</strong> Les commandes sont copiées au journal des suppressions.'];
+  var rep = await demanderSuppressionAdmin({ titre: 'Nettoyage des données de test', libelle: 'Dépôt '+(state.currentAgencyCode||''), lignes: lignes, motif: 'Nettoyage des données de test' });
+  if(!rep) return;
+  nt.enCours = true; nettoyageTestRendre();
+  var P = function(t){ var e = document.getElementById('ntProgres'); if(e) e.textContent = t; }, err = [];
+  var ok = await journaliserSuppression({ type: 'nettoyage_test', objetId: 'nettoyage_'+Date.now(), libelle: 'Nettoyage des données de test', motif: rep.motif,
+    details: { commandes: S.cmd.map(function(c){ return c.h.labelNumber||c.h.id; }), bl: S.bl.map(function(x){ return x.numero||x._id; }), tournees: S.inst.map(function(x){ return (x.tourneeId||'')+' '+(x.date||''); }), bp: S.bp.map(function(x){ return x._id; }), collectes: S.col.map(function(x){ return x.numero||x._id; }), liens: liens.length, garde: D.garde.length },
+    });   // pas de copie complète : un document du journal est limité à 1 Mo ; les commandes, elles, sont copiées une par une
+  if(!ok){ nt.enCours = false; banner('⚠ Journal des suppressions inaccessible : rien n\'a été effacé'); nettoyageTestRendre(); return; }
+  async function vider(ref){ try{ var sn = await ref.get(); for(var i = 0; i < sn.docs.length; i++) await sn.docs[i].ref.delete(); }catch(e){ err.push(e); } }
+  async function suppr(ref){ try{ await ref.delete(); }catch(e){ err.push(e); } }
+  // 1. liens chauffeurs (tournée et BL publiés, code manuel), puis suivis clients
+  for(var i = 0; i < liens.length; i++){
+    P('Liens chauffeurs : '+(i+1)+' / '+liens.length);
+    var lr = db.collection('stls_livreur').doc(liens[i].token);
+    await vider(lr.collection('tournee')); await vider(lr.collection('bl'));
+    if(liens[i].code) await suppr(db.collection('stls_code').doc(liens[i].code));
+    await suppr(lr);   // les preuves déjà déposées (photos, signatures) restent dans la base, inaccessibles : elles ne peuvent pas être effacées
+  }
+  for(i = 0; i < S.bl.length; i++){
+    P('Bons de livraison : '+(i+1)+' / '+S.bl.length);
+    var sid = (S.bl[i].suiviClient && S.bl[i].suiviClient.id) || ''; if(sid) await suppr(db.collection('stls_suivi').doc(sid));
+    await suppr(blColRef.doc(S.bl[i]._id));
+  }
+  var simples = [['inst', 'tourneesPlanifiees', 'Tournées planifiées'], ['col', 'collectes', 'Collectes'], ['exp', 'demandesExpress', 'Demandes EXPRESS'], ['der', 'derogations', 'Dérogations']];
+  for(var s2 = 0; s2 < simples.length; s2++){ var L2 = S[simples[s2][0]]; for(i = 0; i < L2.length; i++){ P(simples[s2][2]+' : '+(i+1)+' / '+L2.length); await suppr(configDocRef.collection(simples[s2][1]).doc(L2[i]._id)); } }
+  // 2. commandes (journal, retrait des BP en cours, pièces jointes), puis BP sans commande gardée
+  var bilan = { ok: 0, bloquee: 0, autre: 0 };
+  for(i = 0; i < S.cmd.length; i++){
+    P('Commandes : '+(i+1)+' / '+S.cmd.length);
+    var r; try{ r = await executerSuppressionCommande(S.cmd[i].h.id, rep.motif, !!rep.premiereUtilisation, true); }catch(e){ console.error('nettoyage commande', e); r = 'erreur'; }
+    if(r === 'ok' || r === 'introuvable') bilan.ok++; else if(r === 'bloquee') bilan.bloquee++; else bilan.autre++;
+  }
+  for(i = 0; i < S.bp.length; i++){ P('Bons de préparation : '+(i+1)+' / '+S.bp.length); await suppr(bpColRef.doc(S.bp[i]._id)); }
+  P('Enregistrement…');
+  try{ await saveHistoryIndex(); }catch(e){ err.push(e); }
+  try{ renderPendingList(); renderToRangeList(); renderHistory(); renderArchiveList(); renderTrashList(); renderPlanningList(); }catch(e){}
+  nt.enCours = false;
+  if(err.length) console.error('nettoyage : erreurs', err);
+  banner('🧽 Nettoyage terminé : '+bilan.ok+' commande(s) effacée(s)'+(bilan.bloquee ? ', '+bilan.bloquee+' bloquée(s)' : '')+(bilan.autre ? ', '+bilan.autre+' en erreur' : '')+(err.length ? ' — '+err.length+' élément(s) non effacé(s), voir la console' : ''));
+  await nettoyageTestCharger();
+}
 // ================= Paramètres › STLS DRIVE › Envoyer l'appli =================
 function driveUrl(){ return new URL('livreur/index.html', location.href.split('#')[0]).href; }
 function driveTelIntl(t){ var d = String(t||'').replace(/[^\d+]/g, ''); if(!d) return ''; if(d.indexOf('+') === 0) return d.slice(1); if(d.indexOf('00') === 0) return d.slice(2); if(d.indexOf('0') === 0 && d.length === 10) return '33'+d.slice(1); return d; }
@@ -15149,6 +15265,7 @@ function showSubmodule(prefix, key){
   if(prefix==='planning' && key==='fichesweb') majTuileFichesWeb(true);
   if(prefix==='parametres' && key==='apercuchauffeur') apercuChauffeurOuvrir(false);
   if(prefix==='parametres' && key==='envoyerdrive') driveEnvoiRendre();
+  if(prefix==='parametres' && key==='nettoyagetest') nettoyageTestCharger();
   if(prefix==='parametres' && key==='tournees') renderDemarrageParam();
   var grid = document.getElementById(prefix+'TileGrid');
   if(grid) grid.style.display = 'none';
@@ -15563,6 +15680,11 @@ function navCompleter(d){
     d.liens.push({ parentId: 'parametres', childId: 'stlsdrive', position: apresRef ? String(apresRef.position)+'m' : 'z0' });
     d.liens = d.liens.filter(function(l){ return !(l.childId === 'parametres.apercuchauffeur' && l.parentId === 'referentiels'); });
     d.liens.push({ parentId: 'stlsdrive', childId: 'parametres.envoyerdrive', position: 'a00' }, { parentId: 'stlsdrive', childId: 'parametres.apercuchauffeur', position: 'a01' });
+  }
+  if(ids.maintenance && !ids['parametres.nettoyagetest']){
+    d.tuiles.push({ id: 'parametres.nettoyagetest', title: 'Nettoyage des données de test', icon: '🧽', route_or_component: { type: 'ecran', tab: 'parametres', sub: 'nettoyagetest' }, position: d.tuiles.length, roles: [], actif: true });
+    var fm = d.liens.filter(function(l){ return l.parentId === 'maintenance'; }).map(function(l){ return l; }).filter(function(l){ return l.childId === 'parametres.nettoyagebl'; })[0];
+    d.liens.push({ parentId: 'maintenance', childId: 'parametres.nettoyagetest', position: fm ? String(fm.position)+'m' : 'z1' });
   }
   return d;
 }
@@ -16278,7 +16400,7 @@ function migrerMenusVersTuiles(){
   var reglementation = T('reglementation', 'Réglementation', '⚖️', C);
   L(reglementation, [S('cgv', 'Conditions générales de vente', '📜')]);
   var maintenance = T('maintenance', 'Maintenance', '🧰', C);
-  L(maintenance, [S('sauvegardes', 'Sauvegardes', '💾'), S('corbeille', 'Corbeille', '🗑️'), S('journalsuppr', 'Journal des suppressions', '🗑'), S('nettoyagebl', 'Nettoyage des BL', '🧹'), S('integrite', 'Contrôle intégrité stock', '🔍'), S('transfert', 'Transfert entre appareils', '🔄')]);
+  L(maintenance, [S('sauvegardes', 'Sauvegardes', '💾'), S('corbeille', 'Corbeille', '🗑️'), S('journalsuppr', 'Journal des suppressions', '🗑'), S('nettoyagebl', 'Nettoyage des BL', '🧹'), S('nettoyagetest', 'Nettoyage des données de test', '🧽'), S('integrite', 'Contrôle intégrité stock', '🔍'), S('transfert', 'Transfert entre appareils', '🔄')]);
   var drive = T('stlsdrive', 'STLS DRIVE', '🚚', C);
   L(drive, [S('envoyerdrive', 'Envoyer l\'appli', '📲'), S('apercuchauffeur', 'Aperçu appli chauffeur', '📱')]);
   var parametres = T('parametres', 'Paramètres', '⚙️', C, { roles: ['manager'] });
@@ -16899,7 +17021,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0207';
+var APP_VERSION = '2026.0208';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
