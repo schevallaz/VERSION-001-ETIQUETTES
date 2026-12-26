@@ -11428,7 +11428,7 @@ function exitEditMode(){
 }
 
 document.getElementById('btnCancelEdit').addEventListener('click', exitEditMode);
-document.getElementById('btnReset').addEventListener('click', resetForm);
+document.getElementById('btnReset').addEventListener('click', function(){ if(state.editingId) exitEditMode(); else resetForm(); });   // « Vider » repart toujours sur une NOUVELLE commande
 
 document.getElementById('btnDuplicate').addEventListener('click', function(){
   var client = document.getElementById('f-client').value;
@@ -11442,9 +11442,30 @@ document.getElementById('btnDuplicate').addEventListener('click', function(){
   banner('Client et contremarque conservés — complète le reste');
 });
 
+// Anti-doublon à l'enregistrement d'une commande :
+//  1. un seul enregistrement à la fois (bouton verrouillé pendant l'enregistrement : plus de double clic) ;
+//  2. après la création, le formulaire passe en mode « Mettre à jour » sur la commande créée : un nouveau clic la met à jour
+//     au lieu d'en créer une seconde (avant : nouvelle commande avec le MÊME n° d'étiquette resté dans le formulaire) ;
+//  3. une création prend toujours un nouveau n° et refuse un n° déjà porté par une autre commande ;
+//  4. une commande identique (client, contremarque, fournisseur, colis/palettes) créée il y a moins de 10 minutes est signalée avant création.
+var saveCommandeEnCours = false;
+function signatureCommande(x){ x = x || {}; return [x.client, x.contremarque, x.fournisseur, x.nbPalettes||x.palettes||0, x.nbColis||x.colis||0].map(function(v){ return String(v==null?'':v).trim().toLowerCase(); }).join('|'); }
 document.getElementById('btnSave').addEventListener('click', async function(){
+  if(saveCommandeEnCours){ banner('Enregistrement déjà en cours…'); return; }
   if(!validate()) return;
+  var btnS = this, texteBtn = btnS.textContent;
+  saveCommandeEnCours = true; btnS.disabled = true; btnS.textContent = 'Enregistrement…';
+  try{ await enregistrerCommandeFormulaire(); }
+  catch(e){ console.error('enregistrement commande', e); banner('⚠ Enregistrement impossible : '+((e && e.message) || 'erreur')); }
+  finally{ saveCommandeEnCours = false; btnS.disabled = false; btnS.textContent = state.editingId ? 'Mettre à jour' : texteBtn; }
+});
+async function enregistrerCommandeFormulaire(){
   var d = getForm();
+  if(!state.editingId){
+    var sig = signatureCommande(d), limite = new Date(Date.now() - 10*60000).toISOString();
+    var proche = state.historyIndex.filter(function(h){ return !h.deletedAt && (h.savedAt||'') >= limite && signatureCommande(h) === sig; })[0];
+    if(proche && !confirm('⚠ Une commande identique vient d\'être créée : '+(proche.labelNumber||'')+' ('+[proche.client, proche.contremarque].filter(Boolean).join(' · ')+').\n\nCréer quand même une NOUVELLE commande ?')) return;
+  }
   await ensureBaseEntry('client', d.client);
   await ensureBaseEntry('fournisseur', d.fournisseur);
   await ensureBaseEntry('transporteur', d.transporteur);
@@ -11454,7 +11475,9 @@ document.getElementById('btnSave').addEventListener('click', async function(){
 
   var isEdit = !!state.editingId;
   var id = isEdit ? state.editingId : (Date.now().toString(36)+Math.random().toString(36).slice(2,6));
-  var labelNumber = d.labelNumber || (await nextLabelNumber());
+  var labelNumber = isEdit ? (d.labelNumber || (await nextLabelNumber())) : (await nextLabelNumber());   // création : toujours un n° neuf
+  var dejaPris = state.historyIndex.filter(function(h){ return h.id !== id && !h.deletedAt && h.labelNumber === labelNumber; })[0];
+  if(dejaPris){ banner('⚠ Le n° '+labelNumber+' est déjà porté par une autre commande : enregistrement annulé, réessaie'); return; }
   d.labelNumber = labelNumber;
   document.getElementById('f-labelnumber').value = labelNumber;
 
@@ -11491,10 +11514,15 @@ document.getElementById('btnSave').addEventListener('click', async function(){
     banner('Réception '+labelNumber+' mise à jour');
     updatePreview();
   } else {
+    // la commande créée reste ouverte en mode « Mettre à jour » : un nouveau clic ne crée plus de doublon
+    state.editingId = id;
+    document.getElementById('editBanner').style.display = 'block';
+    document.getElementById('editBannerNum').textContent = labelNumber;
+    document.getElementById('btnSave').textContent = 'Mettre à jour';
     banner('Réception '+labelNumber+' enregistrée');
     updatePreview();
   }
-});
+}
 
 document.getElementById('btnPdf').addEventListener('click', function(){
   if(!validate()) return;
@@ -17021,7 +17049,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0208';
+var APP_VERSION = '2026.0209';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
