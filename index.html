@@ -1232,7 +1232,8 @@
       <p class="hint" style="margin:0 0 12px;">Le client final — celui à qui la marchandise est livrée. À compléter dès que les informations de livraison sont connues.</p>
       <div id="listContremarques" style="margin-bottom:12px;"></div>
 
-      <h2 id="cmFicheTitle" style="font-size:15px;">Ajouter une fiche contremarque</h2>
+      <div id="cmFormZone" style="display:none;margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:14px;background:#fafaf7;">
+      <div style="display:flex;align-items:center;gap:8px;"><h2 id="cmFicheTitle" style="font-size:15px;flex:1;margin:0;">Ajouter une fiche contremarque</h2><button type="button" class="btn ghost" id="cmFormFermer" style="width:auto;padding:5px 10px;">✕ Fermer</button></div>
       <div id="cm-profile-fields"></div>
       <div class="btn-row">
         <button class="btn accent" id="btnSaveContremarqueFiche" style="width:100%;">Enregistrer la fiche</button>
@@ -1244,6 +1245,7 @@
         <button class="btn ghost" id="btnCancelCmEdit" style="width:100%;">Annuler la modification</button>
       </div>
       <div id="cmFicheMsg" style="margin-top:8px;font-size:12.5px;"></div>
+      </div>
     </div>
   </section>
 
@@ -5606,7 +5608,7 @@ async function copierContremarque(idx){
   state.base.contremarques.push(c);
   await saveBase();
   document.getElementById('cnt-contremarques').textContent = pad4(state.base.contremarques.length);
-  cmVue.ouverts.web = true;
+  cmVue.groupe = 'web'; cmVue.recherche = ''; cmVue.lignes = cmVue.lignes || {}; cmVue.lignes[c.id] = true;
   renderContremarquesList(); refreshDatalists();
   banner('Copie créée : « '+c.nom+' » (ST 05) — renomme-la avec « Modifier » si besoin');
   setTimeout(function(){ var it = document.querySelector('#listContremarques .hist-item[data-cmid="'+c.id+'"]'); if(it){ it.scrollIntoView({ block:'center' }); it.style.outline = '3px solid var(--accent)'; setTimeout(function(){ it.style.outline = ''; }, 2500); } }, 60);
@@ -5648,56 +5650,81 @@ function renderContremarquesList(){
   var el = document.getElementById('listContremarques');
   if(!el) return;
   var arr = state.base.contremarques || [];
-  if(!arr.length){ el.innerHTML = '<div class="empty">Aucune fiche contremarque enregistrée</div>'; return; }
   var stats = cmStatutsParFiche(arr), admin = !!state.isAdmin;
   Object.keys(cmVue.coches).forEach(function(k){ if(!arr.some(function(c){ return c.id === k; })) delete cmVue.coches[k]; });
+  if(!cmVue.lignes) cmVue.lignes = {};
   var sorted = arr.map(function(cm, idx){ return { item: cm, idx: idx, st: (stats[cm.id]||{code:5}).code }; }).sort(function(a,b){ return String(a.item.nom||'').localeCompare(String(b.item.nom||''), 'fr', { numeric: true }); });
-  var ligne = function(row){
-    var cm = row.item, idx = row.idx;
-    var adr = [cm.adresse1, cm.cp, cm.ville].filter(Boolean).join(' · ');
-    return '<div class="hist-item" data-idx="'+idx+'" data-nom="'+escapeHtml(cm.nom||'')+'" data-cmid="'+escapeHtml(cm.id||'')+'">'+
-      '<div class="hd" style="display:flex;align-items:center;gap:8px;">'+(admin ? '<input type="checkbox" class="cm-coche" data-cmid="'+escapeHtml(cm.id||'')+'"'+(cmVue.coches[cm.id] ? ' checked' : '')+' style="width:19px;height:19px;flex:none;" onclick="event.stopPropagation();">' : '')+
-        '<span class="nom">'+escapeHtml((cm.nom||'')+' '+(cm.prenom||''))+'</span>'+cmBadgeSt(row.st)+'</div>'+
-      (adr ? '<div class="sub">'+escapeHtml(adr)+'</div>' : '')+
+  var compte = function(g){ return sorted.filter(function(r){ return g.st.indexOf(r.st) >= 0; }).length; };
+  var h = '';
+  // ---------- accueil : 5 tuiles de groupe + ajouter ----------
+  if(!cmVue.groupe){
+    h += '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;">'+
+      CM_GROUPES.map(function(g){ var n = compte(g), c = (STATUTS_COMMANDE[g.st[0]]||['','#6b7280'])[1];
+        return '<button type="button" class="cm-tuile" data-g="'+g.cle+'" style="text-align:left;border:1px solid var(--line);border-top:5px solid '+c+';border-radius:14px;background:#fff;padding:14px 14px 12px;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.05);">'+
+          '<div style="display:flex;justify-content:space-between;align-items:flex-start;"><span style="font-size:30px;line-height:1;">'+g.emoji+'</span><span style="font-size:28px;font-weight:900;color:'+(n ? c : '#bbb')+';line-height:1;">'+n+'</span></div>'+
+          '<div style="font-weight:800;font-size:15px;margin-top:10px;">'+escapeHtml(g.nom)+'</div>'+
+          '<div style="font-size:11.5px;color:var(--ink-soft);margin-top:2px;">Groupe '+('0'+g.n).slice(-2)+' · '+g.st.map(function(x){ return 'ST '+('0'+x).slice(-2); }).join(', ')+'</div></button>'; }).join('')+
+      '<button type="button" id="cmAjouter" style="text-align:left;border:2px dashed var(--accent);border-radius:14px;background:var(--accent-light,#e8f4ef);padding:14px;cursor:pointer;color:var(--accent);">'+
+        '<div style="font-size:30px;line-height:1;">➕</div><div style="font-weight:800;font-size:15px;margin-top:10px;">Ajouter une fiche contremarque</div><div style="font-size:11.5px;margin-top:2px;opacity:.8;">Nouvelle fiche en ST 05</div></button>'+
+    '</div>';
+    if(!arr.length) h += '<div class="empty" style="margin-top:10px;">Aucune fiche contremarque enregistrée</div>';
+  } else {
+    // ---------- un groupe : en-tête + lignes compactes Nom / Statut / loupe ----------
+    var g = CM_GROUPES.filter(function(x){ return x.cle === cmVue.groupe; })[0] || CM_GROUPES[0], c0 = (STATUTS_COMMANDE[g.st[0]]||['','#6b7280'])[1];
+    var q = String(cmVue.recherche||'').trim().toLowerCase();
+    var rows = sorted.filter(function(r){ return g.st.indexOf(r.st) >= 0 && (!q || [r.item.nom, r.item.prenom, r.item.ville, r.item.cp, r.item.tel1].join(' ').toLowerCase().indexOf(q) >= 0); });
+    var nbCoches = Object.keys(cmVue.coches).filter(function(k){ return cmVue.coches[k]; }).length;
+    var tous = admin && rows.length && rows.every(function(r){ return cmVue.coches[r.item.id]; });
+    h += '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;border-radius:14px;background:#fff;border:1px solid var(--line);border-left:6px solid '+c0+';margin-bottom:10px;">'+
+      '<button type="button" class="btn ghost" id="cmRetour" style="width:auto;padding:6px 12px;">← Groupes</button>'+
+      '<span style="font-size:26px;">'+g.emoji+'</span><div style="flex:1;min-width:140px;"><div style="font-weight:800;font-size:16px;">'+escapeHtml(g.nom)+' <span style="color:'+c0+';">'+compte(g)+'</span></div><div style="font-size:11.5px;color:var(--ink-soft);">Groupe '+('0'+g.n).slice(-2)+' · '+g.st.map(function(x){ return 'ST '+('0'+x).slice(-2); }).join(', ')+'</div></div>'+
+      '<button type="button" class="btn accent" id="cmAjouter" style="width:auto;padding:7px 12px;">➕ Ajouter une fiche</button></div>'+
+      '<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;">'+
+        (admin && rows.length ? '<label title="Tout cocher" style="display:flex;align-items:center;gap:6px;font-size:12.5px;white-space:nowrap;"><input type="checkbox" id="cmToutGroupe"'+(tous ? ' checked' : '')+' style="width:19px;height:19px;"> Tout</label>' : '')+
+        '<input type="search" id="cmRecherche" value="'+escapeHtml(cmVue.recherche||'')+'" placeholder="🔎 Rechercher un nom, une ville, un téléphone…" style="flex:1;padding:9px 12px;border:1px solid var(--line-strong);border-radius:999px;font-size:14px;background:#fff;"></div>';
+    if(admin && nbCoches) h += '<div style="position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:10px;padding:8px 12px;margin:0 0 8px;border-radius:10px;background:#fdecea;border:1px solid #f0c9c3;">'+
+      '<strong style="flex:1;">'+nbCoches+' fiche(s) sélectionnée(s)</strong><button type="button" class="btn ghost" id="cmDecocher" style="width:auto;padding:5px 10px;">Tout décocher</button><button type="button" class="btn danger" id="cmSupprSel" style="width:auto;padding:5px 12px;">🗑 Supprimer la sélection</button></div>';
+    h += '<div style="border:1px solid var(--line);border-radius:12px;background:#fff;overflow:hidden;">'+(rows.length ? rows.map(function(row, n){
+      var cm = row.item, idx = row.idx, ouvert = !!cmVue.lignes[cm.id];
+      var adr = [cm.adresse1, cm.cp, cm.ville].filter(Boolean).join(' · ');
+      return '<div class="hist-item" data-loupe="non" data-idx="'+idx+'" data-nom="'+escapeHtml(cm.nom||'')+'" data-cmid="'+escapeHtml(cm.id||'')+'" style="margin:0;border:0;border-radius:0;'+(n ? 'border-top:1px solid var(--line);' : '')+(ouvert ? 'background:#fafaf7;' : '')+'padding:8px 12px;">'+
+        '<div class="cm-tete" style="display:flex;align-items:center;gap:10px;cursor:pointer;">'+
+          (admin ? '<input type="checkbox" class="cm-coche" data-cmid="'+escapeHtml(cm.id||'')+'"'+(cmVue.coches[cm.id] ? ' checked' : '')+' style="width:19px;height:19px;flex:none;" onclick="event.stopPropagation();">' : '')+
+          '<div style="flex:1;min-width:0;"><span class="nom" style="font-weight:700;">'+escapeHtml((cm.nom||'')+' '+(cm.prenom||''))+'</span>'+(cm.ville ? ' <span style="font-size:12px;color:var(--ink-soft);">· '+escapeHtml(cm.ville)+'</span>' : '')+'</div>'+
+          cmBadgeSt(row.st)+
+          '<button type="button" class="cm-loupe" title="'+(ouvert ? 'Réduire' : 'Développer')+'" style="border:1px solid var(--line-strong);background:#fff;border-radius:8px;width:34px;height:30px;cursor:pointer;flex:none;">'+(ouvert ? '▲' : '🔍')+'</button></div>'+
+        (ouvert ? '<div style="margin-top:8px;">'+
+          (adr ? '<div class="sub">'+escapeHtml(adr)+'</div>' : '')+
+          (cm.tel1 ? '<div class="sub">📞 '+escapeHtml(cm.tel1)+(cm.tel2 ? ' · '+escapeHtml(cm.tel2) : '')+'</div>' : '')+
       (cm.derniereFiche && cm.derniereFiche.clientNom ? '<div class="sub" style="color:var(--accent);">🔗 Fiche reçue via le lien de '+escapeHtml(cm.derniereFiche.clientNom)+(cm.derniereFiche.tarifHT!=null ? ' · tarif annoncé '+escapeHtml(fmtE(cm.derniereFiche.tarifHT))+' HT' : '')+'</div>' : '')+
       (cm.modeReception ? '<div class="sub" style="color:var(--ink-soft);">📦 '+escapeHtml((cm.nbFournisseurs||'?')+' fournisseur(s) · '+(cm.modeReception==='depot' ? 'livraison directe au dépôt' : (cm.nbPointsEnlevement||0)+' point(s) d\'enlèvement')+(cm.colisLongLongueurCm!=null ? ' · plus long '+nbFr(cm.colisLongLongueurCm)+' cm' : '')+(cm.colisLourdPoidsKg!=null ? ' · plus lourd '+nbFr(cm.colisLourdPoidsKg)+' kg' : ''))+'</div>' : '')+
-        '<div class="actions">'+
-        '<button class="btn ghost" data-act="editcm">Modifier</button>'+
-        '<button class="btn ghost" data-act="copiecm" data-loupe-garde>📄 Copier</button>'+
-        '<button class="btn ghost" data-act="fichecm">📄 Fiche de livraison</button>'+
-        '<button class="btn ghost" data-act="bpcm">Bons de Préparation</button>'+
-        '<button class="btn accent" data-act="blcm">Bons de Livraison</button>'+
-      '</div>'+
-      '<div class="actions" style="margin-top:6px;justify-content:flex-end;"><button class="btn ghost" data-act="suppcm" style="width:auto;color:var(--danger);border-color:var(--danger);">🗑 Supprimer cette fiche</button></div>'+
-      '<div id="cmsupp-'+idx+'" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);"></div>'+
-      '<div id="bppanel-'+idx+'" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);"></div>'+
-      '<div id="blpanel-'+idx+'" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);"></div>'+
+          '<div class="actions">'+
+          '<button class="btn ghost" data-act="editcm">Modifier</button>'+
+          '<button class="btn ghost" data-act="copiecm">📄 Copier</button>'+
+          '<button class="btn ghost" data-act="fichecm">📄 Fiche de livraison</button>'+
+          '<button class="btn ghost" data-act="bpcm">Bons de Préparation</button>'+
+          '<button class="btn accent" data-act="blcm">Bons de Livraison</button>'+
+          '</div>'+
+          '<div class="actions" style="margin-top:6px;justify-content:flex-end;"><button class="btn ghost" data-act="suppcm" style="width:auto;color:var(--danger);border-color:var(--danger);">🗑 Supprimer cette fiche</button></div>'+
+          '<div id="cmsupp-'+idx+'" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);"></div>'+
+          '<div id="bppanel-'+idx+'" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);"></div>'+
+          '<div id="blpanel-'+idx+'" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);"></div>'+
+        '</div>' : '')+
       '</div>';
-  };
-  var nbCoches = Object.keys(cmVue.coches).filter(function(k){ return cmVue.coches[k]; }).length;
-  var h = '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px;">'+CM_GROUPES.map(function(g){ var n = sorted.filter(function(r){ return g.st.indexOf(r.st) >= 0; }).length;
-    return '<button type="button" class="cm-gr-aller" data-g="'+g.cle+'" style="border:1px solid var(--line-strong);background:#fff;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:700;cursor:pointer;">'+g.emoji+' '+escapeHtml(g.nom)+' <span style="opacity:.7;">'+n+'</span></button>'; }).join('')+'</div>';
-  if(admin) h += '<div style="position:sticky;top:0;z-index:3;display:'+(nbCoches ? 'flex' : 'none')+';align-items:center;gap:10px;padding:8px 12px;margin:0 0 10px;border-radius:10px;background:#fdecea;border:1px solid #f0c9c3;">'+
-    '<strong style="flex:1;">'+nbCoches+' fiche(s) sélectionnée(s)</strong><button type="button" class="btn ghost" id="cmDecocher" style="width:auto;padding:5px 10px;">Tout décocher</button><button type="button" class="btn danger" id="cmSupprSel" style="width:auto;padding:5px 12px;">🗑 Supprimer la sélection</button></div>';
-  CM_GROUPES.forEach(function(g){
-    var rows = sorted.filter(function(r){ return g.st.indexOf(r.st) >= 0; }), ouvert = cmVue.ouverts[g.cle];
-    var tous = rows.length && rows.every(function(r){ return cmVue.coches[r.item.id]; });
-    h += '<div class="cm-groupe" id="cm-gr-'+g.cle+'" style="margin:0 0 10px;border:1px solid var(--line);border-radius:12px;background:#fff;">'+
-      '<div class="cm-gr-tete" data-g="'+g.cle+'" style="display:flex;align-items:center;gap:10px;padding:10px 12px;cursor:pointer;">'+
-        (admin && rows.length ? '<input type="checkbox" class="cm-gr-tout" data-g="'+g.cle+'"'+(tous ? ' checked' : '')+' title="Tout cocher dans ce groupe" style="width:19px;height:19px;" onclick="event.stopPropagation();">' : '')+
-        '<span style="font-size:20px;">'+g.emoji+'</span><div style="flex:1;"><strong>Groupe '+('0'+g.n).slice(-2)+' · '+escapeHtml(g.nom)+'</strong> <span class="hint" style="font-size:12px;">'+g.st.map(function(c){ return 'ST '+('0'+c).slice(-2); }).join(', ')+'</span></div>'+
-        '<strong>'+rows.length+'</strong><span style="width:18px;text-align:center;">'+(ouvert ? '▾' : '▸')+'</span></div>'+
-      (ouvert ? '<div style="padding:0 10px 6px;">'+(rows.length ? rows.map(ligne).join('') : '<div class="empty" style="margin:4px 0 8px;">Aucune fiche</div>')+'</div>' : '')+
-    '</div>';
-  });
+    }).join('') : '<div class="empty" style="margin:10px;">'+(q ? 'Aucune fiche ne correspond à la recherche' : 'Aucune fiche dans ce groupe')+'</div>')+'</div>';
+  }
   el.innerHTML = h;
-  Array.prototype.forEach.call(el.querySelectorAll('.cm-gr-tete'), function(t){ t.addEventListener('click', function(){ var g = t.getAttribute('data-g'); cmVue.ouverts[g] = !cmVue.ouverts[g]; renderContremarquesList(); }); });
-  Array.prototype.forEach.call(el.querySelectorAll('.cm-gr-aller'), function(b){ b.addEventListener('click', function(){ var g = b.getAttribute('data-g'); cmVue.ouverts[g] = true; renderContremarquesList(); var z = document.getElementById('cm-gr-'+g); if(z) z.scrollIntoView({ block:'start', behavior:'smooth' }); }); });
-  Array.prototype.forEach.call(el.querySelectorAll('.cm-coche'), function(c){ c.addEventListener('change', function(){ cmVue.coches[c.getAttribute('data-cmid')] = c.checked; c.blur(); renderContremarquesList(); }); });
-  Array.prototype.forEach.call(el.querySelectorAll('.cm-gr-tout'), function(c){ c.addEventListener('change', function(){ var g = CM_GROUPES.filter(function(x){ return x.cle === c.getAttribute('data-g'); })[0]; sorted.forEach(function(r){ if(g.st.indexOf(r.st) >= 0) cmVue.coches[r.item.id] = c.checked; }); c.blur(); renderContremarquesList(); }); });
+  var $ = function(sel){ return el.querySelectorAll(sel); };
+  Array.prototype.forEach.call($('.cm-tuile'), function(b){ b.addEventListener('click', function(){ cmVue.groupe = b.getAttribute('data-g'); cmVue.recherche = ''; renderContremarquesList(); el.scrollIntoView({ block:'start', behavior:'smooth' }); }); });
+  var br = document.getElementById('cmRetour'); if(br) br.addEventListener('click', function(){ cmVue.groupe = null; renderContremarquesList(); });
+  var ba = document.getElementById('cmAjouter'); if(ba) ba.addEventListener('click', function(){ clearContremarqueForm(); cmAfficherFormulaire(true); });
+  var rq = document.getElementById('cmRecherche'); if(rq) rq.addEventListener('input', function(){ cmVue.recherche = rq.value; var pos = rq.selectionStart; renderContremarquesList(); var n2 = document.getElementById('cmRecherche'); if(n2){ n2.focus(); try{ n2.setSelectionRange(pos, pos); }catch(e){} } });
+  var tg = document.getElementById('cmToutGroupe'); if(tg) tg.addEventListener('change', function(){ var g2 = CM_GROUPES.filter(function(x){ return x.cle === cmVue.groupe; })[0], q2 = String(cmVue.recherche||'').trim().toLowerCase(); sorted.forEach(function(r){ if(g2.st.indexOf(r.st) >= 0 && (!q2 || [r.item.nom, r.item.prenom, r.item.ville, r.item.cp, r.item.tel1].join(' ').toLowerCase().indexOf(q2) >= 0)) cmVue.coches[r.item.id] = tg.checked; }); renderContremarquesList(); });
+  Array.prototype.forEach.call($('.cm-tete'), function(t){ t.addEventListener('click', function(){ var id = t.closest('.hist-item').getAttribute('data-cmid'); cmVue.lignes[id] = !cmVue.lignes[id]; renderContremarquesList(); }); });
+  Array.prototype.forEach.call($('.cm-coche'), function(c){ c.addEventListener('change', function(){ cmVue.coches[c.getAttribute('data-cmid')] = c.checked; renderContremarquesList(); }); });
   var bd = document.getElementById('cmDecocher'); if(bd) bd.addEventListener('click', function(){ cmVue.coches = {}; renderContremarquesList(); });
   var bs = document.getElementById('cmSupprSel'); if(bs) bs.addEventListener('click', function(){ supprimerContremarquesSelection().catch(function(e){ console.error(e); banner('⚠ Suppression impossible : '+e.message); }); });
-  Array.prototype.forEach.call(el.querySelectorAll('[data-act="copiecm"]'), function(btn){
+  Array.prototype.forEach.call($('[data-act="copiecm"]'), function(btn){
     btn.addEventListener('click', function(){ copierContremarque(parseInt(btn.closest('.hist-item').getAttribute('data-idx'),10)).catch(function(e){ console.error(e); banner('⚠ Copie impossible : '+e.message); }); });
   });
   Array.prototype.forEach.call(el.querySelectorAll('[data-act="editcm"]'), function(btn){
@@ -8966,6 +8993,12 @@ async function renderBLPanel(idx, contremarqueNom, forceOpen, cmId){
   }
 }
 
+function cmAfficherFormulaire(voir){
+  var z = document.getElementById('cmFormZone'); if(!z) return;
+  z.style.display = voir ? 'block' : 'none';
+  if(voir) setTimeout(function(){ z.scrollIntoView({ block:'start', behavior:'smooth' }); var f = document.getElementById('cm-nom'); if(f && cmEditIdx == null) f.focus(); }, 30);
+}
+document.getElementById('cmFormFermer').addEventListener('click', function(){ clearContremarqueForm(); cmAfficherFormulaire(false); });
 function clearContremarqueForm(){
   cmEditIdx = null;
   document.getElementById('cmFicheTitle').textContent = 'Ajouter une fiche contremarque';
@@ -8982,9 +9015,9 @@ function startEditContremarque(idx){
   document.getElementById('btnSaveContremarqueFiche').textContent = 'Enregistrer les modifications';
   document.getElementById('btnCancelCmEditRow').style.display = 'block';
   fillProfileFields('cm', cm);
-  window.scrollTo({ top: document.getElementById('cmFicheTitle').offsetTop - 80, behavior: 'smooth' });
+  cmAfficherFormulaire(true);
 }
-document.getElementById('btnCancelCmEdit').addEventListener('click', clearContremarqueForm);
+document.getElementById('btnCancelCmEdit').addEventListener('click', function(){ clearContremarqueForm(); cmAfficherFormulaire(false); });
 
 document.getElementById('btnFicheLivraisonForm').addEventListener('click', function(){ var pf = collectProfileFields('cm'); genererFicheLivraisonPdf(pf, pf.nom || 'vierge'); });
 document.getElementById('btnSaveContremarqueFiche').addEventListener('click', async function(){
@@ -9004,6 +9037,8 @@ document.getElementById('btnSaveContremarqueFiche').addEventListener('click', as
   document.getElementById('cnt-contremarques').textContent = pad4((state.base.contremarques||[]).length);
   renderContremarquesList();
   clearContremarqueForm();
+  cmAfficherFormulaire(false);
+  banner(msg.textContent);
   msg.style.color = 'var(--accent)';
 });
 
@@ -17155,7 +17190,7 @@ async function navEdRevenir(version){
 
 (function(){ var v = document.getElementById('navMoteurVersion'); if(v) v.textContent = 'Moteur de tuiles '+NAV_MOTEUR_VERSION; })();
 
-var APP_VERSION = '2026.0210';
+var APP_VERSION = '2026.0211';
 (function(){ var g = document.getElementById('gateVersion'); if(g) g.textContent = APP_VERSION; })();
 
 function updateBrandingUI(){
